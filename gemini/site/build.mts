@@ -614,7 +614,6 @@ function layout(title: string, body: string, c: Context, current: PageKind, root
 	// Once a session has the web fonts cached, they load with the page, before its first paint;
 	// on a session's first page, page.mts loads them just after it (site.css says why).
 	const fonts = `try{if(sessionStorage.getItem('fonts')){const l=document.createElement('link');l.rel='stylesheet';l.id='fonts';l.href='${root}fonts.css';l.setAttribute('blocking','render');document.head.append(l)}}catch{}`;
-	const typing = current === 'home' ? 'try{if(!matchMedia(\'(prefers-reduced-motion: reduce)\').matches&&!sessionStorage.getItem(\'typed\')){document.documentElement.classList.add(\'typing\')}}catch{}' : '';
 	const download = c.dmg
 		? `<a class="btn primary small dl" href="${attr(c.dmg.url)}">${icon('download')}<span class="dl-label">Download<span class="long"> for Mac</span></span></a>`
 		: `<a class="btn primary small" href="${attr(c.repoUrl)}/releases">Releases</a>`;
@@ -644,7 +643,7 @@ function layout(title: string, body: string, c: Context, current: PageKind, root
 	<style>
 ${css}
 	</style>
-	<script>document.documentElement.classList.add('js');try{const t=localStorage.getItem('theme');if(t==='dark'||t==='light'){document.documentElement.dataset.theme=t}}catch{}${fonts}${typing}</script>
+	<script>document.documentElement.classList.add('js');try{const t=localStorage.getItem('theme');if(t==='dark'||t==='light'){document.documentElement.dataset.theme=t}}catch{}${fonts}</script>
 	<noscript><link rel="stylesheet" href="${root}fonts.css"></noscript>${script === 'page.js' ? '' : `
 	<link rel="modulepreload" href="${root}page.js">`}
 	<script type="module" src="${root}${script}"></script>
@@ -733,43 +732,102 @@ function unsignedNote(latest: LatestRelease, heading: 'h2' | 'h3'): string {
 
 /**
  * A product screenshot in both themes: the page's theme shows one, a frame's
- * Dark · Light pill can override it. The light copy loads eagerly when asked
- * (the showcase, the page's largest paint); the dark one lazily, since it is
- * hidden on a light page. A missing file leaves a labelled placeholder frame.
+ * Dark · Light pill can override it. Both load lazily, and the browser skips the
+ * one hidden on the page's theme. A missing file leaves a labelled placeholder frame.
  */
-function shot(media: Media, available: ReadonlySet<string>, alt: string, options: { eager?: boolean; cls?: string; sizes?: string } = {}): string {
+function shot(media: Media, available: ReadonlySet<string>, alt: string, options: { cls?: string; sizes?: string } = {}): string {
 	const { width, height } = mediaFiles[media];
 	// A 1000px-wide copy beside a shot (`<name>-<theme>-1000.webp`, see MEDIA-TODO.md) serves phones.
 	const srcset = (theme: 'light' | 'dark') => available.has(`${media}-${theme}-1000.webp`)
 		? ` srcset="media/${media}-${theme}-1000.webp 1000w, media/${media}-${theme}.webp ${width}w" sizes="${options.sizes ?? '(max-width: 1248px) calc(100vw - 32px), 1152px'}"` : '';
 	const image = (theme: 'light' | 'dark') => available.has(`${media}-${theme}.webp`)
-		? `<img class="on-${theme}" src="media/${media}-${theme}.webp"${srcset(theme)} width="${width}" height="${height}" alt="${attr(alt)}"${options.eager && theme === 'light' ? ' fetchpriority="high"' : ' loading="lazy"'} decoding="async">`
+		? `<img class="on-${theme}" src="media/${media}-${theme}.webp"${srcset(theme)} width="${width}" height="${height}" alt="${attr(alt)}" loading="lazy" decoding="async">`
 		: `<span class="ph on-${theme}"><b>Screenshot still to come</b><span>media/${media}-${theme}.webp, ${width} × ${height}</span></span>`;
 	return `<span class="shot${options.cls ? ` ${options.cls}` : ''}" data-media="${media}" style="--ar: ${width} / ${height}">${image('light')}${image('dark')}</span>`;
 }
 
 // ---- Landing page ----
 
-/** A capability, as a tile with a caption on the orbit rings around the headline. */
-interface Capability { href: string; title: string; cap: string; thumb: string }
+/** One line of a drawn diff: added, removed, or unchanged context. */
+type DiffLine = readonly ['+' | '-' | ' ', string];
+
+/** What the hero's review card proposes: the upload client's retry, as a new file, an edit and a test. */
+const reviewChanges: readonly { name: string; path: string; kind: string; lines: readonly DiffLine[] }[] = [
+	{
+		name: 'retry.ts', path: 'src/upload/retry.ts', kind: 'New file',
+		lines: [
+			['+', 'export async function retry<T>(run: () => Promise<T>) {'],
+			['+', '  for (let i = 0; ; i++) {'],
+			['+', '    try { return await run(); }'],
+			['+', '    catch (e) { if (i === 2) throw e; }'],
+			['+', '    await sleep(200 * 2 ** i);'],
+			['+', '  }'],
+			['+', '}'],
+		],
+	},
+	{
+		name: 'client.ts', path: 'src/upload/client.ts', kind: 'Edited',
+		lines: [
+			[' ', 'import { send } from \'./transport\';'],
+			['+', 'import { retry } from \'./retry\';'],
+			[' ', ''],
+			[' ', 'export async function upload(file: File) {'],
+			['-', '  return send(file);'],
+			['+', '  return retry(() => send(file));'],
+			[' ', '}'],
+		],
+	},
+	{
+		name: 'upload.test.ts', path: 'src/upload/upload.test.ts', kind: 'New file',
+		lines: [
+			['+', 'it(\'retries a 503 twice\', async () => {'],
+			['+', '  const send = failTwiceThenSucceed();'],
+			['+', '  await upload(file);'],
+			['+', '  expect(send).toHaveBeenCalledTimes(3);'],
+			['+', '});'],
+		],
+	},
+];
 
 /**
- * Two rings of tiles, each capability on one of them, that turn in opposite directions
- * around the headline (landing.mts moves them). The inner ring's tiles are a little smaller.
+ * The hero's review card: an agent's three proposed changes, each with Keep and Undo, which
+ * landing.mts makes work. Without JavaScript it is a plain diff to read. It is a small
+ * simulation of the review step and says so: no model runs on the page, and nothing is sent.
  */
-function orbit(outer: readonly Capability[], inner: readonly Capability[]): string {
-	const ring = (capabilities: readonly Capability[], sizes: readonly number[]) => capabilities.map(({ href, title, cap, thumb }, i) => `
-				<a class="float" style="--tsz: ${sizes[i % sizes.length]}" href="${attr(href)}">
-					${thumb}
-					<span class="txt"><span class="ttl">${text(title)}</span><span class="cap">${text(cap)}</span></span>
-				</a>`).join('');
+function reviewCard(): string {
+	const rows = reviewChanges.map(change => `
+				<li class="chg" data-change="${attr(change.name)}" data-decision="waiting">
+					<div class="chg-bar">
+						<span class="chg-file mono">${text(change.path)}</span>
+						<span class="chg-kind mono">${text(change.kind)}</span>
+						<span class="chg-state mono" data-state></span>
+						<span class="chg-actions js-only" role="group" aria-label="${attr(change.name)}">
+							<button type="button" class="chg-btn keep" data-decide="keep" aria-pressed="false" aria-label="Keep ${attr(change.name)}">${icon('check')}Keep</button>
+							<button type="button" class="chg-btn undo" data-decide="undo" aria-pressed="false" aria-label="Undo ${attr(change.name)}">${icon('x')}Undo</button>
+						</span>
+					</div>
+					<pre class="diff">${change.lines.map(([mark, code]) => `<span class="l${mark === '+' ? ' add' : mark === '-' ? ' del' : ''}"><span class="g">${mark === ' ' ? '' : mark}</span>${text(code)}</span>`).join('')}</pre>
+				</li>`).join('');
+	const pips = reviewChanges.map(() => '<span class="pip" data-pip data-decision="waiting"></span>').join('');
 	return `
-		<div class="orbit" data-orbit>
-			<div class="ring" data-ring="outer">${ring(outer, [138, 152, 164, 152])}
-			</div>
-			<div class="ring" data-ring="inner">${ring(inner, [124, 136, 144, 136])}
-			</div>
-		</div>`;
+			<div class="try" data-try aria-labelledby="try-h">
+				<div class="try-top">
+					<div>
+						<h2 class="try-h" id="try-h">Review the agent's work</h2>
+						<p class="try-sub">An agent was asked to make the upload client retry twice with backoff. It proposes ${reviewChanges.length} changes and waits for you.<span class="js-only"> Keep or undo each one.</span></p>
+					</div>
+					<span class="try-meta mono js-only"><span class="pips" aria-hidden="true">${pips}</span><span data-count>${reviewChanges.length} changes to review</span></span>
+				</div>
+				<ol class="try-list">${rows}
+				</ol>
+				<div class="try-foot js-only">
+					<p class="try-status mono" data-status>Nothing has landed in your checkout. ${reviewChanges.length} changes still waiting for you.</p>
+					<button type="button" class="try-reset" data-reset hidden>Start over</button>
+				</div>
+				<p class="try-next js-only" data-next hidden>In the app, <b>Preview in Workspace</b> also runs them in your checkout before you take them. <a href="features/chat-and-review.html">How plans and reviews work ${icon('arrow-right')}</a></p>
+				<p class="try-note">A small simulation of the review step: no model runs on this page. In the app the same choices wait in each file and in Changes beside the chat.</p>
+				<p class="sr" role="status" aria-live="polite" data-live></p>
+			</div>`;
 }
 
 export function renderPage(latest: LatestRelease, repo: string, available: ReadonlySet<string> = new Set()): string {
@@ -780,36 +838,6 @@ export function renderPage(latest: LatestRelease, repo: string, available: Reado
 	const heroMeta = c.version
 		? `GeminiCode ${text(c.version)} · macOS 26 or later · Apple silicon · ${c.sizeMb} MB · MIT`
 		: `No release yet · <a href="${attr(c.repoUrl)}/releases">Check GitHub Releases</a> · Mac with Apple silicon, macOS 26 or later`;
-	const thumbShot = (media: Media) => `<span class="thumb">${shot(media, available, '')}</span>`;
-	// Shots and drawn tiles take turns round each ring.
-	const outer: Capability[] = [
-		{ href: 'features/agents.html', title: 'Agents side by side', cap: 'Each in its own tab, with its own chat', thumb: thumbShot('agents-pane') },
-		{ href: 'docs/agents.html#home', title: 'Home', cap: 'Describe a task. Choose where it runs', thumb: `<span class="thumb white" style="justify-content: space-between"><span style="color: var(--fg)">Make the upload client retry twice with backoff<span class="mini-caret"></span></span><span class="where xs" aria-hidden="true"><span>Here</span><span class="on">Branch</span><span>Project</span></span></span>` },
-		{ href: 'docs/agents.html#files-beside-each-agent', title: 'Beside the chat', cap: 'Changes, Browser, Terminal, Files', thumb: thumbShot('agent-links') },
-		{ href: '#flow', title: 'Preview in Workspace', cap: 'Run it in your checkout, then take it', thumb: `<span class="thumb white" style="justify-content: center; gap: 5px"><span class="row-xs mono"><span>retry.ts</span><span class="tbadge">P</span></span><span class="row-xs mono"><span>client.ts</span><span class="tbadge">P</span></span><span class="row-xs mono"><span>upload.test.ts</span><span class="tbadge">P</span></span><span class="row-xs" style="margin-top: 4px"><span class="mini-btn">Take</span><span class="mono" style="font-size: 10px; color: var(--muted)">Stop Preview</span></span></span>` },
-		{ href: '#flow', title: 'Plan Review', cap: 'Edit and comment, section by section', thumb: thumbShot('plan-review') },
-		{ href: 'docs/chat.html#enhance-prompt', title: 'Enhance prompt', cap: 'Plain words in, precise prompt out', thumb: `<span class="thumb white" style="justify-content: center; gap: 5px"><span class="draft">make uploads not fail so much</span><span class="mono" style="font-size: 10px; color: var(--accent); align-self: center">↓ ⌥⌘E</span><span class="better">Add backoff, 3 attempts, with a test</span></span>` },
-		{ href: '#projects', title: 'Projects', cap: 'One chat, many threads', thumb: thumbShot('project-threads') },
-		{ href: 'docs/agents.html#workspace-index-and-docs', title: 'Workspace index', cap: 'Finds the code in one step', thumb: `<span class="thumb white" style="justify-content: center; gap: 5px"><span class="mono" style="font-size: 10px; color: var(--accent)">code_search</span><span class="row-xs mono"><span>upload.ts:4</span><span style="color: var(--muted)">41 ms</span></span><span class="row-xs mono"><span>upload.test.ts:7</span></span><span class="mono" style="font-size: 10px; color: var(--accent); margin-top: 4px">find_symbol</span><span class="row-xs mono"><span>2 callers</span></span></span>` },
-		{ href: 'features/browser.html', title: 'Agent browser', cap: 'Agents open and use your app', thumb: thumbShot('browser-page') },
-		{ href: 'features/team-tools.html', title: 'Team tools', cap: 'Ticket to merge request', thumb: `<span class="thumb" style="justify-content: center; gap: 8px"><span style="display: flex; gap: 5px; flex-wrap: wrap"><span class="chip xs">Jira</span><span class="chip xs">GitLab</span><span class="chip xs">Sonar</span><span class="chip xs">Snyk</span><span class="chip xs">Figma</span></span><span class="mono" style="font-size: 10px; color: var(--accent)">ACME-412 → !412</span></span>` },
-		{ href: 'docs/team-tools.html#review-a-merge-request', title: 'Merge request review', cap: 'An agent reviews, you post', thumb: thumbShot('mr-review-diff') },
-		{ href: 'docs/chat.html#sending-while-the-agent-works', title: 'Steer or queue', cap: 'Talk to it while it works', thumb: `<span class="thumb white" style="justify-content: center; gap: 6px"><span class="row-xs"><span class="draft" style="flex: 1">use the shared money helper</span></span><span class="row-xs mono"><span><kbd>↩</kbd> after this step</span></span><span class="row-xs mono"><span><kbd>⌘↩</kbd> after the turn</span></span></span>` },
-		{ href: 'docs/team-tools.html#draft-confluence-pages', title: 'Confluence drafts', cap: 'Keep or undo each change, then publish', thumb: thumbShot('confluence-review') },
-		{ href: 'docs/helpers.html', title: 'Settings', cap: 'MCP, skills, trust rules, storage', thumb: `<span class="thumb white" style="justify-content: center; gap: 6px"><span class="row-xs"><span>MCP servers</span><span class="toggle"></span></span><span class="row-xs"><span>Skills</span><span class="toggle"></span></span><span class="row-xs"><span>Trust rules</span><span class="toggle"></span></span><span class="row-xs"><span>Storage</span><span class="mono" style="font-size: 9px; color: var(--muted)">2.1 GB</span></span></span>` },
-	];
-	const inner: Capability[] = [
-		{ href: 'docs/agents.html#the-files-page', title: 'Files page', cap: 'Search, recent files and the tree', thumb: thumbShot('agent-files') },
-		{ href: 'docs/chat.html#finding-your-way', title: 'Prompt outline', cap: 'Each prompt and its reply, a tick away', thumb: `<span class="thumb white" style="flex-direction: row; align-items: center; gap: 7px"><span class="ticks" aria-hidden="true"><span></span><span class="on"></span><span></span><span></span></span><span class="peek"><b>Round totals to whole cents</b><span>Done: line and cart totals now round…</span></span></span>` },
-		{ href: 'docs/agents.html#fork-an-agent', title: 'Fork an agent', cap: 'Split the work, keep the context', thumb: thumbShot('fork-list') },
-		{ href: 'docs/agents.html#follow-the-agent', title: 'Follow the agent', cap: 'Each file opens as it reads or edits', thumb: `<span class="thumb white" style="justify-content: center; gap: 5px"><span class="row-xs mono"><span>total.ts</span><span style="color: var(--muted)">reading</span></span><span class="row-xs mono" style="color: var(--accent)"><span>discount.ts:42</span><span>editing</span></span><span class="row-xs mono"><span>total.test.ts</span><span style="color: var(--muted)">next</span></span></span>` },
-		{ href: 'docs/terminal.html#run-a-command-from-a-reply', title: 'Run a suggested command', cap: 'In the agent\'s own terminal', thumb: thumbShot('run-command') },
-		{ href: 'docs/chat.html#usage-and-quota', title: 'Usage and quota', cap: 'Context, tokens and today\'s requests', thumb: `<span class="thumb white" style="justify-content: center; gap: 7px"><span class="row-xs"><span>Context</span><span class="mono" style="font-size: 9px; color: var(--muted)">18%</span></span><span class="meter"><span style="width: 18%"></span></span><span class="row-xs"><span>Today</span><span class="mono" style="font-size: 9px; color: var(--muted)">51%</span></span><span class="meter"><span style="width: 51%"></span></span></span>` },
-		{ href: 'docs/chat.html#reacting-to-replies', title: 'React to a reply', cap: '👍 go ahead, ❓ explain more simply', thumb: thumbShot('reactions') },
-		{ href: 'docs/agents.html#pick-up-a-gemini-cli-session', title: 'Pick up a CLI session', cap: 'Carry on what you began in the terminal', thumb: `<span class="thumb" style="justify-content: center; gap: 6px"><span class="mono" style="font-size: 10px; color: var(--accent)">$ gemini</span><span class="row-xs mono"><span>fix flaky upload test</span></span><span class="mono" style="font-size: 10px; color: var(--muted)">↓ resumed in chat</span></span>` },
-		{ href: '#review', title: 'Review and safety', cap: 'Keep, Undo, Rewind. Ask first', thumb: thumbShot('showcase-review') },
-		{ href: 'docs/team-tools.html#comment-on-a-ticket', title: 'Jira comments', cap: '@mentions, files and who can see it', thumb: `<span class="thumb white" style="justify-content: center; gap: 6px"><span class="mono" style="font-size: 10px; color: var(--accent)">ACME-421</span><span>Fixed in !421, <b style="color: var(--accent); font-weight: 500">@Priya Nair</b> can you check?</span><span class="row-xs"><span class="mono" style="font-size: 9px; color: var(--muted)">screenshot.png</span><span class="mini-btn">Comment</span></span></span>` },
-	];
 	const strip = [
 		'<b>Plan mode</b> read first, then build',
 		'<b>Review Plan</b> section by section',
@@ -864,18 +892,17 @@ export function renderPage(latest: LatestRelease, repo: string, available: Reado
 
 	const body = `
 	<section class="hero" aria-labelledby="headline">
-		<canvas class="dots" aria-hidden="true"></canvas>${orbit(outer, inner)}
+		<canvas class="dots" aria-hidden="true"></canvas>
 		<div class="in">
 			<div class="centre">
-				${logo(56, true, 'mark')}
-				<h1 class="h1 serif" id="headline"><span class="sr">Code with Gemini agents. Review every change.</span><span class="tw" aria-hidden="true"><span data-t="Code with Gemini agents.">Code with Gemini agents.</span><br><em data-t="Review every change.">Review every change.</em></span><span class="caret" aria-hidden="true"></span></h1>
+				<h1 class="h1 serif" id="headline">Code with Gemini agents.<br><em>Review every change.</em></h1>
 				<p class="lead">A VS Code fork with the official Gemini CLI built in. Run several agents side by side, give each its own branch, and approve every edit and command before it lands.</p>
-				<div class="actions after">
+				<div class="actions">
 					${primary('Download for Mac')}
 					<a class="btn ghost" href="docs/">${icon('book')}Read the docs</a>
 				</div>
-				<p class="meta mono after">${heroMeta}</p>
-			</div>
+				<p class="meta mono">${heroMeta}</p>
+			</div>${reviewCard()}
 		</div>
 	</section>
 
@@ -888,7 +915,7 @@ export function renderPage(latest: LatestRelease, repo: string, available: Reado
 				<div class="pill" role="group" aria-label="Screenshot theme"><button type="button" data-shot-theme="dark" aria-pressed="false">Dark</button><button type="button" data-shot-theme="light" aria-pressed="true">Light</button></div>
 			</div>
 			<div class="stage">
-				${shot('showcase-work', available, 'Home in GeminiCode, with the composer, the merge requests that need you, your Jira tickets and the quality gate', { eager: true })}${available.has('showcase-work-light.mp4') && available.has('showcase-work-dark.mp4') ? `
+				${shot('showcase-work', available, 'Home in GeminiCode, with the composer, the merge requests that need you, your Jira tickets and the quality gate')}${available.has('showcase-work-light.mp4') && available.has('showcase-work-dark.mp4') ? `
 				<button type="button" class="play" data-clip="work" aria-label="Play a short clip of an agent at work"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>` : ''}
 			</div>
 		</div>
