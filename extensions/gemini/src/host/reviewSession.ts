@@ -46,6 +46,8 @@ export interface ReviewDeps {
 	ended(session: ReviewSession): void;
 	/** Remove Reviewer and Checkout after Post: ends the review, then removes its reviewer agent with its worktree and branch. */
 	removeReviewer(session: ReviewSession): Promise<void>;
+	/** An approval ends the review for good: removes its reviewer agent with its checkout and review/ branch, and leaves the page open. Resolves whether there was one to remove. */
+	removeReviewerNow(session: ReviewSession): Promise<boolean>;
 }
 
 /** How long after the last keystroke on the page the draft is saved and the diff's threads redrawn. */
@@ -108,6 +110,8 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 	private done: string | undefined;
 	/** After Post, until the user keeps or removes them: offer to remove the reviewer and its checkout. */
 	private offerRemove = false;
+	/** After an approval: the reviewer and its checkout were removed with it. */
+	private cleaned = false;
 	private moved: { readonly head: string; readonly text: string } | undefined;
 	private viewRev = 0;
 	private readonly suggesting = new Set<string>();
@@ -546,6 +550,7 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 			approvedByMe: this.approvedByMe,
 			...this.done ? { done: this.done } : {},
 			...this.done && this.offerRemove ? leftoverOf(this.saved.agentId && this.deps.agents.agentPlace(this.saved.agentId)) : {},
+			...this.done && this.cleaned ? { cleaned: vscode.l10n.t("The reviewer agent and its checkout were removed. Ask Gemini Again starts a new one if you review this merge request once more.") } : {},
 		};
 	}
 
@@ -784,7 +789,9 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		this.done = mode === 'approve' ? (total ? (one ? vscode.l10n.t("Approved !{0} and posted 1 comment.", iid) : vscode.l10n.t("Approved !{0} and posted {1} comments.", iid, total)) : vscode.l10n.t("Approved !{0}.", iid))
 			: mode === 'request' ? (one ? vscode.l10n.t("Posted 1 comment and requested changes on !{0}.", iid) : vscode.l10n.t("Posted {0} comments and requested changes on !{1}.", total, iid))
 				: one ? vscode.l10n.t("Posted 1 comment to !{0}.", iid) : vscode.l10n.t("Posted {0} comments to !{1}.", total, iid);
-		this.offerRemove = true;
+		// An approval is the review's last word, so its reviewer and checkout go with it; after comments alone, or a request for changes, a second round is likely and they are offered instead.
+		this.cleaned = mode === 'approve' && await this.deps.removeReviewerNow(this).catch(() => false);
+		this.offerRemove = !this.cleaned;
 		// The review is done: its saved draft goes, and the diffs show the merge request's threads as GitLab has them now.
 		this.posted = true;
 		await this.persisting;

@@ -5,7 +5,8 @@
 
 // The worktrees Settings' Clean Up may offer, with what git says of each
 // (storageUsage.ts offers only those with nothing uncommitted and nothing
-// unmerged): merged threads', reviewers' whose review is over, and folders
+// unmerged): merged threads', plain agents' whose work was merged or taken,
+// reviewers' whose review is over, and folders
 // in ~/.geminicode/worktrees, ~/.geminicode/reviews or ~/.geminicode/threads
 // that no agent has any more. Agents running in this window are never
 // offered. A removal that could not finish leaves a folder that is no
@@ -50,6 +51,12 @@ export async function cleanupWorktrees(agents: CleanupAgents, home: string = os.
 					// Merged into what its repository has checked out, with nothing left over.
 					found.push({ agent: record.id, kind: 'merged', repository, worktree, status: await statusOf(worktree, await currentBranch(repository).catch(() => undefined)) });
 				}
+			}
+		} else if (!project && record.resolved && record.worktree && !record.repos?.length && !record.worktree.branch.startsWith('review/')) {
+			// A plain agent whose work was merged or taken, kept after it: offered once its copy holds nothing its repository's checkout lacks.
+			const repository = await agents.repositoryOf(record);
+			if (repository && await pathExists(record.worktree.folder)) {
+				found.push({ agent: record.id, kind: 'merged', repository, worktree: record.worktree, status: await statusOf(record.worktree, await currentBranch(repository).catch(() => undefined)) });
 			}
 		} else if (record.worktree?.branch.startsWith('review/') && !agents.reviewing(record.id)) {
 			const repository = await agents.repositoryOf(record);

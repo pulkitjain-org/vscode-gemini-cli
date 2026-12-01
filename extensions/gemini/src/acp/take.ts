@@ -83,6 +83,17 @@ export function copySpent(status: { readonly commits: number | undefined; readon
 }
 
 /**
+ * Whether a merge request merged in GitLab took everything an agent's copy
+ * holds: the commit GitLab merged is the branch's tip here, and nothing is
+ * uncommitted. The local target need not have the merge yet, and a squash
+ * merge leaves no commit of the branch in it, so this goes by the merged
+ * commit, not by what the target contains.
+ */
+export function mergedElsewhere(merged: string | undefined, tip: string | undefined, uncommitted: number): boolean {
+	return !!merged && merged === tip && uncommitted === 0;
+}
+
+/**
  * Whether the agent's work, or part of it, is in `repository` already as the
  * user's own uncommitted changes (Take Changes after a preview). Its branch
  * holds the same work as commits, so a merge would bring it in twice.

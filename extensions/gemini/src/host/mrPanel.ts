@@ -5,7 +5,9 @@
 
 import * as vscode from 'vscode';
 import { errorMessage } from '../acp/errors';
-import { GitLabDiscussion, GitLabJob, GitLabMr, MergeReadiness } from '../acp/gitlab';
+import type { GitLabClient, GitLabDiscussion, GitLabJob, GitLabMr, MergeReadiness } from '../acp/gitlab';
+import { mergedElsewhere } from '../acp/take';
+import { git } from '../acp/worktrees';
 import { JiraIssue, jiraKeyIn } from '../acp/jira';
 import { SonarGate, sonarProjectKeyIn } from '../acp/sonar';
 import { mrFixPrompt } from '../acp/teamFlowLogic';
@@ -206,6 +208,18 @@ export class MrPanel implements vscode.Disposable {
 		this.states.set(source.agentId, { ...state, at: 0 });
 	}
 
+	/** Tells the Agents pane when GitLab merged a merge request from the agent's branch at the commit its copy is on, with nothing uncommitted (`mergedElsewhere`). */
+	private async noticeMerged(source: ChangesSource, gitlab: GitLabClient, project: string, branch: string): Promise<void> {
+		const merged = await gitlab.mergedMrForBranch(project, branch);
+		if (!merged?.sha) {
+			return;
+		}
+		const [tip, status] = await Promise.all([git(source.folder, ['rev-parse', 'HEAD']), git(source.folder, ['status', '--porcelain'])]);
+		if (mergedElsewhere(merged.sha, tip.trim(), status.split('\n').filter(Boolean).length)) {
+			this.agents.mergedInGitLab(source.agentId, { iid: merged.iid, target: merged.targetBranch });
+		}
+	}
+
 	private async load(source: ChangesSource): Promise<void> {
 		const gitlab = this.tools.connectors.gitlab;
 		if (!gitlab || this.loading.has(source.agentId)) {
@@ -223,6 +237,10 @@ export class MrPanel implements vscode.Disposable {
 			const summary = await gitlab.mrForBranch(local.project, local.branch);
 			if (!summary) {
 				this.states.set(source.agentId, { at: Date.now(), project: local.project, branch: local.branch, failed: [], passedJobs: [], threads: [] });
+				// An agent's branch with no open merge request may have had one merged in GitLab: then its copy has nothing left to take.
+				if (source.branch) {
+					await this.noticeMerged(source, gitlab, local.project, local.branch).catch(() => undefined);
+				}
 				return;
 			}
 			const sonar = this.tools.connectors.sonar;

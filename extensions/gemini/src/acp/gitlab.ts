@@ -333,6 +333,18 @@ export class GitLabClient {
 		return list[0];
 	}
 
+	/**
+	 * The merge request last merged from `branch`, with the commit of the
+	 * branch it merged (GitLab's `sha`), or undefined when none was. For an
+	 * agent whose branch has no open merge request any more: its work may be
+	 * in the target already, merged in GitLab.
+	 */
+	async mergedMrForBranch(project: string | number, branch: string): Promise<(GitLabMrSummary & { readonly sha?: string }) | undefined> {
+		const id = await this.projectId(project);
+		const [raw] = await this.request<RawMr[]>(`/projects/${id}/merge_requests?state=merged&source_branch=${encodeURIComponent(branch)}&order_by=updated_at&sort=desc&per_page=1`);
+		return raw && { ...mrSummary(raw), ...raw.sha ? { sha: raw.sha } : {} };
+	}
+
 	async mr(project: string | number, iid: number, withApprovals = true): Promise<GitLabMr> {
 		const id = await this.projectId(project);
 		const [raw, approvals, me] = await Promise.all([

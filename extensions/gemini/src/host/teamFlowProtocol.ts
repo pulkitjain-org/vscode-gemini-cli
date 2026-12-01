@@ -174,6 +174,8 @@ export interface ReviewView {
 	 * as a sentence, with Remove Reviewer and Checkout and Keep for Re-review.
 	 */
 	readonly leftover?: string;
+	/** After an approval: the reviewer agent and its checkout were removed with it, as a sentence. */
+	readonly cleaned?: string;
 }
 
 export interface ChecksView {
