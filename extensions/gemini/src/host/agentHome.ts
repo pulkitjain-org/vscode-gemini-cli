@@ -670,7 +670,7 @@ export class AgentHome implements vscode.Disposable {
 			startHere: vscode.l10n.t("Here"),
 			startHereHint: vscode.l10n.t("Works in this folder, on your current branch."),
 			startOwnBranch: vscode.l10n.t("On a branch"),
-			startOwnBranchHint: vscode.l10n.t("A new branch and folder. Take the work with Try in Workspace, Merge Back or a merge request when it's done."),
+			startOwnBranchHint: vscode.l10n.t("A new branch, in a copy of the repository of its own. Preview its work in your workspace, then take it by merging or with a merge request."),
 			startProject: vscode.l10n.t("In a project"),
 			startProjectHint: vscode.l10n.t("Goes to a project's coordinator, which makes it a thread or passes it on."),
 			branchAlone: vscode.l10n.t("On its own branch"),

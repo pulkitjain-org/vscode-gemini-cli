@@ -5,7 +5,7 @@ Status: phase 1 (Verify) is built, in 1.9; phases 2 to 6 are a proposal and wait
 How phase 1 was built differs from its section below in four places. The guide ([Verify an agent's work](guide/agents.md#verify-an-agents-work)) and [ARCHITECTURE.md](ARCHITECTURE.md#verify) describe what shipped:
 
 - The second run uses a clone of the agent's whole folder, ignored files included, since checks need what git does not carry (`node_modules`, a build folder).
-- A result is kept for the window, not across a restart, and "changed since" follows the agent's edits; Try, Merge Back and Open Merge Request show it through the card above them.
+- A result is kept for the window, not across a restart, and "changed since" follows the agent's edits; Try, Merge into Your Branch and Open Merge Request show it through the card above them.
 - `ask` means the card offers **Run Checks**; nothing asks after each turn.
 - **Keep going until checks pass** is also offered from the chat's **+** menu with a command of your own, and the benchmark has its loop (`checkRounds`), though not yet the protected-file overlay on its grader.
 
@@ -15,7 +15,7 @@ GeminiCode so far gathers context: Jira, Confluence, GitLab, SonarQube, Snyk, Fi
 
 GeminiCode can start an agent on a ticket, give it its own branch, try its work in your checkout, open a merge request and fix a red pipeline. What happens between "the agent finished its turn" and "a person reviews the merge request" is left to the person:
 
-- **Nothing verifies an agent's change.** No checks run when a turn ends, and Try in Workspace, Merge Back and Open Merge Request don't know whether the tests pass. A thread's "Done, tests pass" is free text.
+- **Nothing verifies an agent's change.** No checks run when a turn ends, and Preview in Workspace, Merge into Your Branch and Open Merge Request don't know whether the tests pass. A thread's "Done, tests pass" is free text.
 - **Nothing notices weakened tests.** An agent that edits a failing test until it passes looks the same as one that fixed the code.
 - **An agent's changes get no second reader.** **Review > An Agent's Changes** opens the diff only. **Review My Changes** answers in chat, with no findings on lines.
 - **There is no security audit flow.** Snyk and SonarQube cover dependencies and known rules; a question such as "do these handlers check authorisation?" has only the general `research` tool.
@@ -34,7 +34,7 @@ Every file in both repositories was read. Most of the code exists because three 
 | --- | --- | --- |
 | **Protected-baseline overlay.** After the candidate's own checks pass, the repository's original tests and test configuration are written back over the candidate, and the acceptance checks run again. A change that only passed by editing tests fails. | `src/validation.mjs` (`executeValidation`), `src/preflight.mjs` | The core of **Verify** (phase 1). |
 | **Regression contract.** A task names the tests that must fail before and pass after; anything else failing, or zero tests running, doesn't count. | `scripts/acceptance-outcome.mjs`, the fixture policies in `-test/.github/*.json` | **Test-first tickets** (phase 3). |
-| **Published bytes equal tested bytes.** The verifier compares each pushed blob with the bytes that passed validation. | `scripts/acceptance-outcome.mjs` | Checks bind to a git tree; Open Merge Request and Merge Back warn when the tree changed since checks last passed (phase 1). |
+| **Published bytes equal tested bytes.** The verifier compares each pushed blob with the bytes that passed validation. | `scripts/acceptance-outcome.mjs` | Checks bind to a git tree; Open Merge Request and Merge into Your Branch warn when the tree changed since checks last passed (phase 1). |
 | **Findings schema, re-checked against the file.** Each finding has a path, a line, a severity, a title and evidence with a concrete trigger. Before anything is shown, the line must exist in the file read back from git, and findings on unchanged lines go to the summary. | `src/policy.mjs` (`validateFindings`), `src/review-lines.mjs` | Review of an agent's changes with findings on lines (phase 2), and the audit report (phase 4). |
 | **Coverage stated, never implied.** A review that left files out lists them with the reason, and the prompt forbids claiming the whole change is clean. | `src/review.mjs`, `src/runtime/instructions.mjs` | The same line in every review and audit GeminiCode writes, including merge request reviews. |
 | **Procedures that ask for evidence.** Four short prompts: name the trigger, the impact and the line; prefer a few supported findings to guesses; "suspected from inspection, not reproduced"; never weaken tests. | `procedures/*.md` | The wording of the reviewer, auditor and fixer prompts in phases 1 to 4. |
@@ -68,7 +68,7 @@ Six phases, each its own pull request, in the order that gives each one the most
 
 - **Checks** come from the team defaults, `.gemini/geminicode-tools.json`, in a new `checks` section: the commands (such as `npm test`), the paths whose original version counts (`protected`, default: test folders and files, `package.json`, the lockfile and test configuration), and when to run (`afterTurn`: `always`, `ask` or `never`; default `ask`). A repository's commands are shown and asked for once, **Don't Run**, **Run Once** or **Run and Remember**, as the worktree setup script is, and run only in a trusted folder.
 - **Two runs.** First the commands run on the agent's work as it is. When those pass and the agent changed a protected file, they run again with the protected files put back as they were at the agent's base commit, in a scratch copy of the tree. The panel then says, for example, **Passes with the agent's test changes, fails with the original tests**, and lists the test files it changed.
-- **Bound to a tree.** A result records the git tree it ran on (`snapshotTree` in `src/acp/worktreeApply.ts` already makes one without touching the index). **Open Merge Request**, **Merge Back** and **Try in Workspace** show the last result, and say so when the agent changed files after it, such as **Checks passed on an earlier version**. They never refuse: the person decides.
+- **Bound to a tree.** A result records the git tree it ran on (`snapshotTree` in `src/acp/worktreeApply.ts` already makes one without touching the index). **Open Merge Request**, **Merge into Your Branch** and **Preview in Workspace** show the last result, and say so when the agent changed files after it, such as **Checks passed on an earlier version**. They never refuse: the person decides.
 - **Fix failures.** A failed run offers **Send Failures to Agent**: the command, its exit code and the last 200 lines, wrapped as external data, as **Send Output to Gemini** does today. An opt-in **Keep going until checks pass** sends them by itself, at most `gemini.verify.maxRounds` times (default 2), and stops early when a round changes nothing. Each round is an ordinary turn, so its tokens show as any turn's do.
 - **Projects.** A thread that ends a turn with changes runs its checks, and its card and the coordinator's next wake carry the result in place of free text.
 
@@ -128,7 +128,7 @@ The report stays on your Mac, like a review draft. Each finding has **Dismiss**,
 - **Performance first.** Nothing runs in the chat's path: checks start after a turn ends, reviews and audits in their own sessions. New code loads on demand (`dist/onDemand.js`, `dist/pages.js`), and the `dist/extension.js` budget doesn't grow.
 - **One place per job.** Check results live in the Changes panel, reviews and audits under **Review**, red pipelines on Home. Any new command or setting raises a budget in `test/perf/surface.test.ts` on purpose.
 - **Only the CLI's numbers.** Token and time figures come from what the Gemini CLI reports. Check results are counts GeminiCode observed, such as exit codes and named tests.
-- **Nothing is refused for you.** Verify, review and audit inform Try, Merge Back and Open Merge Request; they never block them. The confirm class is unchanged.
+- **Nothing is refused for you.** Verify, review and audit inform Try, Merge into Your Branch and Open Merge Request; they never block them. The confirm class is unchanged.
 - **Testable logic in `src/acp`.** Each phase's decisions live in editor-free modules with Vitest tests, against the fake agent; the real app is checked with the `geminicode-real-app` skill.
 - **Docs in the same pull request.** `guide/review.md`, `guide/agents.md`, `guide/projects.md` and `guide/team-tools.md` describe each phase as it lands, and `ARCHITECTURE.md` gets its module notes.
 

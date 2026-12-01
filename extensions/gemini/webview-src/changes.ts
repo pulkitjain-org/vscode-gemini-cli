@@ -80,7 +80,7 @@ function render(view: ChangesPanelView): void {
 		);
 	} else if (view.agent.branch) {
 		const choice = view.agent.tryChoice;
-		const [label, hint, iconName] = choice === 'merge' ? [strings.mergeBack, strings.mergeBackTip, 'git-merge'] : choice === 'mr' ? [strings.openMr, strings.openMrTip, 'git-pull-request'] : [strings.tryIn, strings.tryInTip, 'beaker'];
+		const [label, hint, iconName] = choice === 'merge' ? [view.agent.into ? format(strings.mergeInto, view.agent.into) : strings.mergeBack, view.agent.into ? format(strings.mergeIntoTip, view.agent.into) : strings.mergeBackTip, 'git-merge'] : choice === 'mr' ? [strings.openMr, strings.openMrTip, 'git-pull-request'] : [strings.tryIn, strings.tryInTip, 'beaker'];
 		const agent = view.agent;
 		const menu = button('primary try-menu', '', () => {
 			// eslint-disable-next-line eslint-js/no-restricted-syntax
@@ -88,7 +88,9 @@ function render(view: ChangesPanelView): void {
 			void tryMenu.then(loaded => loaded.toggle(menu, agent.tryChoice ?? 'try', !!agent.mergeRequests, choice => post({ type: 'tryChoice', choice })));
 		}, 'chevron-down');
 		menu.setAttribute('aria-label', strings.tryMenu);
-		actions.append(tip(button('primary', label, () => post({ type: 'mergeBack' }), iconName), hint), tip(menu, strings.tryMenuTip));
+		const group = el('span', 'try-group');
+		group.append(tip(button('primary', label, () => post({ type: 'mergeBack' }), iconName), hint), tip(menu, strings.tryMenuTip));
+		actions.append(group);
 	} else {
 		const commit = button('primary', strings.commit, () => post({ type: 'commit' }), 'git-commit');
 		commit.disabled = !view.agent.canCommit;

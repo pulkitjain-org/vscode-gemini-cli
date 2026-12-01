@@ -152,11 +152,35 @@ button .codicon {
 	font-size: var(--gc-text-md);
 }
 
+/* In a narrow panel the buttons take a second row, from the right, rather than run off its edge. */
 .changes-bar .actions {
 	display: flex;
 	align-items: center;
+	justify-content: flex-end;
+	flex-wrap: wrap;
 	gap: 6px;
+	min-width: 0;
+	max-width: 100%;
 	margin-left: auto;
+}
+
+/* The button that previews or takes the work and its chevron stay together when the row wraps. */
+.changes-bar .try-group {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	max-width: 100%;
+}
+
+/* A long branch name in "Merge into ..." is cut with an ellipsis in a panel narrower than the label. */
+.changes-bar .try-group > button:first-child {
+	min-width: 0;
+}
+
+.changes-bar .try-group > button:first-child > span:last-child {
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .changes-files {

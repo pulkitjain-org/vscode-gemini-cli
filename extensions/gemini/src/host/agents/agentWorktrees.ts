@@ -100,7 +100,7 @@ export class AgentWorktrees implements vscode.Disposable {
 		const suggestion = `gemini/agent-${Math.random().toString(16).slice(2, 6)}`;
 		const branch = await vscode.window.showInputBox({
 			title: vscode.l10n.t("New Agent on Its Own Branch"),
-			prompt: vscode.l10n.t("The agent works on this new branch, in its own copy of {0}. Merge Back brings its work into your branch.", path.basename(repository)),
+			prompt: vscode.l10n.t("The agent works on this new branch, in its own copy of {0}. Merging brings its work into your branch.", path.basename(repository)),
 			value: suggestion,
 			valueSelection: [suggestion.indexOf('/') + 1, suggestion.length],
 			validateInput: async value => {
@@ -272,7 +272,7 @@ export class AgentWorktrees implements vscode.Disposable {
 
 	/** Runs `command` in a new worktree, with its output in an output channel; a failure is reported, never thrown. */
 	private async runSetup(command: string, worktree: AgentWorktree, repository: string, branch: string, token: vscode.CancellationToken): Promise<void> {
-		this.setupOutput ??= vscode.window.createOutputChannel(vscode.l10n.t("Gemini Worktree Setup"));
+		this.setupOutput ??= vscode.window.createOutputChannel(vscode.l10n.t("Gemini Agent Copy Setup"));
 		const output = this.setupOutput;
 		output.appendLine(`$ ${command}    (${worktree.folder})`);
 		const abort = new AbortController();

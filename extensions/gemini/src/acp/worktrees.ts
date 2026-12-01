@@ -342,6 +342,23 @@ export async function worktreeStatus(worktree: AgentWorktree, into: string): Pro
 	return { uncommitted: status.split('\n').filter(Boolean).length, commits };
 }
 
+/** What a merge into `repository`'s checked-out branch meets there. */
+export interface MergeTargetStatus {
+	/** Commits `into` has that `branch` lacks; undefined when they could not be counted. */
+	readonly behind: number | undefined;
+	/** Files with uncommitted changes in the checkout. */
+	readonly dirty: number;
+}
+
+/** How far `into` moved on from `branch`, and the uncommitted work in `repository`, for the question before a merge. */
+export async function mergeTargetStatus(repository: string, branch: string, into: string): Promise<MergeTargetStatus> {
+	const [status, behind] = await Promise.all([
+		git(repository, ['status', '--porcelain']).catch(() => ''),
+		git(repository, ['rev-list', '--count', `${branch}..${into}`]).then(count => Number(count.trim()), () => undefined),
+	]);
+	return { behind, dirty: status.split('\n').filter(Boolean).length };
+}
+
 /**
  * How many commits of `branch` are not in `into`. When `into` is gone
  * (deleted or renamed since the agent started), the commits no other branch

@@ -280,7 +280,7 @@ function shell(): PageShell {
 		workComment: vscode.l10n.t("What you worked on (optional)"),
 		logIt: vscode.l10n.t("Log Time"),
 		reviewTitle: vscode.l10n.t("Review !{0}"),
-		reviewing: vscode.l10n.t("Gemini is reviewing the merge request in its own worktree..."),
+		reviewing: vscode.l10n.t("Gemini is reviewing the merge request in a checkout of its own..."),
 		preparing: vscode.l10n.t("Checking out the merge request..."),
 		unparsed: vscode.l10n.t("The review didn't end with draft comments. Ask the agent to list its findings as the JSON block, then press Read Again."),
 		readAgain: vscode.l10n.t("Read Again"),

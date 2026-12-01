@@ -96,20 +96,20 @@ function draw(item: ThreadCard) {
 }
 
 describe('thread card', () => {
-	it('walks a thread through Try in Workspace, an update, and Keep Changes', () => {
+	it('walks a thread through Preview in Workspace, an update, and Take Changes', () => {
 		const done = draw(base);
 		const trying = draw({ ...base, tried: { state: 'trying', files: 7 }, guide: true });
 		const working = draw({ ...base, state: 'working', tried: { state: 'trying', files: 7 } });
 		const updated = draw({ ...base, tried: { state: 'trying', files: 8, updates: 1, edits: ['src/header.tsx'] } });
 		const kept = draw({ ...base, tried: { state: 'kept', files: 8 } });
 		expect([done, trying, working, updated, kept].map(({ step, line, buttons, primary }) => ({ step, line, buttons, primary }))).toEqual([
-			{ step: 'In the thread', line: 'Done · 7 files changed in its own folder', buttons: ['Try in Workspace', 'Other Ways to Take the Work', 'Review Changes', 'More'], primary: 'Try in Workspace' },
-			{ step: 'Trying in your workspace', line: 'In your workspace: 7 files, unstaged.', buttons: ['Keep Changes', 'Take Back', 'Ask for Changes', 'More'], primary: 'Keep Changes' },
-			{ step: 'Trying in your workspace', line: 'Working on your request. Your workspace updates when it finishes.', buttons: ['Open', 'Stop', 'Take Back'], primary: undefined },
-			{ step: 'Trying in your workspace', line: 'In your workspace: 8 files, unstaged. Updated after each turn: 1 so far. You changed header.tsx yourself.', buttons: ['Keep Changes', 'Take Back', 'Ask for Changes', 'Send My Edits to the Thread', 'More'], primary: 'Keep Changes' },
-			{ step: 'Kept', line: 'Kept: 8 files, unstaged in your workspace. The thread is finished.', buttons: ['Ask for Changes', 'More'], primary: 'Ask for Changes' },
+			{ step: 'In the thread', line: 'Done · 7 files changed in its own copy', buttons: ['Preview in Workspace', 'Preview or Take the Work', 'Review Changes', 'More'], primary: 'Preview in Workspace' },
+			{ step: 'Previewing in your workspace', line: 'Previewing in your workspace: 7 files, uncommitted.', buttons: ['Take Changes', 'Stop Preview', 'Ask for Changes', 'More'], primary: 'Take Changes' },
+			{ step: 'Previewing in your workspace', line: 'Working on your request. Your workspace updates when it finishes.', buttons: ['Open', 'Stop', 'Stop Preview'], primary: undefined },
+			{ step: 'Previewing in your workspace', line: 'Previewing in your workspace: 8 files, uncommitted. Updated after each turn: 1 so far. You changed header.tsx yourself.', buttons: ['Take Changes', 'Stop Preview', 'Ask for Changes', 'Send My Edits to the Thread', 'More'], primary: 'Take Changes' },
+			{ step: 'Taken', line: 'Taken: 8 files, uncommitted in your workspace. The thread is finished.', buttons: ['Ask for Changes', 'More'], primary: 'Ask for Changes' },
 		]);
-		expect(trying.card.querySelector('.thread-guide')?.textContent).toContain('How trying works');
+		expect(trying.card.querySelector('.thread-guide')?.textContent).toContain('How preview works');
 	});
 
 	it('pauses on a conflict, offers Restore once discarded, and says Removed with no buttons', () => {
@@ -117,8 +117,8 @@ describe('thread card', () => {
 		const discarded = draw({ ...base, discarded: true });
 		const removed = draw({ ...base, removed: true });
 		expect([paused, discarded, removed].map(({ step, line, buttons }) => ({ step, line, buttons }))).toEqual([
-			{ step: 'Trying in your workspace', line: 'Updating is paused: header.tsx has conflict markers to resolve.', buttons: ['Open the Conflict', 'Send My Edits to the Thread', 'Take Back', 'More'] },
-			{ step: null, line: 'Discarded. Its folder is back where it started; the work is saved.', buttons: ['Restore Discarded Work', 'Open', 'Remove Thread...'] },
+			{ step: 'Previewing in your workspace', line: 'Updating is paused: header.tsx has conflict markers to resolve.', buttons: ['Open the Conflict', 'Send My Edits to the Thread', 'Stop Preview', 'More'] },
+			{ step: null, line: 'Discarded. Its copy is back where it started; the work is saved.', buttons: ['Restore Discarded Work', 'Open', 'Remove Thread...'] },
 			{ step: null, line: 'Removed: its branch and folder are gone', buttons: [] },
 		]);
 	});
@@ -127,7 +127,7 @@ describe('thread card', () => {
 		posted.length = 0;
 		const { card } = draw({ ...base, tried: { state: 'trying', files: 7 } });
 		const buttons = [...card.querySelectorAll('.permission-actions button')] as HTMLButtonElement[];
-		buttons.find(button => button.textContent === 'Keep Changes')!.click();
+		buttons.find(button => button.textContent === 'Take Changes')!.click();
 		buttons.find(button => button.classList.contains('thread-more'))!.click();
 		// In the page's body, the menu is placed by its button, or it opens out of sight.
 		const placed = { className: menu.element?.className, top: menu.element?.style.top, left: menu.element?.style.left };
@@ -139,9 +139,9 @@ describe('thread card', () => {
 			placed,
 			open: menu.open,
 		}).toEqual({
-			tips: ['Make these changes yours and finish the thread', 'Remove this thread\'s changes from your workspace', 'Open the thread\'s chat to ask for changes', 'More'],
+			tips: ['Take these changes: they stay in your workspace as yours, uncommitted, and the thread is finished', 'Remove this thread\'s changes from your workspace', 'Open the thread\'s chat to ask for changes', 'More'],
 			posted: [{ type: 'threadAction', thread: 't1', action: 'keep' }, { type: 'threadAction', thread: 't1', action: 'checks' }],
-			rows: ['How Trying Works', 'Open Terminal in Thread Folder', 'Run Checks There', 'Discard Changes...', 'Remove Thread...'],
+			rows: ['How Preview Works', 'Open Terminal in the Thread\'s Copy', 'Run Checks There', 'Discard Changes...', 'Remove Thread...'],
 			placed: { className: 'thread-menu', top: '4px', left: '8px' },
 			open: false,
 		});
@@ -151,15 +151,15 @@ describe('thread card', () => {
 		const one = draw({ ...base, changes: { files: 1, added: 2, removed: 0 } });
 		const unmerged = draw({ ...base, tried: { state: 'trying', files: 7, unmerged: ['assets/logo.png'] } });
 		expect([one, unmerged].map(({ card, line, buttons }) => ({ paused: card.classList.contains('paused'), line, buttons }))).toEqual([
-			{ paused: false, line: 'Done · 1 file changed in its own folder', buttons: ['Try in Workspace', 'Other Ways to Take the Work', 'Review Changes', 'More'] },
-			{ paused: false, line: 'In your workspace: 7 files, unstaged. Couldn\'t merge logo.png with your edits (a binary file, a link, or deleted on one side), so it\'s as you had it.', buttons: ['Keep Changes', 'Take Back', 'Ask for Changes', 'More'] },
+			{ paused: false, line: 'Done · 1 file changed in its own copy', buttons: ['Preview in Workspace', 'Preview or Take the Work', 'Review Changes', 'More'] },
+			{ paused: false, line: 'Previewing in your workspace: 7 files, uncommitted. Couldn\'t merge logo.png with your edits (a binary file, a link, or deleted on one side), so it\'s as you had it.', buttons: ['Take Changes', 'Stop Preview', 'Ask for Changes', 'More'] },
 		]);
 	});
 
 	it('offers work discarded before later turns from the ⋯ menu', () => {
 		const { card } = draw({ ...base, restorable: true });
 		(card.querySelector('.thread-more') as HTMLButtonElement).click();
-		expect(menu.rows.map(row => row.name)).toEqual(['Open Terminal in Thread Folder', 'Run Checks There', 'Discard Changes...', 'Restore Discarded Work', 'Remove Thread...']);
+		expect(menu.rows.map(row => row.name)).toEqual(['Open Terminal in the Thread\'s Copy', 'Run Checks There', 'Discard Changes...', 'Restore Discarded Work', 'Remove Thread...']);
 		menu.rows.find(row => row.name === 'Restore Discarded Work')!.run();
 		expect(posted.at(-1)).toEqual({ type: 'threadAction', thread: 't1', action: 'restore' });
 	});
@@ -168,8 +168,8 @@ describe('thread card', () => {
 		expect(draw({ ...base, changes: undefined }).buttons).toEqual(['Open', 'More']);
 	});
 
-	it('offers the merge commit instead when the repository\'s remembered choice is Merge Back, and says Open Merge Request when it is one', () => {
+	it('offers the merge commit instead when the repository\'s remembered choice is Merge into Your Branch, and says Open Merge Request when it is one', () => {
 		expect(draw({ ...base, tryChoice: 'mr' }).primary).toBe('Open Merge Request');
-		expect(draw({ ...base, tryChoice: 'merge' }).buttons).toEqual(['Merge Back', 'Other Ways to Take the Work', 'Review Changes', 'Remove Thread...']);
+		expect(draw({ ...base, tryChoice: 'merge' }).buttons).toEqual(['Merge into Your Branch', 'Preview or Take the Work', 'Review Changes', 'Remove Thread...']);
 	});
 });

@@ -14,6 +14,7 @@ import { AgentsStore } from '../acp/agentsStore';
 import type { Attachment } from '../acp/attachments';
 import { startModeList } from '../acp/sessionSettings';
 import type { CleanupItem, WorktreeCandidate } from '../acp/storageUsage';
+import { findGitDir, readGitHead } from '../acp/gitHead';
 import type { AgentWorktree } from '../acp/worktrees';
 import { AgentNotifier } from './agentNotifier';
 import { AgentTerminals } from './agentTerminals';
@@ -124,6 +125,10 @@ export class AgentsView implements vscode.Disposable {
 	private readonly live = new Map<string, LiveAgent>();
 	private readonly changesView: ChangesView;
 	private readonly tryChoices: TryChoices;
+	/** Each workspace folder's checked-out branch, as last read (`mergeIntoOf`). */
+	private readonly checkedOut = new Map<string, string>();
+	/** The workspace folders whose `.git/HEAD` is watched for a branch switch. */
+	private readonly headWatched = new Set<string>();
 	/** Keep and Undo on each agent change, in the files themselves. */
 	readonly review: ReviewController;
 	/** Takes committed files out of each agent's changes to review. */
@@ -647,6 +652,54 @@ export class AgentsView implements vscode.Disposable {
 		return choice === 'mr' && !this.mergeRequests() ? 'try' : choice;
 	}
 
+	/**
+	 * The branch a merge of agent `id`'s work goes into: what its workspace
+	 * folder has checked out, as last read from `.git/HEAD`. The first call
+	 * for a folder reads it and starts watching it, and the Changes panel is
+	 * drawn again whenever the branch turns out to have changed, so the merge
+	 * button names the branch the user is on now.
+	 */
+	mergeIntoOf(id: string): string | undefined {
+		const folder = this.tryKey(id);
+		if (!folder) {
+			return undefined;
+		}
+		if (!this.headWatched.has(folder)) {
+			this.headWatched.add(folder);
+			this.readCheckedOut(folder);
+			background('Watching the checked-out branch', findGitDir(folder).then(gitDir => {
+				if (!gitDir) {
+					// Not a repository now: asked again the next time the panel is drawn.
+					this.headWatched.delete(folder);
+					return;
+				}
+				// A checkout writes HEAD by renaming a lock file over it, which shows as a change or as a creation.
+				const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(gitDir), 'HEAD'));
+				const read = () => this.readCheckedOut(folder);
+				this.disposables.push(watcher, watcher.onDidChange(read), watcher.onDidCreate(read));
+			}));
+		}
+		return this.checkedOut.get(folder);
+	}
+
+	/** Reads `folder`'s checked-out branch and, when it changed, draws the Changes panel of an agent of that folder again. */
+	private readCheckedOut(folder: string): void {
+		background('Reading the checked-out branch', readGitHead(folder).then(branch => {
+			if (branch === this.checkedOut.get(folder)) {
+				return;
+			}
+			if (branch) {
+				this.checkedOut.set(folder, branch);
+			} else {
+				this.checkedOut.delete(folder);
+			}
+			const front = this.focusedSource;
+			if (front && this.tryKey(front.agentId) === folder) {
+				this.redrawChanges();
+			}
+		}));
+	}
+
 	/** Opens `file`, a Markdown file agent `id` created, in the rich Markdown editor beside its chat; false when it can't. */
 	openMarkdown(id: string, file: string, preserveFocus: boolean): Promise<boolean> {
 		return this.features.openMarkdown(id, file, preserveFocus);
@@ -681,11 +734,18 @@ export class AgentsView implements vscode.Disposable {
 				this.projects.refreshThread(record.id);
 			}
 		}
-		const active = this.activeAgentId();
-		if (active) {
-			this.changesView.show(this.tabs.changesSource(active));
-		}
+		this.redrawChanges();
 		this.onDidChangeAgentsEmitter.fire();
+	}
+
+	/**
+	 * Draws the Changes panel of the agent in front again, when what its
+	 * button says changed (the remembered choice, the branch a merge goes
+	 * into) and none of its files did. The panel may have the focus itself,
+	 * so this goes by the agent last in front, not the active tab.
+	 */
+	private redrawChanges(): void {
+		this.onDidFocusEmitter.fire(this.focusedSource);
 	}
 
 	/** Whether an agent's work is being tried in the user's checkout now. */

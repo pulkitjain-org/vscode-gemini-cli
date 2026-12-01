@@ -53,7 +53,7 @@ The app reads `geminiDefaultProjectId` from `product.json`, but no build sets it
 
 ### Fork cards, and the bar back to what started a chat
 
-A fork's card in its parent's chat offers only Open and Try in Workspace. A thread's card in its project chat also offers the Try button's other choices, Keep Changes, Take Back, Review Changes, Discard Changes and Remove Thread. A thread's chat has a bar back to its project chat and a fork's chat a "Forked from" line, where both could have one "Started from" bar. The project's **Clean Up Folders** and Agent Setup's **Clean Up** could be one Clean Up for every merged agent.
+A fork's card in its parent's chat offers only Open and Preview in Workspace. A thread's card in its project chat also offers the Try button's other choices, Take Changes, Stop Preview, Review Changes, Discard Changes and Remove Thread. A thread's chat has a bar back to its project chat and a fork's chat a "Forked from" line, where both could have one "Started from" bar. The project's **Clean Up Folders** and Agent Setup's **Clean Up** could be one Clean Up for every merged agent.
 
 ### Pinning a page's remote reads
 

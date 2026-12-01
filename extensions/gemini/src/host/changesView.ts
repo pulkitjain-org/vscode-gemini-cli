@@ -35,6 +35,8 @@ export interface ChangesSource {
 	commit?(): Promise<void>;
 	/** The Try button (agents on their own branch): Try in Workspace, Merge Back or Open Merge Request, as remembered for the repository (`tryChoices.ts`). */
 	mergeBack?(): Promise<void>;
+	/** The branch a merge goes into: what the user's folder has checked out, when known. */
+	mergeInto?(): string | undefined;
 	/** What the Try button does now. */
 	tryChoice?(): 'try' | 'merge' | 'mr';
 	/** A pick from the menu of the chevron beside it: remember the choice, then run it. */

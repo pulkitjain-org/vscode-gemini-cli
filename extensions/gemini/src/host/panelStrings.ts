@@ -7,9 +7,13 @@
 // (`vscode.l10n.t`) and each page reads from its script tag. Kept apart from
 // panelProtocol.ts, which holds the messages between host and page.
 
-/** The Try button's chevron menu (webview-src/tryChoiceMenu.ts): its heading and each choice with what it does. */
+/** The chevron menu beside the button that previews or takes an agent's work (webview-src/tryChoiceMenu.ts): its two headings and each choice with what it does. */
 export interface TryChoiceStrings {
 	readonly title: string;
+	/** The heading over Preview in Workspace: temporary. */
+	readonly preview: string;
+	/** The heading over the ways to take the work for good. */
+	readonly take: string;
 	readonly tryIn: string;
 	readonly tryInDetail: string;
 	readonly mergeBack: string;
@@ -34,6 +38,10 @@ export interface ChangesPanelStrings {
 	readonly tryIn: string;
 	readonly tryInTip: string;
 	readonly mergeBack: string;
+	/** The merge button with its target: {0} is the branch. */
+	readonly mergeInto: string;
+	/** Its tooltip, which names the branch in full where a narrow panel cuts the label: {0} is the branch. */
+	readonly mergeIntoTip: string;
 	readonly mergeBackTip: string;
 	readonly openMr: string;
 	readonly openMrTip: string;

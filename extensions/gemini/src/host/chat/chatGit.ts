@@ -189,7 +189,7 @@ export class ChatGitControls implements vscode.Disposable {
 	private async postBranches(): Promise<void> {
 		const ownBranch = this.options.git?.ownBranch;
 		if (ownBranch) {
-			this.post({ type: 'branches', branches: [], notice: vscode.l10n.t("This agent works on its own branch, {0}. Use Merge Back to bring its work into your branch.", ownBranch) });
+			this.post({ type: 'branches', branches: [], notice: vscode.l10n.t("This agent works on its own branch, {0}. Merge it to bring its work into your branch.", ownBranch) });
 			return;
 		}
 		const folder = this.options.git?.folder();

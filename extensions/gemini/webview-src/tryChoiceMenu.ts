@@ -3,9 +3,11 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-// The Try button's chevron menu, on the Changes panel, Home's agent cards and
-// a project chat's thread cards: Try in Workspace, Merge Back and, with GitLab
-// connected, Open Merge Request, the current one ticked. The page posts the
+// The chevron menu beside the button that previews or takes an agent's work,
+// on the Changes panel, Home's agent cards and a project chat's thread cards:
+// Preview in Workspace under one heading, and under the other the ways to take
+// the work, a merge and, with GitLab connected, a merge request; the current
+// one ticked. The page posts the
 // pick, which the host runs and remembers for the repository. The menu class
 // comes from the page's own bundle or chunk, so no page carries two copies.
 
@@ -49,14 +51,16 @@ export function createTryChoiceMenu(MenuClass: new (options: MenuOptions) => Men
 			element.style.top = below ? `${box.bottom + 4}px` : 'auto';
 			element.style.bottom = below ? 'auto' : `${innerHeight - box.top + 4}px`;
 		},
-		sections: () => [{
-			heading: strings.title,
-			rows: [
-				row('try', 'beaker', strings.tryIn, strings.tryInDetail),
-				row('merge', 'git-merge', strings.mergeBack, strings.mergeBackDetail),
-				...state?.mergeRequests ? [row('mr', 'git-pull-request', strings.openMr, strings.openMrDetail)] : [],
-			],
-		}],
+		sections: () => [
+			{ heading: strings.preview, rows: [row('try', 'beaker', strings.tryIn, strings.tryInDetail)] },
+			{
+				heading: strings.take,
+				rows: [
+					row('merge', 'git-merge', strings.mergeBack, strings.mergeBackDetail),
+					...state?.mergeRequests ? [row('mr', 'git-pull-request', strings.openMr, strings.openMrDetail)] : [],
+				],
+			},
+		],
 		empty: () => '',
 		tip,
 	});

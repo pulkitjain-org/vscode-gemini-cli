@@ -90,7 +90,7 @@ describe('Home\'s new-agent chooser', () => {
 		choice('On a branch').click();
 		expect({ before, after: chooser() }).toEqual({
 			before: { shown: ['Here', 'On a branch'], checked: ['Here'], hint: 'Works in this folder, on your current branch.' },
-			after: { shown: ['Here', 'On a branch'], checked: ['On a branch'], hint: 'A new branch and folder. Take the work with Try in Workspace, Merge Back or a merge request when it\'s done.' },
+			after: { shown: ['Here', 'On a branch'], checked: ['On a branch'], hint: 'A new branch, in a copy of the repository of its own. Preview its work in your workspace, then take it by merging or with a merge request.' },
 		});
 	});
 
@@ -125,7 +125,7 @@ describe('Home\'s new-agent chooser', () => {
 		const noGit = chooser();
 		const message = startTask('Rename a file');
 		expect({ noProjects, noGit, ownBranch: message?.ownBranch, project: message?.project }).toEqual({
-			noProjects: { shown: ['Here', 'On a branch'], checked: ['On a branch'], hint: 'A new branch and folder. Take the work with Try in Workspace, Merge Back or a merge request when it\'s done.' },
+			noProjects: { shown: ['Here', 'On a branch'], checked: ['On a branch'], hint: 'A new branch, in a copy of the repository of its own. Preview its work in your workspace, then take it by merging or with a merge request.' },
 			noGit: { shown: [], checked: ['Here'], hint: '' },
 			ownBranch: false,
 			project: undefined,

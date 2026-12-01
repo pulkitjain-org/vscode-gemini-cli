@@ -122,7 +122,7 @@ export class StorageSection {
 		const detail = [
 			...cleanupLines(plan),
 			'',
-			vscode.l10n.t("Worktrees with uncommitted changes or commits no other branch has are never removed. Branches stay."),
+			vscode.l10n.t("An agent's copy with uncommitted changes or commits no other branch has is never removed. Branches stay."),
 		].join('\n');
 		if (await vscode.window.showWarningMessage(vscode.l10n.t("Remove {0} items, freeing {1}?", plan.length, freed), { modal: true, detail }, clean) !== clean) {
 			return;
@@ -172,7 +172,7 @@ export class StorageSection {
 	/** The rows before they are measured. */
 	private placeholderRows(): StorageRowView[] {
 		return [
-			{ id: 'worktrees', label: vscode.l10n.t("Agent worktrees"), detail: '', size: '' },
+			{ id: 'worktrees', label: vscode.l10n.t("Agents' copies"), detail: '', size: '' },
 			{ id: 'index', label: vscode.l10n.t("Workspace indexes"), detail: '', size: '', action: { kind: 'showIndex', label: vscode.l10n.t("Show") } },
 			{ id: 'cli', label: vscode.l10n.t("Gemini CLI copies"), detail: '', size: '' },
 			{ id: 'checkpoints', label: vscode.l10n.t("Undo history"), detail: '', size: '' },
@@ -201,7 +201,7 @@ function cleanupLines(plan: readonly CleanupItem[]): string[] {
 		['leftoverFolder', n => vscode.l10n.t("{0} folders left over from removed agents", n)],
 	];
 	return [
-		...worktrees.length ? [vscode.l10n.t("Worktrees: {0}", worktrees.join(', '))] : [],
+		...worktrees.length ? [vscode.l10n.t("Agents' copies: {0}", worktrees.join(', '))] : [],
 		...counted.filter(([reason]) => count(reason)).map(([reason, text]) => text(count(reason))),
 	];
 }

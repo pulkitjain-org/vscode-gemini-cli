@@ -9,11 +9,14 @@ import type { TryChoice } from '../panelProtocol';
 import type { TryChoiceStrings } from '../panelStrings';
 
 /**
- * What the Try button does with the work of an agent on its own branch:
- * try it in the user's checkout, merge the branch with a commit, or open a
- * merge request from it. The button's chevron offers the three in a menu of
- * the page's own (webview-src/tryChoiceMenu.ts); the pick is remembered per
- * repository, so the button then does what the user last chose there.
+ * What the button does with the work of an agent on its own branch: preview
+ * it in the user's checkout ('try'), which is temporary, or take it for good
+ * by merging the branch ('merge') or opening a merge request from it ('mr').
+ * A preview is taken with Take Changes (src/acp/take.ts). The button's
+ * chevron offers the three in a menu of the page's own
+ * (webview-src/tryChoiceMenu.ts), under a Preview and a Take heading; the
+ * pick is remembered per repository, so the button then does what the user
+ * last chose there, and says so in its label.
  */
 export type { TryChoice };
 
@@ -47,11 +50,13 @@ export function isTryChoice(value: unknown): value is TryChoice {
 /** The chevron menu's words, for each page that shows it. */
 export function tryChoiceStrings(): TryChoiceStrings {
 	return {
-		title: vscode.l10n.t("How to take the agent's work"),
-		tryIn: vscode.l10n.t("Try in Workspace"),
-		tryInDetail: vscode.l10n.t("Copy the changes into your workspace as unstaged files, following the agent's later turns, until you keep them or take them back."),
-		mergeBack: vscode.l10n.t("Merge Back"),
-		mergeBackDetail: vscode.l10n.t("Commit the work on its branch and merge the branch into yours."),
+		title: vscode.l10n.t("Preview or take the agent's work"),
+		preview: vscode.l10n.t("Preview, and stop any time"),
+		take: vscode.l10n.t("Take, once"),
+		tryIn: vscode.l10n.t("Preview in Workspace"),
+		tryInDetail: vscode.l10n.t("Copy the changes into your workspace as uncommitted files, following the agent's later turns. From there, Take Changes makes them yours and Stop Preview removes them."),
+		mergeBack: vscode.l10n.t("Merge into Your Branch"),
+		mergeBackDetail: vscode.l10n.t("Commit the work on the agent's branch and merge that branch into the one your folder has checked out."),
 		openMr: vscode.l10n.t("Open Merge Request..."),
 		openMrDetail: vscode.l10n.t("Push the branch and open a merge request with a title and description Gemini drafts."),
 	};

@@ -48,7 +48,7 @@ A few test and read-only commands can still be allowed for the session even thou
 
 An allowed command asks again once the agent changes what it would run. After the agent edits a build file, such as `package.json`, a `Makefile` or `build.gradle`, the task runners you allowed (`npm`, `make`, `gradle` and the like) and the git commands that run hooks (`git commit`, `git merge`) ask again. After it edits a git hook or a hook manager's settings (`.husky/`, `.pre-commit-config.yaml`, `.lintstagedrc`), every git command asks again.
 
-In Auto Edit, an edit to a file that decides what runs next still shows a card first. These are git hooks and hook managers' settings, build files such as `package.json`, the worktree setup script (`.gemini/*.sh`), the Gemini CLI's project settings and policies (`.gemini/settings.json`, `.gemini/policies/`), the folder's `.vscode/settings.json`, `.vscode/tasks.json` and `.vscode/launch.json`, and the ignore files (`.gitignore`, `.geminiignore`), which decide what the agent may read. The commits GeminiCode makes for an agent (Try in Workspace, Merge Back, Open Merge Request) run none of the checkout's hooks.
+In Auto Edit, an edit to a file that decides what runs next still shows a card first. These are git hooks and hook managers' settings, build files such as `package.json`, the worktree setup script (`.gemini/*.sh`), the Gemini CLI's project settings and policies (`.gemini/settings.json`, `.gemini/policies/`), the folder's `.vscode/settings.json`, `.vscode/tasks.json` and `.vscode/launch.json`, and the ignore files (`.gitignore`, `.geminiignore`), which decide what the agent may read. The commits GeminiCode makes for an agent (Preview in Workspace, Merge into Your Branch, Open Merge Request) run none of the checkout's hooks.
 
 **Gemini: Commands Allowed for This Session...** lists the prefixes the chat in front has allowed, and lets you forget any of them.
 
@@ -117,7 +117,7 @@ The branch under a chat's composer switches to another branch or creates one. Ne
 
 Both warn first if other files are already staged. The commit message is written from the agent's diff, the same way the Source Control sparkle writes one. When it can't be (inline edit is turned off, or your sign-in can't make direct requests), the agent's name is used instead.
 
-An agent on its own branch has **Try in Workspace** in place of the commit button. Its chevron also offers **Merge Back**, which commits the agent's remaining changes with a message written the same way. See [Agents on their own branch](agents.md#agents-on-their-own-branch).
+An agent on its own branch has **Preview in Workspace** in place of the commit button. Its chevron also offers **Merge into Your Branch**, which commits the agent's remaining changes with a message written the same way. See [Agents on their own branch](agents.md#agents-on-their-own-branch).
 
 In the Source Control view, the sparkle button (**Write Commit Message with Gemini**) writes a message for the staged changes, or for all changes when nothing is staged.
 
