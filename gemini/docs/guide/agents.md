@@ -128,7 +128,7 @@ There are two things to do with an agent's work, and only two: **preview** it, w
 
 ![An agent's changes tried in the workspace: Source Control lists them unstaged with a T, the diff of one is open, and the status bar says Trying](../../site/media/try-scm-dark.webp)
 
-A preview can always be undone. **Stop Preview** removes the agent's changes from your workspace, and edits you made yourself stay.
+A preview can always be undone. **Stop Preview** removes the agent's changes from your workspace, and edits you made yourself stay. A file that got conflict markers, and that you have not resolved, goes back to your side of them.
 
 Edits you make to the previewed files stay through every update. To hand them to the agent, tick **Include your edits to** the files above its message box: they are copied into its copy before your message, so it builds on them. When you and the agent changed the same lines, the file gets conflict markers, and updating waits until you resolve them. A file with unsaved edits updates when you save it. One agent's work is previewed in a workspace at a time. Removing an agent whose work you are previewing asks first: **Take Changes and Remove** or **Stop Preview and Remove**.
 

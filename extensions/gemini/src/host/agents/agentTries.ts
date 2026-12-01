@@ -389,7 +389,9 @@ export class AgentTries implements vscode.Disposable {
 			let changed = 0;
 			try {
 				for (const repo of tried.repos) {
-					const result = await this.host.inRepository(repo.repository, () => applyTrees(repo.repository, repo.repository, repo.tree, takeBackTree(repo), { labels: this.labels(record) }));
+					// A file the preview left with conflict markers, not resolved since, goes back to the user's side of them, not into a second set.
+					const unresolved = await filesWithMarkers(repo.repository, repo.conflicts ?? []).catch(() => []);
+					const result = await this.host.inRepository(repo.repository, () => applyTrees(repo.repository, repo.repository, repo.tree, takeBackTree(repo), { labels: this.labels(record), unresolved }));
 					collect(problems, result);
 					changed += result.changed.length;
 					done.add(repo.key);
@@ -403,18 +405,18 @@ export class AgentTries implements vscode.Disposable {
 				this.watchHeads();
 			}
 			if (problems.conflicts.length) {
-				void vscode.window.showWarningMessage(vscode.l10n.t("Took back the changes from \"{0}\", except {1}: you changed the same lines, so it has conflict markers to resolve.", record.title, names(problems.conflicts)));
+				void vscode.window.showWarningMessage(vscode.l10n.t("Stopped the preview of \"{0}\", except in {1}: you changed the same lines since, so it has conflict markers to resolve.", record.title, names(problems.conflicts)));
 			}
 			if (problems.unmerged.length) {
-				void vscode.window.showWarningMessage(vscode.l10n.t("Took back the changes from \"{0}\", except {1}: it couldn't be merged with your edits (a binary file, a link, or deleted on one side), so it's left as it is.", record.title, names(problems.unmerged)));
+				void vscode.window.showWarningMessage(vscode.l10n.t("Stopped the preview of \"{0}\", except in {1}: it couldn't be merged with your edits (a binary file, a link, or deleted on one side), so it's left as it is.", record.title, names(problems.unmerged)));
 			}
 			// Files whose sent edits clashed with the thread's lines are left as the user has them, the thread's change in them included.
 			const mixed = tried.repos.filter(repo => done.has(repo.key)).flatMap(repo => repo.mixed ?? []);
 			if (mixed.length) {
-				void vscode.window.showWarningMessage(vscode.l10n.t("Took back the changes from \"{0}\", except in {1}: the edits you sent there clashed with its changes, so the file is left as you have it, its changes included.", record.title, names(mixed)));
+				void vscode.window.showWarningMessage(vscode.l10n.t("Stopped the preview of \"{0}\", except in {1}: the edits you sent there clashed with its changes, so the file is left as you have it, its changes included.", record.title, names(mixed)));
 			}
 			if (!problems.conflicts.length && !problems.unmerged.length && !mixed.length && !quiet) {
-				void vscode.window.showInformationMessage(changed === 1 ? vscode.l10n.t("Took back 1 file from \"{0}\". Your own edits stay; Preview in Workspace brings it back.", record.title) : vscode.l10n.t("Took back {0} files from \"{1}\". Your own edits stay; Preview in Workspace brings them back.", changed, record.title));
+				void vscode.window.showInformationMessage(changed === 1 ? vscode.l10n.t("Stopped the preview of \"{0}\": 1 file is as it was. Your own edits stay; Preview in Workspace brings it back.", record.title) : vscode.l10n.t("Stopped the preview of \"{1}\": {0} files are as they were. Your own edits stay; Preview in Workspace brings them back.", changed, record.title));
 			}
 			this.host.postEdits(id, []);
 			return true;

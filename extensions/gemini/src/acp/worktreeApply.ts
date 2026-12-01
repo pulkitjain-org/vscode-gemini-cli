@@ -44,6 +44,15 @@ export interface ApplyOptions {
 	readonly paths?: readonly string[];
 	/** Files to leave alone, such as ones with unsaved edits in an editor. */
 	readonly skip?: (file: string) => boolean;
+	/**
+	 * Files that still hold the conflict markers an earlier apply of `from`
+	 * left, when this apply takes that one back. In such a file the lines
+	 * between the markers were never applied: the user's side of each is what
+	 * they had, so it is what stays, and only what was applied around the
+	 * markers is taken back. Without this the markers themselves count as the
+	 * user's edit of the same lines, and the reversal is marked inside them.
+	 */
+	readonly unresolved?: readonly string[];
 }
 
 interface RunOptions {
@@ -450,7 +459,11 @@ export async function applyTrees(repository: string, target: string, from: strin
 				unmerged.push(file);
 				continue;
 			}
-			const merged = await mergeText(repository, ours.data, base.kind === 'file' ? base.data : Buffer.alloc(0), theirs.data, options.labels);
+			// Markers the earlier apply left, not resolved since: back to the user's side of each, then the rest is taken back with theirs kept wherever the two still meet.
+			const mine = options.unresolved?.includes(file) ? oursOfMarkers(ours.data) : undefined;
+			const merged = mine
+				? await mergeText(repository, mine, base.kind === 'file' ? base.data : Buffer.alloc(0), theirs.data, options.labels, true)
+				: await mergeText(repository, ours.data, base.kind === 'file' ? base.data : Buffer.alloc(0), theirs.data, options.labels);
 			await put(full, { kind: 'file', data: merged.data, executable: theirs.executable }, target);
 			changed.push(file);
 			if (merged.conflicts) {
@@ -464,13 +477,48 @@ export async function applyTrees(repository: string, target: string, from: strin
 	return { changed, conflicts, unmerged, skipped };
 }
 
-async function mergeText(repository: string, ours: Buffer, base: Buffer, theirs: Buffer, labels: { readonly ours: string; readonly theirs: string }): Promise<{ data: Buffer; conflicts: boolean }> {
+/**
+ * `data` with each set of conflict markers replaced by its first side, the
+ * one `mergeText` labels as ours; undefined when it holds none, or when its
+ * markers are not whole sets in order (the user took one out by hand), since
+ * whose lines are whose can then no longer be told.
+ */
+export function oursOfMarkers(data: Buffer): Buffer | undefined {
+	const kept: string[] = [];
+	// Outside a set, in its first side, or in its second.
+	let state: 'out' | 'ours' | 'theirs' = 'out';
+	let sets = 0;
+	// Split on the newline alone, so a file's own line endings stay as they are.
+	for (const line of data.toString('utf8').split('\n')) {
+		const bare = line.endsWith('\r') ? line.slice(0, -1) : line;
+		if (/^<{7} /.test(bare)) {
+			if (state !== 'out') {
+				return undefined;
+			}
+			state = 'ours';
+		} else if (bare === '=======' && state === 'ours') {
+			state = 'theirs';
+		} else if (/^>{7} /.test(bare)) {
+			if (state !== 'theirs') {
+				return undefined;
+			}
+			state = 'out';
+			sets++;
+		} else if (state !== 'theirs') {
+			kept.push(line);
+		}
+	}
+	return state === 'out' && sets > 0 ? Buffer.from(kept.join('\n'), 'utf8') : undefined;
+}
+
+async function mergeText(repository: string, ours: Buffer, base: Buffer, theirs: Buffer, labels: { readonly ours: string; readonly theirs: string }, keepOurs = false): Promise<{ data: Buffer; conflicts: boolean }> {
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'geminicode-merge-'));
 	try {
 		const [a, o, b] = [path.join(dir, 'ours'), path.join(dir, 'base'), path.join(dir, 'theirs')];
 		await Promise.all([fs.writeFile(a, ours), fs.writeFile(o, base), fs.writeFile(b, theirs)]);
 		// Exit codes 1-127 count the conflicts; anything else is a failure.
-		const result = await run(repository, ['merge-file', '-p', '-L', labels.ours, '-L', 'before', '-L', labels.theirs, a, o, b], { okCodes: code => code > 0 && code < 128 });
+		// With `keepOurs`, lines both sides changed stay as ours has them, with no markers.
+		const result = await run(repository, ['merge-file', '-p', ...keepOurs ? ['--ours'] : [], '-L', labels.ours, '-L', 'before', '-L', labels.theirs, a, o, b], { okCodes: code => code > 0 && code < 128 });
 		return { data: result.stdout, conflicts: result.code > 0 };
 	} finally {
 		await fs.rm(dir, { recursive: true, force: true });

@@ -242,3 +242,51 @@ describe('worktreeApply', () => {
 		});
 	});
 });
+
+describe('stopping a preview that left conflict markers', () => {
+	it('puts a file back as the user had it, with their later edits, and without a second set of markers', async () => {
+		const { worktree, base } = await threadWithWork();
+		// The user changed the same line the agent did, and a line the agent left alone, before previewing.
+		await write(repo, 'src/cart.ts', cart(7, '[]'));
+		const mine = cart(7, '[]');
+		const tree = await snapshotTree(worktree.folder);
+		const preview = await applyTrees(repo, repo, base, tree, { labels });
+		const marked = await read(repo, 'src/cart.ts');
+		// While it is previewed, they edit the other value, outside the markers.
+		await write(repo, 'src/cart.ts', marked!.replace('items = []', 'items = [1]'));
+		const unresolved = await filesWithMarkers(repo, preview.conflicts);
+		const back = await applyTrees(repo, repo, tree, base, { labels, unresolved });
+		expect({
+			previewConflicts: preview.conflicts, unresolved,
+			back: { conflicts: back.conflicts, cart: await read(repo, 'src/cart.ts'), tax: await read(repo, 'src/tax.ts'), old: await read(repo, 'src/old.ts') },
+			stillMarked: await filesWithMarkers(repo, ['src/cart.ts']),
+		}).toEqual({
+			previewConflicts: ['src/cart.ts'], unresolved: ['src/cart.ts'],
+			back: { conflicts: [], cart: mine.replace('items = []', 'items = [1]'), tax: undefined, old: 'export const old = true;\n' },
+			stillMarked: [],
+		});
+	});
+
+	it('still marks a clash with an edit the user made after the preview applied cleanly', async () => {
+		const { worktree, base } = await threadWithWork();
+		const tree = await snapshotTree(worktree.folder);
+		await applyTrees(repo, repo, base, tree, { labels });
+		// Applied cleanly, then the user rewrote the agent's line: taking back can't tell which they want.
+		await write(repo, 'src/cart.ts', cart(9, '[]'));
+		const back = await applyTrees(repo, repo, tree, base, { labels, unresolved: await filesWithMarkers(repo, []) });
+		expect({ conflicts: back.conflicts, marked: await filesWithMarkers(repo, ['src/cart.ts']) }).toEqual({ conflicts: ['src/cart.ts'], marked: ['src/cart.ts'] });
+	});
+
+	it('leaves a file alone when its markers are not a whole set, and marks it as before', async () => {
+		const { worktree, base } = await threadWithWork();
+		await write(repo, 'src/cart.ts', cart(7, '[]'));
+		const tree = await snapshotTree(worktree.folder);
+		await applyTrees(repo, repo, base, tree, { labels });
+		// The user deleted the closing marker by hand: which lines are theirs can no longer be told.
+		const broken = (await read(repo, 'src/cart.ts'))!.replace(/^>{7} .*\n/m, '');
+		await write(repo, 'src/cart.ts', broken);
+		const back = await applyTrees(repo, repo, tree, base, { labels, unresolved: ['src/cart.ts'] });
+		expect(back.conflicts).toEqual(['src/cart.ts']);
+	});
+});
+
