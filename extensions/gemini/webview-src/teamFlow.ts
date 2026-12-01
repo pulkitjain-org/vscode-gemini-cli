@@ -649,6 +649,9 @@ function review(view: ReviewView): ReturnType<typeof dialog> {
 			leftover.append(button('secondary', strings.removeReviewer, () => act('removeReviewer'), 'trash'), button('secondary', strings.keepReviewer, () => act('keepReviewer')));
 			side.append(el('p', 'hint', view.leftover), leftover);
 		}
+		if (view.cleaned) {
+			side.append(el('p', 'hint', view.cleaned));
+		}
 	}
 	if (view.files.length) {
 		side.append(el('h2', 'quiet', strings.files));

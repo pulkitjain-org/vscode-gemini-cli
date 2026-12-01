@@ -9,7 +9,7 @@ import * as path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AgentsModel, type AgentTried, type TriedRepo } from '../../src/acp/agents';
 import { startOf } from '../../src/acp/worktreeApply';
-import { copySpent, intoDefault, takeNotes, takenIn } from '../../src/acp/take';
+import { copySpent, intoDefault, mergedElsewhere, takeNotes, takenIn } from '../../src/acp/take';
 import { branchExists, commitAll, continueFrom, createWorktree, git, mergeBranch, mergeTargetStatus, pathExists, rebuildWorktree, removeWorktree, worktreeStatus } from '../../src/acp/worktrees';
 
 const repo = (over: Partial<TriedRepo> = {}): TriedRepo => ({ key: '', repository: '/work/shop', worktree: '/copies/shop/fix', base: 'b', tree: 't', back: 'b', files: ['src/cart.ts'], ...over } as TriedRepo);
@@ -48,6 +48,16 @@ describe('finishing an agent', () => {
 	it('calls a copy spent only when git counted nothing its target lacks', () => {
 		expect([copySpent({ commits: 0, uncommitted: 0 }), copySpent({ commits: 1, uncommitted: 0 }), copySpent({ commits: 0, uncommitted: 2 }), copySpent({ commits: undefined, uncommitted: 0 }), copySpent(undefined)])
 			.toEqual([true, false, false, false, false]);
+	});
+
+	it('takes a merge made in GitLab as complete only at the very commit the copy is on, with nothing uncommitted', () => {
+		expect({
+			same: mergedElsewhere('abc', 'abc', 0),
+			agentCommittedSince: mergedElsewhere('abc', 'def', 0),
+			uncommittedSince: mergedElsewhere('abc', 'abc', 1),
+			gitLabGaveNoCommit: mergedElsewhere(undefined, 'abc', 0),
+			noTip: mergedElsewhere('abc', undefined, 0),
+		}).toEqual({ same: true, agentCommittedSince: false, uncommittedSince: false, gitLabGaveNoCommit: false, noTip: false });
 	});
 
 	it('gives an agent that works again a record with nothing taken, kept or archived', () => {

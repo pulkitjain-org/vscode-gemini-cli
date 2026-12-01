@@ -68,6 +68,14 @@ describe('partial counts and unread checks', () => {
 			actions: posted.filter(message => message.type === 'act').map(message => message.action),
 		}).toEqual({ pending: true, files: true, leftover: true, actions: ['retrySide', 'keepReviewer', 'removeReviewer'] });
 	});
+
+	it('says the reviewer and its checkout went with an approval, with nothing left to remove or keep', () => {
+		const cleaned = 'The reviewer agent and its checkout were removed. Ask Gemini Again starts a new one if you review this merge request once more.';
+		const { leftover, ...approved } = review;
+		sendToPage({ type: 'state', state: { view: { ...approved, cleaned } } });
+		expect({ said: (document.body.textContent ?? '').includes(cleaned), leftover: (document.body.textContent ?? '').includes(leftover!), remove: !!buttonNamed('Remove Reviewer and Checkout'), keep: !!buttonNamed('Keep for Re-review') })
+			.toEqual({ said: true, leftover: false, remove: false, keep: false });
+	});
 });
 
 describe('the merge card in the Changes panel', () => {

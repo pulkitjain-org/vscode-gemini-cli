@@ -449,6 +449,17 @@ describe('GitLab lists and lookups', () => {
 		expect({ length: issues.length, total: issues.total }).toEqual({ length: 1, total: 312 });
 	});
 
+	it('finds the merge request last merged from a branch, with the commit GitLab merged', async () => {
+		const fake = await serve(() => ({ body: [{ ...mrJson(9), sha: 'abc123', state: 'merged' }] }));
+		const none = await serve(() => ({ body: [] }));
+		const merged = await new GitLabClient({ url: fake.url, token: 't' }).mergedMrForBranch(7, 'gemini/login fix');
+		expect({
+			merged: merged && { iid: merged.iid, target: merged.targetBranch, sha: merged.sha },
+			asked: fake.requests[0].url.replace(/^.*\/merge_requests/, ''),
+			none: await new GitLabClient({ url: none.url, token: 't' }).mergedMrForBranch(7, 'gemini/open'),
+		}).toEqual({ merged: { iid: 9, target: 'main', sha: 'abc123' }, asked: '?state=merged&source_branch=gemini%2Flogin%20fix&order_by=updated_at&sort=desc&per_page=1', none: undefined });
+	});
+
 	it('refuses to guess between several merge requests from one branch', async () => {
 		const fake = await serve(() => ({ body: [mrJson(3), mrJson(4, 'release/2026.11')] }));
 		await expect(new GitLabClient({ url: fake.url, token: 't' }).mrForBranch(7, 'feature')).rejects.toThrow(/2 merge requests are open from feature; name the one you mean:\n- !3 MR 3 → main .*\n- !4 MR 4 → release\/2026\.11/);

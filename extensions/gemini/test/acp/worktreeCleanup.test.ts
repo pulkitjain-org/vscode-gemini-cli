@@ -49,6 +49,29 @@ describe('the worktrees Clean Up may offer', () => {
 		expect({ status: candidates.map(each => each.status), offered: plan.filter(item => item.area === 'worktrees') }).toEqual({ status: [undefined], offered: [] });
 	});
 
+	it('offers the copy of a plain agent whose work was merged or taken, and never one that still holds work or was neither', async () => {
+		const merged = await createWorktree(repo, 'gemini/merged-agent', '', home);
+		await fs.writeFile(path.join(merged.folder, 'a.ts'), 'a\n');
+		await commitAll(merged.folder, 'A');
+		await mergeBranch(repo, merged.branch);
+		// Merged, kept, and worked in again since.
+		const since = await createWorktree(repo, 'gemini/merged-then-more', '', home);
+		await fs.writeFile(path.join(since.folder, 'b.ts'), 'b\n');
+		// Never taken: an agent still at work, however clean its copy.
+		const open = await createWorktree(repo, 'gemini/open', '', home);
+		const records = [
+			record('merged', { worktree: merged, resolved: { kind: 'merged', at: 1 } }),
+			record('since', { worktree: since, resolved: { kind: 'merged', at: 1 } }),
+			record('open', { worktree: open }),
+		];
+		const candidates = await cleanupWorktrees({ records, repositoryOf: async () => repo, running: () => false, reviewing: () => false }, home);
+		const plan = await cleanupPlan({ globalStorage: path.join(root, 'global'), agents: new Set(['merged', 'since', 'open']), merged: new Set(), keepLogsDays: 90, now: new Date(), running: () => true, worktrees: candidates });
+		expect({ considered: candidates.map(each => [each.agent, each.kind, each.status]), offered: plan.filter(item => item.area === 'worktrees').map(item => [item.agent, item.reason]) }).toEqual({
+			considered: [['merged', 'merged', { uncommitted: 0, commits: 0 }], ['since', 'merged', { uncommitted: 1, commits: 0 }]],
+			offered: [['merged', 'mergedWorktree']],
+		});
+	});
+
 	it('offers merged threads\', ended reviews\' and removed agents\' worktrees only when nothing would be lost', async () => {
 		const merged = await createWorktree(repo, 'gemini/merged', '', home);
 		await fs.writeFile(path.join(merged.folder, 'a.ts'), 'a\n');

@@ -185,7 +185,7 @@ export class StorageSection {
 /** Clean Up's list, for its dialog: each worktree by name and whose it is, the rest counted by why they go. */
 function cleanupLines(plan: readonly CleanupItem[]): string[] {
 	const kinds: Partial<Record<CleanupReason, string>> = {
-		mergedWorktree: vscode.l10n.t("merged thread"),
+		mergedWorktree: vscode.l10n.t("merged"),
 		reviewWorktree: vscode.l10n.t("ended review, with its reviewer agent"),
 		removedWorktree: vscode.l10n.t("removed agent"),
 	};

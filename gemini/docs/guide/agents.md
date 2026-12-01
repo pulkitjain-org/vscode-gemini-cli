@@ -157,6 +157,9 @@ Taking finishes the agent, so nothing piles up:
 - A copy is only removed when it holds nothing the merge or your workspace lacks. If the agent changed something in the meantime, the copy and branch stay, and the notice says so.
 - Opening an archived agent whose copy is gone asks **Start a New Copy**: a new branch of the same name from what your folder has checked out, with the repository's setup script run in it, and the chat carries on where it stopped.
 
+- With GitLab connected, an agent whose merge request was merged there, at the commit its copy is on and with nothing uncommitted, reads **merged**, and a notice offers **Remove the Agent's Copy**. This is checked when the Changes panel reads the agent's merge request.
+- An agent you kept after its work was merged or taken is offered by **Clean Up** in Settings once its copy holds nothing your checked-out branch lacks. Clean Up removes the copy and leaves the branch, and opening the agent puts the copy back.
+
 A project's threads are cleaned up from their project, with **Clean Up Folders...**.
 
 Work is never taken twice. Once you took an agent's changes with **Take Changes**, merging its branch is refused with the reason, since the branch holds the same work as commits. For what the agent does afterwards, preview and take again.

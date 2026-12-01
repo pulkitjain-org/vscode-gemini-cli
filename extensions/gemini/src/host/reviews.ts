@@ -49,7 +49,7 @@ export class Reviews implements vscode.Disposable {
 	private readonly disposables: vscode.Disposable[] = [this.diffs, this.comments, this.onDidChangeEmitter];
 	private readonly deps: ReviewDeps;
 
-	constructor(deps: Omit<ReviewDeps, 'diffs' | 'comments' | 'changed' | 'ended' | 'removeReviewer'>) {
+	constructor(deps: Omit<ReviewDeps, 'diffs' | 'comments' | 'changed' | 'ended' | 'removeReviewer' | 'removeReviewerNow'>) {
 		this.deps = {
 			...deps,
 			diffs: this.diffs,
@@ -62,6 +62,16 @@ export class Reviews implements vscode.Disposable {
 				if (await this.removeReviewer(project, iid)) {
 					void vscode.window.showInformationMessage(vscode.l10n.t("Removed the reviewer of !{0} and its checkout.", iid));
 				}
+			},
+			removeReviewerNow: async session => {
+				const agentId = session.agentId;
+				if (!agentId || !this.deps.agents.agentPlace(agentId)) {
+					return false;
+				}
+				// Its checkout and review/ branch are GeminiCode's own copy of the merge request: nothing of the user's is in them.
+				await this.deps.agents.removeTeamAgent(agentId, true);
+				this.endedReviewers.delete(session.key);
+				return true;
 			},
 		};
 		this.disposables.push(deps.agents.onDidChangeAgents(() => {
@@ -197,23 +207,13 @@ export class Reviews implements vscode.Disposable {
 			await this.deps.tools.reviews.remove(project, iid);
 		}
 		await this.reload();
-		void this.offerRemoveAfterDiscard(project, iid);
+		void this.removeAfterDiscard(project, iid);
 	}
 
-	/** After Discard, while the reviewer is still there: Remove Reviewer and Checkout, or Keep for Re-review. */
-	private async offerRemoveAfterDiscard(project: string, iid: number): Promise<void> {
-		const agentId = this.endedReviewer(project, iid);
-		const branch = agentId && this.deps.agents.agentPlace(agentId)?.branch;
-		if (!agentId) {
-			return;
-		}
-		const remove = vscode.l10n.t("Remove Reviewer and Checkout");
-		const keep = vscode.l10n.t("Keep for Re-review");
-		const text = branch
-			? vscode.l10n.t("Discarded your review of !{0}. The reviewer agent and its checkout ({1}) are still on this Mac.", iid, branch)
-			: vscode.l10n.t("Discarded your review of !{0}. The reviewer agent and its checkout are still on this Mac.", iid);
-		if (await vscode.window.showInformationMessage(text, remove, keep) === remove && await this.removeReviewer(project, iid)) {
-			void vscode.window.showInformationMessage(vscode.l10n.t("Removed the reviewer of !{0} and its checkout.", iid));
+	/** After Discard: the review is thrown away, so its reviewer and checkout go with it, and the user is told. */
+	private async removeAfterDiscard(project: string, iid: number): Promise<void> {
+		if (await this.removeReviewer(project, iid)) {
+			void vscode.window.showInformationMessage(vscode.l10n.t("Discarded your review of !{0}, and removed its reviewer agent and checkout.", iid));
 		}
 	}
 

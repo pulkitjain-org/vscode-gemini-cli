@@ -129,6 +129,8 @@ export class AgentsView implements vscode.Disposable {
 	private readonly checkedOut = new Map<string, string>();
 	/** The workspace folders whose `.git/HEAD` is watched for a branch switch. */
 	private readonly headWatched = new Set<string>();
+	/** The agents whose merge in GitLab the user was told of in this window, so it is said once. */
+	private readonly mergedOffered = new Set<string>();
 	/** Keep and Undo on each agent change, in the files themselves. */
 	readonly review: ReviewController;
 	/** Takes committed files out of each agent's changes to review. */
@@ -565,6 +567,33 @@ export class AgentsView implements vscode.Disposable {
 	/** Removes an agent a team flow started, with its worktree folder and, with `deleteBranch`, its branch: Remove Reviewer and Checkout. */
 	removeTeamAgent(id: string, deleteBranch: boolean): Promise<void> {
 		return this.removal.removeAgentAndWorktree(id, deleteBranch);
+	}
+
+	/**
+	 * GitLab merged a merge request from agent `id`'s branch, at the commit its
+	 * copy is on, with nothing uncommitted (`mergedElsewhere`): the agent reads
+	 * "merged", and the user is offered, once, to remove its copy and branch
+	 * and archive it. Not done by itself: its tab is the one in front.
+	 */
+	mergedInGitLab(id: string, mr: { readonly iid: number; readonly target: string }): void {
+		const record = this.model.agent(id);
+		if (!record?.worktree || record.project || record.repos?.length || record.tried || this.mergedOffered.has(id) || this.live.get(id)?.activity.busy) {
+			return;
+		}
+		this.mergedOffered.add(id);
+		this.model.setResolved(id, 'merged');
+		const branch = record.worktree.branch;
+		const remove = vscode.l10n.t("Remove the Agent's Copy");
+		const keep = vscode.l10n.t("Keep the Agent");
+		void Promise.resolve(vscode.window.showInformationMessage(vscode.l10n.t("!{0} was merged into {1} in GitLab, with everything \"{2}\" did. Its copy and its branch {3} are no longer needed.", mr.iid, mr.target, record.title, branch), remove, keep)).then(async choice => {
+			const now = this.model.agent(id);
+			// A turn since the notice may have changed its copy: then it is left as it is.
+			if (choice !== remove || !now?.worktree || now.resolved?.kind !== 'merged' || this.live.get(id)?.activity.busy) {
+				return;
+			}
+			await this.removal.finishAgent(id);
+			void vscode.window.showInformationMessage(vscode.l10n.t("The agent's copy and its branch {0} were removed, and \"{1}\" is under Archived with its chat.", branch, now.title));
+		});
 	}
 
 	/** Where an agent works (its worktree's folder, or its workspace), and its own branch when it has one. */
