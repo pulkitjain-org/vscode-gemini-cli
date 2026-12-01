@@ -423,6 +423,33 @@ export function isAgentFolder(folder: string, home: string = os.homedir()): bool
 }
 
 /**
+ * A new copy for an agent whose copy and branch were removed when its work
+ * was taken: the same branch name and folder, started from what `repository`
+ * has checked out now, which holds the taken work once it is committed there.
+ * Rejects when the branch or the folder exists again.
+ */
+export async function rebuildWorktree(repository: string, worktree: AgentWorktree): Promise<AgentWorktree> {
+	const base = await currentBranch(repository);
+	// Git still lists the removed folder until it is pruned, and refuses to add it again meanwhile.
+	await git(repository, ['worktree', 'prune']);
+	await fs.mkdir(path.dirname(worktree.folder), { recursive: true });
+	await git(repository, ['worktree', 'add', '--quiet', '-b', worktree.branch, worktree.folder, 'HEAD']);
+	return { ...worktree, base };
+}
+
+/**
+ * An agent that carries on after its work was merged starts from the merged
+ * result: its branch moves to `into`, which holds all of it. Only for a copy
+ * with nothing `into` lacks (`copySpent`), for which this loses nothing. The
+ * branch's start is then `into` as it was (`startOf` reads the reset from the
+ * reflog), so a later preview applies only what the agent does from here on,
+ * not the merged work a second time.
+ */
+export async function continueFrom(worktree: AgentWorktree, into: string): Promise<void> {
+	await git(worktree.folder, ['reset', '--quiet', '--hard', into]);
+}
+
+/**
  * Deletes the worktree's folder and, with `deleteBranch`, its branch, even
  * with unmerged work. The worktree says which repository it belongs to, so
  * one whose workspace has moved still goes; `repository` is used when it

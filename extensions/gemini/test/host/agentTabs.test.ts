@@ -62,7 +62,7 @@ function setUp() {
 		model,
 		live,
 		tree: { view: { selection: [] } as never, revealAgent: () => undefined, inGit: async () => undefined as never },
-		worktrees: { restoreFolder: async () => true },
+		worktrees: { restoreFolder: async () => true, rebuildCopy: async () => false },
 		projects: { ready: async () => undefined },
 		projectAgents: { ensureProjectTrust: async () => true, linkRules: async () => undefined },
 		starter: { start: () => { const agent = fakeLive(); started.push(agent); live.set('a', agent); return agent; } },

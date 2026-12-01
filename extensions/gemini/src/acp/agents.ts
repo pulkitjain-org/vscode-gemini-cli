@@ -435,6 +435,14 @@ export class AgentsModel {
 		this.update(id, a => ({ ...a, repos }));
 	}
 
+	/**
+	 * The agent works in a new copy (`rebuildWorktree`): nothing of the copy
+	 * it had is taken, kept or tried any more, and it is no longer archived.
+	 */
+	rebuildCopy(id: string, worktree: AgentWorktree): void {
+		this.update(id, a => ({ ...a, worktree, resolved: undefined, tried: undefined, discarded: undefined, archivedAt: undefined }));
+	}
+
 	/** Keeps what of the agent's work is in the user's checkout, or forgets it. */
 	setTried(id: string, tried: AgentTried | undefined): void {
 		// Undefined fields are left out when the record is saved.

@@ -136,8 +136,8 @@ Edits you make to the previewed files stay through every update. To hand them to
 
 Taking is how the work becomes yours, and it is done once. There are three ways:
 
-- **Take Changes**, while you preview: the previewed files stay in your workspace as your own uncommitted changes, for you to commit, and the agent's branch is finished. Committing the previewed files yourself takes them too.
-- **Merge into** the branch your folder has checked out. The button names that branch, such as **Merge into feature/login**. It commits anything the agent left uncommitted, with a message written from its diff, and merges the agent's branch. If the merge conflicts, it stops so you can finish it in Source Control; after a clean merge, it offers to remove the agent with its branch and copy. It is also under **More** in the agent's right-click menu, as **Merge into Your Branch**.
+- **Take Changes**, while you preview: the previewed files stay in your workspace as your own uncommitted changes, for you to commit, and the agent's branch is finished. Committing the previewed files yourself takes them too. The notice that follows offers **Remove the Agent's Copy**.
+- **Merge into** the branch your folder has checked out. The button names that branch, such as **Merge into feature/login**. It commits anything the agent left uncommitted, with a message written from its diff, and merges the agent's branch. If the merge conflicts, it stops so you can finish it in Source Control. It is also under **More** in the agent's right-click menu, as **Merge into Your Branch**.
 - **Open Merge Request**, with GitLab connected, pushes the branch and opens a merge request. See [Team tools](team-tools.md#the-open-merge-request-page).
 
 Before a merge, one question names both branches and what the merge meets:
@@ -147,6 +147,17 @@ Before a merge, one question names both branches and what the merge meets:
 - whether your folder has uncommitted changes of your own;
 - the last result of the repository's checks;
 - and that the target is the repository's default branch, when it is.
+
+### What is left afterwards
+
+Taking finishes the agent, so nothing piles up:
+
+- After a merge, the agent's copy and its branch are removed and the agent moves under **Archived**, with its chat. The question before the merge says so, and offers **Merge and Keep the Agent** when you want it to carry on: it then keeps its copy and branch and continues from the merged result.
+- After **Take Changes**, **Remove the Agent's Copy** in the notice does the same. It is not done for you, because what you took is not committed yet.
+- A copy is only removed when it holds nothing the merge or your workspace lacks. If the agent changed something in the meantime, the copy and branch stay, and the notice says so.
+- Opening an archived agent whose copy is gone asks **Start a New Copy**: a new branch of the same name from what your folder has checked out, with the repository's setup script run in it, and the chat carries on where it stopped.
+
+A project's threads are cleaned up from their project, with **Clean Up Folders...**.
 
 Work is never taken twice. Once you took an agent's changes with **Take Changes**, merging its branch is refused with the reason, since the branch holds the same work as commits. For what the agent does afterwards, preview and take again.
 

@@ -15,7 +15,7 @@ import { AgentRecord, AgentsModel } from '../../acp/agents';
 import { isValidBranchName } from '../../acp/branchNames';
 import { errorMessage } from '../../acp/errors';
 import { rememberSetupScript, scriptPreview, setupScriptConsent } from '../../acp/setupConsent';
-import { AgentWorktree, branchExists, createWorktree, createWorktreeFrom, folderInRepository, freeBranchName, inRepository, mainRepository, pathExists, repositoryRoot, restoreWorktree, runWorktreeSetup, setupScriptFile, TurnQueue, worktreeSetup } from '../../acp/worktrees';
+import { AgentWorktree, branchExists, createWorktree, createWorktreeFrom, currentBranch, folderInRepository, freeBranchName, inRepository, mainRepository, pathExists, rebuildWorktree, repositoryRoot, restoreWorktree, runWorktreeSetup, setupScriptFile, TurnQueue, worktreeSetup } from '../../acp/worktrees';
 import { configSection } from '../configuration';
 import { showError } from '../errorNotice';
 
@@ -241,6 +241,50 @@ export class AgentWorktrees implements vscode.Disposable {
 		})().finally(() => this.restoringFolders.delete(id));
 		this.restoringFolders.set(id, restoring);
 		return restoring;
+	}
+
+	/**
+	 * A new copy for a plain agent whose copy and branch were removed when its
+	 * work was taken (`AgentRemoval.finishAgent`): the same branch name and
+	 * folder, from what its workspace has checked out now. Asks first, since
+	 * the agent then works again; resolves whether it has a copy to run in.
+	 */
+	async rebuildCopy(id: string): Promise<boolean> {
+		const record = this.model.agent(id);
+		const workspace = record && this.model.workspace(record.workspaceId);
+		const worktree = record?.worktree;
+		if (!record || !workspace || !worktree || record.project || record.repos?.length || !record.resolved) {
+			return false;
+		}
+		const repository = await repositoryRoot(workspace.folder);
+		if (!repository || await branchExists(repository, worktree.branch) || await pathExists(worktree.folder)) {
+			return false;
+		}
+		const into = await currentBranch(repository).catch(() => '');
+		const start = vscode.l10n.t("Start a New Copy");
+		const detail = record.resolved.kind === 'merged'
+			? vscode.l10n.t("Its work was merged, and its copy and branch were removed. A new copy starts on a new branch {0} from {1}, as it is committed now. The chat carries on where it stopped.", worktree.branch, into)
+			: vscode.l10n.t("You took its changes, and its copy and branch were removed. A new copy starts on a new branch {0} from {1}, as it is committed now: changes you took and have not committed yet are not in it. The chat carries on where it stopped.", worktree.branch, into);
+		if (await vscode.window.showInformationMessage(vscode.l10n.t("Start a new copy for \"{0}\"?", record.title), { modal: true, detail }, start) !== start) {
+			return false;
+		}
+		try {
+			// As a new agent's copy is made (`make`): the branch, then the repository's setup script, which a failure of never holds up.
+			const rebuilt = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t("Creating the agent's branch..."), cancellable: true }, async (progress, token) => {
+				const made = await inRepository(repository, () => rebuildWorktree(repository, worktree));
+				const command = await this.setupCommand(repository);
+				if (command && !token.isCancellationRequested) {
+					progress.report({ message: vscode.l10n.t("Running the setup script...") });
+					await this.runSetup(command, made, repository, made.branch, token);
+				}
+				return made;
+			});
+			this.model.rebuildCopy(id, rebuilt);
+			return true;
+		} catch (err) {
+			void showError(vscode.l10n.t("Could not create the agent's branch: {0}", errorMessage(err)));
+			return false;
+		}
 	}
 
 	/** Each Git worktree an agent works in, with the repository it belongs to. */

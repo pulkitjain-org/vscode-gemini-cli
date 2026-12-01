@@ -61,7 +61,7 @@ export interface AgentTabsHost {
 	/** The agents running in this window. */
 	readonly live: ReadonlyMap<string, LiveAgent>;
 	readonly tree: Pick<AgentTree, 'view' | 'revealAgent' | 'inGit'>;
-	readonly worktrees: Pick<AgentWorktrees, 'restoreFolder'>;
+	readonly worktrees: Pick<AgentWorktrees, 'restoreFolder' | 'rebuildCopy'>;
 	readonly projects: Pick<Projects, 'ready'>;
 	readonly projectAgents: Pick<AgentProjects, 'ensureProjectTrust' | 'linkRules'>;
 	readonly starter: Pick<AgentStarter, 'start'>;
@@ -190,6 +190,13 @@ export class AgentTabs implements vscode.Disposable {
 			const folder = agentFolder(record, workspace.folder);
 			// A merged thread's folder may have been cleaned up: it comes back from its branch.
 			if (record.worktree && !await host.worktrees.restoreFolder(id)) {
+				// Its work was taken and its copy removed with its branch: it carries on in a new one, when the user says so.
+				if (record.resolved && !record.project) {
+					if (await host.worktrees.rebuildCopy(id)) {
+						return this.openNow(id, own);
+					}
+					return;
+				}
 				void showError(vscode.l10n.t("The folder of \"{0}\"'s branch, {1}, no longer exists.", record.title, tildify(record.worktree.folder)));
 				return;
 			}

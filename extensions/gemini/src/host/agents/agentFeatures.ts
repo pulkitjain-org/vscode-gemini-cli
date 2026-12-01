@@ -53,6 +53,8 @@ export interface AgentFeaturesHost {
 	readonly tabs: Pick<AgentTabs, 'ensureLive'>;
 	/** Removes the agent, its worktree folder and, with `deleteBranch`, its branch. */
 	removeAgent(id: string, deleteBranch: boolean): Promise<void>;
+	/** Removes a plain agent's copy and branch and archives it, once its work is taken (`AgentRemoval.finishAgent`). */
+	finishAgent(id: string): Promise<void>;
 	/** Redraws the list, or agent `id`'s row. */
 	refresh(id?: string): void;
 	log(message: string): void;
@@ -216,7 +218,9 @@ export class AgentFeatures {
 			// Take Back and Merge: tried work leaves the checkout quietly before the merge.
 			id => this.tries.takeBack(id, true),
 			// The checks' last result, in the question before the merge.
-			id => this.verifyState.view(id)?.text);
+			id => this.verifyState.view(id)?.text,
+			// Take finishes a plain agent: its copy and branch go, and it is archived.
+			id => this.host.finishAgent(id));
 	}
 
 	get verify(): AgentVerify {
@@ -330,6 +334,7 @@ export class AgentFeatures {
 		if (!this.triesLoaded) {
 			const host = this.host;
 			this.triesLoaded = new (this.onDemand().AgentTries)({
+				finish: id => this.host.finishAgent(id),
 				model: host.model,
 				inRepository,
 				// Not while the chat copies the edits for its own turn ("Include your edits"), busy so nothing else starts.

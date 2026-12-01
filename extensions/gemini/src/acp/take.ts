@@ -9,7 +9,9 @@
 // becomes the user's (a merge into the branch their folder has checked out,
 // the previewed files kept as their own uncommitted changes, or a merge
 // request), and work is taken once: what was taken as uncommitted changes is
-// not merged in again as commits. The words are the host's
+// not merged in again as commits. Taking by a merge finishes the agent: its
+// copy and branch go once they hold nothing the target lacks (`copySpent`),
+// and the agent is archived. The words are the host's
 // (src/host/agents/agentMerge.ts); the decisions are here.
 
 import * as path from 'node:path';
@@ -68,6 +70,16 @@ export function takeNotes(facts: TakeFacts): TakeNote[] {
 /** Whether the merge goes straight into the repository's default branch. */
 export function intoDefault(facts: Pick<TakeFacts, 'into' | 'defaultBranch'>): boolean {
 	return !!facts.defaultBranch && facts.into === facts.defaultBranch;
+}
+
+/**
+ * Whether an agent's copy holds nothing its target lacks: no commit of its
+ * branch that the target does not have, and no uncommitted file. Only such a
+ * copy is removed with its branch when its work is taken; a count git could
+ * not give is work that may be there.
+ */
+export function copySpent(status: { readonly commits: number | undefined; readonly uncommitted: number } | undefined): boolean {
+	return !!status && status.commits === 0 && status.uncommitted === 0;
 }
 
 /**

@@ -17,8 +17,8 @@ import type { AgentChanges } from '../../acp/agentChanges';
 import type { AgentRecord, AgentsModel } from '../../acp/agents';
 import { errorMessage } from '../../acp/errors';
 import { samePath } from '../../acp/fsUtil';
-import { intoDefault, takenIn, takeNotes, type TakeNote } from '../../acp/take';
-import { AgentWorktree, commitAll, currentBranch, type inRepository, mergeBranch, mergeRefusal, mergeTargetStatus, repositoryRoot, worktreeStatus } from '../../acp/worktrees';
+import { copySpent, intoDefault, takenIn, takeNotes, type TakeNote } from '../../acp/take';
+import { AgentWorktree, commitAll, continueFrom, currentBranch, type inRepository, mergeBranch, mergeRefusal, mergeTargetStatus, repositoryRoot, worktreeStatus } from '../../acp/worktrees';
 import type { ChatActivity } from '../chatController';
 import { tildify } from '../displayText';
 import { awaitCommitMessage, defaultBranch } from '../gitActions';
@@ -49,7 +49,12 @@ export class AgentMerge {
 		private readonly takeBack?: (id: string) => Promise<boolean>,
 		/** The last result of the repository's checks on the agent's work, as Verify words it, for the question before a merge. */
 		private readonly checks?: (id: string) => string | undefined,
+		/** Take finishes a plain agent: removes its copy and branch and archives it, with its chat kept (`AgentRemoval.finishAgent`). */
+		private readonly finish?: (id: string) => Promise<void>,
 	) { }
+
+	/** Agents whose merge the user chose to carry on from: their copy stays. Set while the question is answered, read once the merge is made. */
+	private readonly keepAfterMerge = new Set<string>();
 
 	/** Whether agent `id` is being merged back now. */
 	isMerging(id: string): boolean {
@@ -97,15 +102,27 @@ export class AgentMerge {
 			if (merged) {
 				this.model.setResolved(record.id, 'merged');
 				const into = await currentBranch(repository);
-				const done = vscode.l10n.t("Remove Agent and Branch");
-				const keep = vscode.l10n.t("Keep Working");
-				// The merge is done now, not when the notice is answered, which may be never.
-				void Promise.resolve(vscode.window.showInformationMessage(vscode.l10n.t("Merged {0} into {1}.", worktree.branch, into), done, keep)).then(async choice => {
-					if (choice === done && this.model.agent(record.id)) {
-						await this.removeAgent(record.id, true);
+				if (this.finishes(record)) {
+					await this.finishMerged(record, worktree, into);
+				} else if (this.keepAfterMerge.delete(record.id) || !record.project) {
+					// It carries on from the merged result, so what it does next is previewed and merged without the merged work again.
+					const spent = copySpent(await worktreeStatus(worktree, into).catch(() => undefined));
+					if (spent) {
+						await this.lock([repository, worktree.folder], () => continueFrom(worktree, into)).catch(() => undefined);
 					}
-				});
+					void vscode.window.showInformationMessage(vscode.l10n.t("Merged {0} into {1}. The agent keeps its copy and branch, and carries on from {1}.", worktree.branch, into));
+				} else {
+					const done = vscode.l10n.t("Remove Agent and Branch");
+					const keep = vscode.l10n.t("Keep Working");
+					// The merge is done now, not when the notice is answered, which may be never.
+					void Promise.resolve(vscode.window.showInformationMessage(vscode.l10n.t("Merged {0} into {1}.", worktree.branch, into), done, keep)).then(async choice => {
+						if (choice === done && this.model.agent(record.id)) {
+							await this.removeAgent(record.id, true);
+						}
+					});
+				}
 			}
+			this.keepAfterMerge.delete(record.id);
 			return merged;
 		} finally {
 			this.merging.delete(record.id);
@@ -202,6 +219,23 @@ export class AgentMerge {
 		return choice === back && await this.takeBack(record.id);
 	}
 
+	/** Whether a merge of `record`'s work ends with its copy and branch removed: a plain agent, or a fork, whose user did not choose to carry on. A project's threads are cleaned up from their project. */
+	private finishes(record: AgentRecord): boolean {
+		return !!this.finish && !record.project && !record.repos?.length && !this.keepAfterMerge.has(record.id);
+	}
+
+	/** After a merge: removes the agent's copy and branch and archives it, unless the copy holds something the merge did not take. */
+	private async finishMerged(record: AgentRecord, worktree: AgentWorktree, into: string): Promise<void> {
+		// A turn or a hand edit since the question may have left something in the copy: then nothing is removed.
+		const status = await worktreeStatus(worktree, into).catch(() => undefined);
+		if (!copySpent(status)) {
+			void vscode.window.showInformationMessage(vscode.l10n.t("Merged {0} into {1}. The agent's copy holds changes made since, so it and its branch stay.", worktree.branch, into));
+			return;
+		}
+		await this.finish?.(record.id);
+		void vscode.window.showInformationMessage(vscode.l10n.t("Merged {0} into {1}. The agent's copy and its branch were removed, and \"{2}\" is under Archived with its chat.", worktree.branch, into, record.title));
+	}
+
 	/** One line of the question before a merge (`takeNotes`). */
 	private noteLine(note: TakeNote, record: AgentRecord, into: string): string {
 		switch (note.kind) {
@@ -255,9 +289,17 @@ export class AgentMerge {
 			const facts = { into, defaultBranch: mainBranch, commits: status.commits, uncommitted: status.uncommitted, behind: target.behind, dirty: target.dirty };
 			const detail = [...takeNotes(facts).map(note => this.noteLine(note, record, into)), this.checks?.(record.id)].filter(Boolean).join('\n');
 			const merge = vscode.l10n.t("Merge into {0}", into);
+			// Taking finishes a plain agent: its copy and branch go with the merge, unless the user carries on with it.
+			const finishing = !!this.finish && !record.project && !record.repos?.length;
+			const carryOn = vscode.l10n.t("Merge and Keep the Agent");
+			const ending = finishing ? vscode.l10n.t("Then the agent's copy and its branch {0} are removed, and the agent is archived with its chat. Opening it later starts a new copy.", worktree.branch) : undefined;
 			const ask = intoDefault(facts) ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
-			if (await ask(vscode.l10n.t("Merge {0} into {1}?", worktree.branch, into), { modal: true, detail }, merge) !== merge) {
+			const answer = await ask(vscode.l10n.t("Merge {0} into {1}?", worktree.branch, into), { modal: true, detail: [detail, ending].filter(Boolean).join('\n') }, merge, ...finishing ? [carryOn] : []);
+			if (answer !== merge && answer !== carryOn) {
 				return false;
+			}
+			if (answer === carryOn) {
+				this.keepAfterMerge.add(record.id);
 			}
 			// A turn may have started while the question was open; its edits are not done yet.
 			if (stillWorking()) {

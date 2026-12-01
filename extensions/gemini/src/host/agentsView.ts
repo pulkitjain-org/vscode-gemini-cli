@@ -323,6 +323,7 @@ export class AgentsView implements vscode.Disposable {
 			disposables: this.disposables, onDidChangeTurnEmitter: this.onDidChangeTurnEmitter,
 			tabs: { ensureLive: id => this.tabs.ensureLive(id) },
 			removeAgent: (id, deleteBranch) => this.removal.removeAgentAndWorktree(id, deleteBranch),
+			finishAgent: id => this.removal.finishAgent(id),
 			refresh: id => this.refresh(id),
 			log: message => this.service.writeLog(message),
 			// The Changes panel's buttons follow the agent's try.
