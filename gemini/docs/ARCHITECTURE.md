@@ -1222,7 +1222,8 @@ What was learnt the hard way, kept with the design it belongs to. [AGENTS.md](..
 ### Worktrees and Source Control
 
 - With `git.detectWorktrees` off, the Git extension still opens a worktree as a repository of its own: `git.autoRepositoryDetection` (on by default) opens the repository of any file shown in an editor, and a worktree of a repository already open skips the "repository in a parent folder" question that other folders outside the workspace get (`isRepositoryOutsideWorkspace`, `extensions/git/src/model.ts`). So does `openRepository` from the Git extension's API.
-- A repository closed with `git.close` is remembered in the workspace's state and not opened again by an editor; each later file from it costs one `git rev-parse`. The repository is open for less than a millisecond before it closes (measured in the app on 1 December 2026), so Source Control does not show it.
+- A repository closed with `git.close` is remembered in the workspace's state and not opened again by an editor; each later file from it costs one `git rev-parse`. The repository is open for less than a millisecond before it closes, so Source Control does not show it (the Git extension's log on 1 December 2026, in the 1.8.0 app, built on 1.144.0, and in a development build of 1.148.0).
+- 1.148.0's Git extension adds workspace folder locations (`workspaceFolderRepositories.ts`): a folder that switches between a repository and its worktrees shows one repository, and the one it left is kept warm. That path runs only for a workspace folder that switches location. Opening a repository for an editor's file, `git.close` and the closed repositories it remembers are unchanged, so check those three again at each upstream move.
 - `git.close` takes the repository's root as a `Uri`. Given something it can't match to an open repository it shows a picker, so call it only for a repository the API has just reported.
 
 ### Removing worktrees
