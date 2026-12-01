@@ -72,6 +72,8 @@ export interface ChangesPanelView {
 		readonly trying?: boolean;
 		/** What the Try button does, when not Try in Workspace. */
 		readonly tryChoice?: 'merge' | 'mr';
+		/** The branch a merge goes into (what the user's folder has checked out), so the button names it. */
+		readonly into?: string;
 		/** GitLab is connected: the chevron's menu offers Open Merge Request. */
 		readonly mergeRequests?: boolean;
 	};

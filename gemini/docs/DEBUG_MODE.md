@@ -495,7 +495,7 @@ Five seconds after the next start, or a window reload, a record still there is a
 | The CLI's hooks | `AfterTool` hooks such as a formatter run on the CLI's own edit tools. Marked lines are not those, so hooks don't run on them; the normalised comparison covers format-on-save. |
 | The CLI's checkpoints (Undo) | Undo of an agent's edit inside a file with regions keeps the regions: GeminiCode's own undo works from the agent's recorded text, and the regions were added after, as user edits are (`rebaseOriginal`). |
 
-Rewind, Fork Agent, Try in Workspace, Merge Back, Keep Changes, Commit and the Changes panel do nothing special in Debug mode; see [Delivery](#delivery).
+Rewind, Fork Agent, Preview in Workspace, Merge into Your Branch, Take Changes, Commit and the Changes panel do nothing special in Debug mode; see [Delivery](#delivery).
 
 ## Security
 
@@ -815,7 +815,7 @@ The rest of this page describes what is built. These parts of the design are not
 - Filters for a picked log file in `debug_request_log`.
 - A hypotheses card with evidence links, and the hypothesis and its evidence above the fix's diff.
 - Home's Unfinished entry for marked lines left after a crash, and Clean up or Resume in the reopened chat.
-- Debug mode's part in the rest of GeminiCode: Clean up on Fork Agent, Try in Workspace, Merge Back and a rewind to before Debug mode; refusing Keep Changes, Commit, Merge Back, Try in Workspace and Open Merge Request while marked lines exist (`recordIsEmpty` in `debugRecord.ts` is there for it); a "Debug code" group in the Changes panel; checking the record when `CommitSettler` sees HEAD move.
+- Debug mode's part in the rest of GeminiCode: Clean up on Fork Agent, Preview in Workspace, Merge into Your Branch and a rewind to before Debug mode; refusing Take Changes, Commit, Merge into Your Branch, Preview in Workspace and Open Merge Request while marked lines exist (`recordIsEmpty` in `debugRecord.ts` is there for it); a "Debug code" group in the Changes panel; checking the record when `CommitSettler` sees HEAD move.
 - Settings to turn off marked lines, the HTTP endpoint or launches, and to ask even for plain paths.
 - Speed tests for 10,000 output lines and for `debug_evidence` on 2,000 events, and a test that every disposable is released.
 

@@ -74,7 +74,7 @@ export class AgentTries implements vscode.Disposable {
 
 	constructor(private readonly host: TriesHost) {
 		this.status = vscode.window.createStatusBarItem('gemini.tries', vscode.StatusBarAlignment.Left, 50);
-		this.status.name = vscode.l10n.t("Trying an Agent's Changes");
+		this.status.name = vscode.l10n.t("Previewing an Agent's Changes");
 		this.status.command = '_gemini.tries.menu';
 		this.disposables.push(
 			this.status,
@@ -99,8 +99,8 @@ export class AgentTries implements vscode.Disposable {
 			this.host.model.setTried(record.id, { ...record.tried!, state: 'trying' });
 			const taken = await this.takeBack(record.id, true).catch(() => false);
 			void vscode.window.showWarningMessage(taken
-				? vscode.l10n.t("Try in Workspace for \"{0}\" was interrupted last time; its files were put back. Try again when you are ready.", record.title)
-				: vscode.l10n.t("Try in Workspace for \"{0}\" was interrupted last time, and its files could not all be put back. Check the repository's changes.", record.title));
+				? vscode.l10n.t("Preview in Workspace for \"{0}\" was interrupted last time; its files were put back. Try again when you are ready.", record.title)
+				: vscode.l10n.t("Preview in Workspace for \"{0}\" was interrupted last time, and its files could not all be put back. Check the repository's changes.", record.title));
 		}
 	}
 
@@ -138,15 +138,15 @@ export class AgentTries implements vscode.Disposable {
 		}
 		const older = (await Promise.all(targets.map(async (target, i) => starts[i] && !await contains(target.repository, starts[i]) ? target : undefined))).filter(target => !!target);
 		if (older.length) {
-			const anyway = vscode.l10n.t("Try Anyway");
-			if (await vscode.window.showWarningMessage(vscode.l10n.t("Your checkout doesn't have the commit \"{0}\" started from.", record.title), { modal: true, detail: vscode.l10n.t("{0} is on an older branch or one without that commit, so the changes may not fit. Only the agent's own changes are tried; files that don't merge get conflict markers.", older.map(target => path.basename(target.repository)).join(', ')) }, anyway) !== anyway) {
+			const anyway = vscode.l10n.t("Preview Anyway");
+			if (await vscode.window.showWarningMessage(vscode.l10n.t("Your checkout doesn't have the commit \"{0}\" started from.", record.title), { modal: true, detail: vscode.l10n.t("{0} is on an older branch or one without that commit, so the changes may not fit. Only the agent's own changes are previewed; files that don't merge get conflict markers.", older.map(target => path.basename(target.repository)).join(', ')) }, anyway) !== anyway) {
 				return false;
 			}
 		}
 		const other = this.host.model.agents.find(agent => agent.id !== id && agent.tried?.state === 'trying' && agent.tried.repos.some(repo => targets.some(target => samePath(target.repository, repo.repository))));
 		if (other) {
-			const swap = vscode.l10n.t("Take Back and Try");
-			if (await vscode.window.showInformationMessage(vscode.l10n.t("You're trying \"{0}\" in this workspace.", other.title), { modal: true, detail: vscode.l10n.t("One agent's changes are tried at a time. Take back \"{0}\" and try \"{1}\"?", other.title, record.title) }, swap) !== swap) {
+			const swap = vscode.l10n.t("Switch Preview");
+			if (await vscode.window.showInformationMessage(vscode.l10n.t("You're previewing \"{0}\" in this workspace.", other.title), { modal: true, detail: vscode.l10n.t("One agent's changes are previewed at a time. Stop the preview of \"{0}\" and preview \"{1}\"?", other.title, record.title) }, swap) !== swap) {
 				return false;
 			}
 			if (!await this.takeBack(other.id, true)) {
@@ -307,7 +307,7 @@ export class AgentTries implements vscode.Disposable {
 				this.report(record, problems);
 			} else if (changed.length) {
 				const names = [...new Set(changed)].map(file => path.basename(file));
-				const keep = vscode.l10n.t("Keep Changes");
+				const keep = vscode.l10n.t("Take Changes");
 				const show = vscode.l10n.t("Show Changes");
 				const message = names.length === 1 ? vscode.l10n.t("\"{0}\" updated {1} in your workspace.", record.title, names[0]) : vscode.l10n.t("\"{0}\" updated {1} files in your workspace: {2}.", record.title, names.length, names.join(', '));
 				void Promise.resolve(vscode.window.showInformationMessage(message, show, keep)).then(choice => {
@@ -348,7 +348,7 @@ export class AgentTries implements vscode.Disposable {
 			this.watchHeads();
 			const files = repos.reduce((sum, repo) => sum + repo.files.length, 0);
 			const scm = vscode.l10n.t("Open Source Control");
-			void Promise.resolve(vscode.window.showInformationMessage(files === 1 ? vscode.l10n.t("Kept 1 file from \"{0}\". Commit it when you're ready.", record.title) : vscode.l10n.t("Kept {0} files from \"{1}\". Commit them when you're ready.", files, record.title), scm)).then(choice => choice === scm && vscode.commands.executeCommand('workbench.view.scm'));
+			void Promise.resolve(vscode.window.showInformationMessage(files === 1 ? vscode.l10n.t("Took 1 file from \"{0}\". It is in your workspace, uncommitted; commit it when you're ready.", record.title) : vscode.l10n.t("Took {0} files from \"{1}\". They are in your workspace, uncommitted; commit them when you're ready.", files, record.title), scm)).then(choice => choice === scm && vscode.commands.executeCommand('workbench.view.scm'));
 			return true;
 		});
 	}
@@ -403,7 +403,7 @@ export class AgentTries implements vscode.Disposable {
 				void vscode.window.showWarningMessage(vscode.l10n.t("Took back the changes from \"{0}\", except in {1}: the edits you sent there clashed with its changes, so the file is left as you have it, its changes included.", record.title, names(mixed)));
 			}
 			if (!problems.conflicts.length && !problems.unmerged.length && !mixed.length && !quiet) {
-				void vscode.window.showInformationMessage(changed === 1 ? vscode.l10n.t("Took back 1 file from \"{0}\". Your own edits stay; Try in Workspace brings it back.", record.title) : vscode.l10n.t("Took back {0} files from \"{1}\". Your own edits stay; Try in Workspace brings them back.", changed, record.title));
+				void vscode.window.showInformationMessage(changed === 1 ? vscode.l10n.t("Took back 1 file from \"{0}\". Your own edits stay; Preview in Workspace brings it back.", record.title) : vscode.l10n.t("Took back {0} files from \"{1}\". Your own edits stay; Preview in Workspace brings them back.", changed, record.title));
 			}
 			this.host.postEdits(id, []);
 			return true;
@@ -474,7 +474,7 @@ export class AgentTries implements vscode.Disposable {
 			void this.editsChanged();
 			if (!sent.length && !problems.unmerged.length) {
 				if (!quiet) {
-					void vscode.window.showInformationMessage(vscode.l10n.t("You haven't changed any of the tried files since the last update."));
+					void vscode.window.showInformationMessage(vscode.l10n.t("You haven't changed any of the previewed files since the last update."));
 				}
 				return false;
 			}
@@ -607,7 +607,7 @@ export class AgentTries implements vscode.Disposable {
 				this.host.model.setDiscarded(id, left);
 			}
 			this.host.tell(id, 'The user restored the changes they had discarded: your folder has your earlier work again.');
-			void vscode.window.showInformationMessage(vscode.l10n.t("Restored the changes of \"{0}\" in its folder. Try in Workspace to see them.", record.title));
+			void vscode.window.showInformationMessage(vscode.l10n.t("Restored the changes of \"{0}\" in its folder. Preview in Workspace to see them.", record.title));
 			return true;
 		});
 	}
@@ -630,9 +630,9 @@ export class AgentTries implements vscode.Disposable {
 			return true;
 		}
 		const files = record.tried.repos.reduce((sum, repo) => sum + repo.files.length, 0);
-		const keep = vscode.l10n.t("Keep Changes and Remove");
-		const back = vscode.l10n.t("Take Back and Remove");
-		const choice = await vscode.window.showWarningMessage(vscode.l10n.t("Remove \"{0}\"?", record.title), { modal: true, detail: files === 1 ? vscode.l10n.t("You're trying its changes: 1 file in your workspace. Keep it as your own change, or take it back first.") : vscode.l10n.t("You're trying its changes: {0} files in your workspace. Keep them as your own changes, or take them back first.", files) }, keep, back);
+		const keep = vscode.l10n.t("Take Changes and Remove");
+		const back = vscode.l10n.t("Stop Preview and Remove");
+		const choice = await vscode.window.showWarningMessage(vscode.l10n.t("Remove \"{0}\"?", record.title), { modal: true, detail: files === 1 ? vscode.l10n.t("You're previewing its changes: 1 file in your workspace. Take it as your own change, or stop the preview first.") : vscode.l10n.t("You're previewing its changes: {0} files in your workspace. Take them as your own changes, or stop the preview first.", files) }, keep, back);
 		if (choice === back) {
 			return this.takeBack(id, true);
 		}
@@ -919,8 +919,8 @@ export class AgentTries implements vscode.Disposable {
 	private refreshIndicators(): void {
 		const trying = this.host.model.agents.filter(record => record.tried?.state === 'trying');
 		if (trying.length) {
-			this.status.text = trying.length === 1 ? `$(beaker) ${vscode.l10n.t("Trying: {0}", trying[0].title)}` : `$(beaker) ${vscode.l10n.t("Trying {0} agents' changes", trying.length)}`;
-			this.status.tooltip = vscode.l10n.t("These changes are in your workspace, unstaged. Keep them, or take them back.");
+			this.status.text = trying.length === 1 ? `$(beaker) ${vscode.l10n.t("Previewing: {0}", trying[0].title)}` : `$(beaker) ${vscode.l10n.t("Previewing {0} agents' changes", trying.length)}`;
+			this.status.tooltip = vscode.l10n.t("These changes are in your workspace as a preview, uncommitted. Take them, or stop the preview.");
 			this.status.show();
 		} else {
 			this.status.hide();
@@ -936,7 +936,7 @@ export class AgentTries implements vscode.Disposable {
 
 	private decorationFor(uri: vscode.Uri): vscode.FileDecoration | undefined {
 		const owner = uri.scheme === 'file' ? this.tried.get(path.resolve(uri.fsPath)) : undefined;
-		return owner && { badge: 'T', color: new vscode.ThemeColor('charts.blue'), tooltip: vscode.l10n.t("From \"{0}\" (trying)", owner.title) };
+		return owner && { badge: 'P', color: new vscode.ThemeColor('charts.blue'), tooltip: vscode.l10n.t("From \"{0}\" (preview)", owner.title) };
 	}
 
 	/** What can be done with a try: Keep Changes, Take Back, open the agent, show the changes. For agent `id`, or the one picked. */
@@ -946,11 +946,11 @@ export class AgentTries implements vscode.Disposable {
 		if (!pickAgent) {
 			return;
 		}
-		const keep = { label: `$(check) ${vscode.l10n.t("Keep Changes")}`, detail: vscode.l10n.t("Make these changes yours and finish the thread. Nothing is staged or committed."), run: () => this.keep(pickAgent.id) };
-		const back = { label: `$(discard) ${vscode.l10n.t("Take Back")}`, detail: vscode.l10n.t("Remove this agent's changes from your workspace. Edits you made yourself stay."), run: () => this.takeBack(pickAgent.id) };
+		const keep = { label: `$(check) ${vscode.l10n.t("Take Changes")}`, detail: vscode.l10n.t("Take these changes: they stay in your workspace as yours, uncommitted, and the agent's branch is finished."), run: () => this.keep(pickAgent.id) };
+		const back = { label: `$(discard) ${vscode.l10n.t("Stop Preview")}`, detail: vscode.l10n.t("Remove this agent's changes from your workspace. Edits you made yourself stay."), run: () => this.takeBack(pickAgent.id) };
 		const open = { label: `$(comment-discussion) ${vscode.l10n.t("Open the Agent")}`, detail: vscode.l10n.t("Ask it for changes; your workspace updates when it finishes."), run: () => this.host.open(pickAgent.id) };
-		const show = { label: `$(source-control) ${vscode.l10n.t("Show Changes")}`, detail: vscode.l10n.t("Source Control, where the tried files carry a T."), run: () => vscode.commands.executeCommand('workbench.view.scm') };
-		const picked = await vscode.window.showQuickPick([keep, back, open, show], { title: vscode.l10n.t("Trying \"{0}\"", pickAgent.title) });
+		const show = { label: `$(source-control) ${vscode.l10n.t("Show Changes")}`, detail: vscode.l10n.t("Source Control, where the previewed files carry a P."), run: () => vscode.commands.executeCommand('workbench.view.scm') };
+		const picked = await vscode.window.showQuickPick([keep, back, open, show], { title: vscode.l10n.t("Previewing \"{0}\"", pickAgent.title) });
 		await picked?.run();
 	}
 }

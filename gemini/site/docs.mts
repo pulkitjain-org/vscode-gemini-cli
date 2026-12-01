@@ -115,7 +115,7 @@ export const featureIndex: readonly { readonly name: string; readonly items: rea
 	{
 		name: 'Projects', items: [
 			{ icon: 'network', title: 'A project chat', body: 'The coordinator splits bigger work into threads.', href: 'projects.html#talk-to-the-coordinator' },
-			{ icon: 'git-merge', title: 'Try, keep or take back', body: 'Try a thread\'s changes in your checkout, then keep them or take them back.', href: 'projects.html#try-keep-or-take-back' },
+			{ icon: 'git-merge', title: 'Preview, then take', body: 'Preview a thread\'s changes in your checkout, then take them or stop the preview.', href: 'projects.html#preview-a-threads-work-then-take-it' },
 			{ icon: 'list-checks', title: 'Plan first', body: 'A thread can wait for Approve Plan before it changes files.', href: 'projects.html#start-a-thread-yourself' },
 			{ icon: 'folder', title: 'Several repositories', body: 'A thread gets a worktree of each repository it needs.', href: 'projects.html#several-repositories' },
 			{ icon: 'book', title: 'Project settings and memory', body: 'Defaults, instructions and context files every thread reads.', href: 'projects.html#project-settings-and-memory' },

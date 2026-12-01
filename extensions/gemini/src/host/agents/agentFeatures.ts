@@ -214,7 +214,9 @@ export class AgentFeatures {
 	get merge(): AgentMerge {
 		return this.mergeLoaded ??= new (this.onDemand().AgentMerge)(this.host.model, this.host.live, (id, deleteBranch) => this.host.removeAgent(id, deleteBranch), inRepository, folder => writeCommitMessage(folder, undefined, this.host.view.direct),
 			// Take Back and Merge: tried work leaves the checkout quietly before the merge.
-			id => this.tries.takeBack(id, true));
+			id => this.tries.takeBack(id, true),
+			// The checks' last result, in the question before the merge.
+			id => this.verifyState.view(id)?.text);
 	}
 
 	get verify(): AgentVerify {

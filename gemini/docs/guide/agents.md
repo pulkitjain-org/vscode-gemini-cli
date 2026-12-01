@@ -66,7 +66,7 @@ Click an agent to show it. Agents you click share one tab: the next agent you cl
 
 Each agent's tab shows the same: a spinner while it works, an amber dot when it needs you, a red mark when something went wrong, a tick when it has finished, and how many lines it has added and removed.
 
-Hovering over a row shows buttons for **Open Changes**, **Fork Agent**, **Try in Workspace** (on its own branch) and **Stop Agent** (while it works). The row's right-click menu has **Open Agent**, **Rename...**, **Fork Agent**, **Stop Agent**, **More** and **Remove Agent** (**Remove Project** on a project's row; see [Remove a project](projects.md#remove-a-project)). **More** holds the rest: **Open Changes**, **Merge Back**, **Try in Workspace**, **Take Back**, **Move to its own branch**, **Open Terminal**, **Open Chat as Markdown** and **Keep in own tab**, and for a project **New Thread** and **Project Settings**. A folder's right-click menu starts agents and projects there, holds its **Index** commands, and **Remove Workspace from List**.
+Hovering over a row shows buttons for **Open Changes**, **Fork Agent**, **Preview in Workspace** (on its own branch) and **Stop Agent** (while it works). The row's right-click menu has **Open Agent**, **Rename...**, **Fork Agent**, **Stop Agent**, **More** and **Remove Agent** (**Remove Project** on a project's row; see [Remove a project](projects.md#remove-a-project)). **More** holds the rest: **Open Changes**, **Merge into Your Branch**, **Preview in Workspace**, **Stop Preview**, **Move to its own branch**, **Open Terminal**, **Open Chat as Markdown** and **Keep in own tab**, and for a project **New Thread** and **Project Settings**. A folder's right-click menu starts agents and projects there, holds its **Index** commands, and **Remove Workspace from List**.
 
 **Gemini: Stop Agent** (<kbd>⌘esc</kbd>) stops the agent in front. Removing an agent deletes its conversation and undo history, and the question names any files whose changes you haven't reviewed yet. **Archive**, in the same question, keeps all of that and moves the agent under **Archived**, out of the list and off Home; its next prompt brings it back.
 
@@ -116,27 +116,43 @@ Files outside the agent's folder, and files that may hold secrets, such as `.env
 
 Two agents in the same folder can trip over each other's edits. To keep them apart, give an agent its own branch: choose **New Agent on Its Own Branch** (the branch icon next to **+** on a workspace in a Git repository) and enter a branch name. The agent gets its own copy of the repository, on that new branch, in `~/.geminicode/worktrees/<repository>/`. It reads, edits and runs commands there, so your folder and other agents are untouched.
 
-An agent already at work in your folder can move to a branch of its own: choose **Move to its own branch** in its tab's title bar, or under **More** in its row's right-click menu. Its chat and your uncommitted changes go to a new branch in a folder of their own, and the original agent is archived. The changes stay in your folder too, unless you choose **Move and undo here**, which takes the agent's changes out of your folder once they are on the new branch. Wait for the agent's turn to end, or stop it, before moving it.
+An agent already at work in your folder can move to a branch of its own: choose **Move to its own branch** in its tab's title bar, or under **More** in its row's right-click menu. Its chat and your uncommitted changes go to a new branch in a copy of the repository of their own, and the original agent is archived. The changes stay in your folder too, unless you choose **Move and undo here**, which takes the agent's changes out of your folder once they are on the new branch. Wait for the agent's turn to end, or stop it, before moving it.
 
 Source Control keeps showing your own checkout only. An agent's copy never appears there as a second repository: its changes are in the Changes panel, and its branch in the chat's branch pill.
 
-When the work is done, **Try in Workspace** (the beaker icon on the agent's row, under **More** in its right-click menu, or in the Changes panel) copies the agent's changes into your checkout of the repository as unstaged files, so your local server and tests run with them. Nothing is committed, staged or merged: your branch, its index and HEAD stay as they are. Each time the agent finishes a turn, your workspace updates with what it changed. The status bar shows **Trying:** and the agent's name, and in Source Control the tried files carry a **T**.
+There are two things to do with an agent's work, and only two: **preview** it, which is temporary, and **take** it, which makes it yours.
+
+### Preview
+
+**Preview in Workspace** (the beaker icon on the agent's row, under **More** in its right-click menu, or in the Changes panel) copies the agent's changes into your checkout of the repository as uncommitted files, so your local server and tests run with them. Nothing is committed, staged or merged: your branch, its index and HEAD stay as they are. Each time the agent finishes a turn, your workspace updates with what it changed. The status bar shows **Previewing:** and the agent's name, and in Source Control the previewed files carry a **P**.
 
 ![An agent's changes tried in the workspace: Source Control lists them unstaged with a T, the diff of one is open, and the status bar says Trying](../../site/media/try-scm-dark.webp)
 
-While you try it, the Changes panel offers **Keep Changes** and **Take Back**:
+A preview can always be undone. **Stop Preview** removes the agent's changes from your workspace, and edits you made yourself stay.
 
-- **Keep Changes** makes the changes yours, unstaged; commit them when you're ready. Committing the tried files yourself keeps them too.
-- **Take Back** removes the agent's changes from your workspace. Edits you made yourself stay.
+Edits you make to the previewed files stay through every update. To hand them to the agent, tick **Include your edits to** the files above its message box: they are copied into its copy before your message, so it builds on them. When you and the agent changed the same lines, the file gets conflict markers, and updating waits until you resolve them. A file with unsaved edits updates when you save it. One agent's work is previewed in a workspace at a time. Removing an agent whose work you are previewing asks first: **Take Changes and Remove** or **Stop Preview and Remove**.
 
-Edits you make to the tried files stay through every update. To hand them to the agent, tick **Include your edits to** the files above its message box: they are copied into its folder before your message, so it builds on them. When you and the agent changed the same lines, the file gets conflict markers, and updating waits until you resolve them. A file with unsaved edits updates when you save it. One agent's work is tried in a workspace at a time. Removing an agent whose work you are trying asks first: **Keep Changes and Remove** or **Take Back and Remove**.
+### Take
 
-The chevron beside **Try in Workspace** in the Changes panel offers the other ways to take the work. It remembers your pick for the repository, and the button then does that:
+Taking is how the work becomes yours, and it is done once. There are three ways:
 
-- **Merge Back** commits anything the agent left uncommitted, with a message written from its diff, and merges its branch into the branch your folder has checked out. If the merge conflicts, it stops so you can finish it in Source Control; after a clean merge, it offers to remove the agent with its branch and folder. Merge Back is also under **More** in the agent's right-click menu.
+- **Take Changes**, while you preview: the previewed files stay in your workspace as your own uncommitted changes, for you to commit, and the agent's branch is finished. Committing the previewed files yourself takes them too.
+- **Merge into** the branch your folder has checked out. The button names that branch, such as **Merge into feature/login**. It commits anything the agent left uncommitted, with a message written from its diff, and merges the agent's branch. If the merge conflicts, it stops so you can finish it in Source Control; after a clean merge, it offers to remove the agent with its branch and copy. It is also under **More** in the agent's right-click menu, as **Merge into Your Branch**.
 - **Open Merge Request**, with GitLab connected, pushes the branch and opens a merge request. See [Team tools](team-tools.md#the-open-merge-request-page).
 
-A new copy has no `node_modules` or build output. To get it ready before the agent starts, set **Gemini › Agents: Worktree Setup** in your user settings to a command such as `npm ci` (a repository's own settings can't set it), or commit a `.gemini/worktree-setup.sh` to the repository. Before a repository's script runs the first time, GeminiCode shows it and asks: **Don't Run**, **Run Once** or **Run and Remember**. It asks again whenever the script changes, and runs none in a workspace you haven't trusted. The command can use `GEMINI_SOURCE_REPOSITORY`, the repository the copy came from, to copy files Git doesn't carry, such as `.env`. If setup fails, the agent starts anyway, and the output is in the **Gemini Worktree Setup** output channel.
+Before a merge, one question names both branches and what the merge meets:
+
+- the commits, and the uncommitted files that are committed first;
+- how many commits your branch gained since the agent started;
+- whether your folder has uncommitted changes of your own;
+- the last result of the repository's checks;
+- and that the target is the repository's default branch, when it is.
+
+Work is never taken twice. Once you took an agent's changes with **Take Changes**, merging its branch is refused with the reason, since the branch holds the same work as commits. For what the agent does afterwards, preview and take again.
+
+The chevron beside the button lists **Preview in Workspace** under one heading and the ways to take under another. It remembers your pick for the repository, and the button then does that and says so.
+
+A new copy has no `node_modules` or build output. To get it ready before the agent starts, set **Gemini › Agents: Worktree Setup** in your user settings to a command such as `npm ci` (a repository's own settings can't set it), or commit a `.gemini/worktree-setup.sh` to the repository. Before a repository's script runs the first time, GeminiCode shows it and asks: **Don't Run**, **Run Once** or **Run and Remember**. It asks again whenever the script changes, and runs none in a workspace you haven't trusted. The command can use `GEMINI_SOURCE_REPOSITORY`, the repository the copy came from, to copy files Git doesn't carry, such as `.env`. If setup fails, the agent starts anyway, and the output is in the **Gemini Agent Copy Setup** output channel.
 
 To start every new agent on its own branch, turn on `gemini.agents.ownBranch`: Home's chooser then starts on **On a branch**.
 
@@ -150,7 +166,7 @@ When a repository's [team defaults](team-tools.md#team-defaults) name its checks
 
 - **Run Checks** runs the commands in the agent's folder, in your shell, with your permissions. The first time, GeminiCode shows a repository's commands and asks: **Don't Run**, **Run Once** or **Run and Remember**. It asks again when the commands change. They run only in a trusted workspace. With `"afterTurn": "always"`, they run by themselves after each turn that changed files.
 - **The result** is **Checks passed**, **Checks failed** with the command and its exit code, or **Passes with the agent's test changes, fails with the original tests**. That last one means the agent changed a test, a lockfile or test configuration, and the checks pass only with that change: GeminiCode ran them a second time in a scratch copy of the folder with those files as they were before the agent, and they failed. The card names the files. The agent's own folder is never changed by a run.
-- **An earlier version.** A result belongs to the files as they were when the checks ran. Once the agent changes files, the card says **Checks passed on an earlier version**. Try in Workspace, Merge Back and Open Merge Request are never held back by a result: the card is there for you to read first.
+- **An earlier version.** A result belongs to the files as they were when the checks ran. Once the agent changes files, the card says **Checks passed on an earlier version**. Preview in Workspace, Merge into Your Branch and Open Merge Request are never held back by a result: the card is there for you to read first.
 - **Send Failures to Agent** sends the failing command, its exit code and the last 200 lines of its output to the agent, with the editor's errors in the files it changed when there are any. The output is marked as text to read, not as instructions.
 - **Keep going until checks pass** does that by itself: after each turn it runs the checks and sends the failures back, until they pass, a round changes no file, or the rounds in `gemini.verify.maxRounds` are spent (2 by default). Each round is an ordinary turn, with its tokens shown as any turn's. Your own next message starts the count over.
 - **Show Output** opens the whole output in the **Gemini Checks** output channel. **Stop** ends a run; so does the agent's next turn.
@@ -183,7 +199,7 @@ In the Fork dialog, **Context** is what the fork takes with it. Each choice show
 
 The dialog also asks for a name, a model (the agent's own unless you pick another) and an optional first message.
 
-A fork is listed under the agent it came from, and the agent's chat gets a card for it with **Open** and, for a fork on its own branch, **Try in Workspace**. That button does what the Try button does for the repository: it tries the fork's work in your checkout, or merges it back when you picked **Merge Back**. When the agent itself works on its own branch, Merge Back asks whether to merge the fork into the agent's branch or into the branch your folder has checked out. Removing an agent that has forks asks whether to remove them too; forks you keep stay as agents of their own.
+A fork is listed under the agent it came from, and the agent's chat gets a card for it with **Open** and, for a fork on its own branch, **Preview in Workspace**. That button does what the button in the Changes panel does for the repository: it previews the fork's work in your checkout, or merges it when you picked **Merge into Your Branch**. When the agent itself works on its own branch, Merge into Your Branch asks whether to merge the fork into the agent's branch or into the branch your folder has checked out. Removing an agent that has forks asks whether to remove them too; forks you keep stay as agents of their own.
 
 ![A fork listed under its agent in the Agents pane, and the fork's card in the agent's chat with Open and Try in Workspace](../../site/media/fork-list-dark.webp)
 
@@ -229,7 +245,7 @@ After that, the index keeps itself up to date:
 
 - a file you save, add or delete, about a second later
 - a checkout or a pull, when the branch moves
-- an agent's edits in its own worktree, as it makes them
+- an agent's edits in its own copy of the repository, as it makes them
 
 The **Gemini** status bar item shows **Indexing N%** while a large build runs; hover it for each folder's progress. Small updates don't show.
 

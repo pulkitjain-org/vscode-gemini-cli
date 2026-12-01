@@ -132,7 +132,7 @@ export class AgentForks {
 		// Edits made after the agent's go too, as the Changes panel's Undo All says: name the files.
 		const foreign = choices.includes('moveAndUndo') ? await foreignEdits(undoable) : [];
 		const detail = [
-			vscode.l10n.t("The chat and your uncommitted changes move to a new branch in a worktree of their own. The changes stay in this checkout too."),
+			vscode.l10n.t("The chat and your uncommitted changes move to a new branch in a copy of the repository of their own. The changes stay in this checkout too."),
 			...choices.includes('moveAndUndo') ? [vscode.l10n.t("Move and undo here also puts back the {0} files the agent changed in this checkout, once they are on the new branch.", undoable.length)] : [],
 			...foreign.length === 1 ? [vscode.l10n.t("{0} has edits that aren't from {1}. Move and undo here restores it as it was before {1}, losing those edits here too.", foreign[0], record.title)]
 				: foreign.length ? [vscode.l10n.t("{0} have edits that aren't from {1}. Move and undo here restores them as they were before {1}, losing those edits here too.", foreign.join(', '), record.title)] : [],

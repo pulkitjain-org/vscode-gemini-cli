@@ -207,7 +207,7 @@ export class AgentProjects {
 		const detail = record.worktree
 			? [
 				vscode.l10n.t("Its folder is deleted. Deleting its branch {0} loses any work on it that isn't merged; keeping the branch leaves it in your repository. To keep the thread and only reset its work, use Discard Changes.", record.worktree.branch),
-				...record.tried?.state === 'trying' ? [vscode.l10n.t("You're trying its changes in your workspace: you'll be asked whether to keep them or take them back.")] : [],
+				...record.tried?.state === 'trying' ? [vscode.l10n.t("You're previewing its changes in your workspace: you'll be asked whether to take them or stop the preview.")] : [],
 			].join('\n\n')
 			: undefined;
 		const answer = await vscode.window.showWarningMessage(vscode.l10n.t("Remove the thread \"{0}\"?", record.title), { modal: true, detail }, remove, ...record.worktree ? [keepBranch] : []);

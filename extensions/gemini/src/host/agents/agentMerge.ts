@@ -3,9 +3,10 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-// Merge Back, with `gemini.agents.mergeBack` set to "commit": commits an
+// Taking an agent's work by a merge (src/acp/take.ts): commits an
 // agent's work on its own branch and merges the branch into what its
-// workspace has checked out, one repository at a time for a
+// workspace has checked out, after one question that names both branches and
+// what the merge meets there, one repository at a time for a
 // thread in several, never while the agent works and never twice at once. A
 // fork whose parent works on a branch of its own asks which to merge into:
 // the parent's branch, in the parent's folder, or what the workspace has.
@@ -16,10 +17,11 @@ import type { AgentChanges } from '../../acp/agentChanges';
 import type { AgentRecord, AgentsModel } from '../../acp/agents';
 import { errorMessage } from '../../acp/errors';
 import { samePath } from '../../acp/fsUtil';
-import { AgentWorktree, commitAll, currentBranch, type inRepository, mergeBranch, mergeRefusal, repositoryRoot, worktreeStatus } from '../../acp/worktrees';
+import { intoDefault, takenIn, takeNotes, type TakeNote } from '../../acp/take';
+import { AgentWorktree, commitAll, currentBranch, type inRepository, mergeBranch, mergeRefusal, mergeTargetStatus, repositoryRoot, worktreeStatus } from '../../acp/worktrees';
 import type { ChatActivity } from '../chatController';
 import { tildify } from '../displayText';
-import { awaitCommitMessage } from '../gitActions';
+import { awaitCommitMessage, defaultBranch } from '../gitActions';
 import { showError } from '../errorNotice';
 
 /** What Merge Back needs of an agent running in this window. */
@@ -45,6 +47,8 @@ export class AgentMerge {
 		private readonly writeMessage?: (folder: string) => Promise<string | undefined>,
 		/** Takes an agent's tried work back out of the user's checkout (`AgentTries.takeBack`); resolves whether it did. Without it, a merge over tried work is refused. */
 		private readonly takeBack?: (id: string) => Promise<boolean>,
+		/** The last result of the repository's checks on the agent's work, as Verify words it, for the question before a merge. */
+		private readonly checks?: (id: string) => string | undefined,
 	) { }
 
 	/** Whether agent `id` is being merged back now. */
@@ -73,7 +77,7 @@ export class AgentMerge {
 			if (!live?.activity.busy) {
 				return false;
 			}
-			void vscode.window.showInformationMessage(vscode.l10n.t("\"{0}\" is still working. Merge back once it finishes.", record.title));
+			void vscode.window.showInformationMessage(vscode.l10n.t("\"{0}\" is still working. Merge once it finishes.", record.title));
 			return true;
 		};
 		if (stillWorking() || this.merging.has(record.id)) {
@@ -125,9 +129,9 @@ export class AgentMerge {
 		const picked = await vscode.window.showQuickPick([
 			{ label: vscode.l10n.t("Into {0}", parentBranch), description: vscode.l10n.t("the branch of \"{0}\", which it was forked from", parent.title), folder: parentTop },
 			{ label: vscode.l10n.t("Into {0}", base), description: vscode.l10n.t("what {0} has checked out", path.basename(checkedOut)), folder: checkedOut },
-		], { title: vscode.l10n.t("Merge Back \"{0}\"", record.title), placeHolder: vscode.l10n.t("Which branch to merge {0} into", record.worktree?.branch ?? '') });
+		], { title: vscode.l10n.t("Merge \"{0}\"", record.title), placeHolder: vscode.l10n.t("Which branch to merge {0} into", record.worktree?.branch ?? '') });
 		if (picked?.folder === parentTop && this.live.get(parent.id)?.activity.busy) {
-			void vscode.window.showInformationMessage(vscode.l10n.t("\"{0}\" is working in that folder. Merge back once it finishes.", parent.title));
+			void vscode.window.showInformationMessage(vscode.l10n.t("\"{0}\" is working in that folder. Merge once it finishes.", parent.title));
 			return undefined;
 		}
 		return picked?.folder;
@@ -140,7 +144,7 @@ export class AgentMerge {
 			if (!live?.activity.busy) {
 				return false;
 			}
-			void vscode.window.showInformationMessage(vscode.l10n.t("\"{0}\" is still working. Merge back once it finishes.", record.title));
+			void vscode.window.showInformationMessage(vscode.l10n.t("\"{0}\" is still working. Merge once it finishes.", record.title));
 			return true;
 		};
 		if (stillWorking() || this.merging.has(record.id)) {
@@ -152,7 +156,7 @@ export class AgentMerge {
 			if (open.length === 1) {
 				target = open[0];
 			} else {
-				const picked = await vscode.window.showQuickPick(open.map(repo => ({ label: repo.key, description: tildify(repo.repository), repo })), { title: vscode.l10n.t("Merge Back"), placeHolder: vscode.l10n.t("Which repository's work to merge") });
+				const picked = await vscode.window.showQuickPick(open.map(repo => ({ label: repo.key, description: tildify(repo.repository), repo })), { title: vscode.l10n.t("Merge"), placeHolder: vscode.l10n.t("Which repository's work to merge") });
 				target = picked?.repo;
 			}
 		}
@@ -190,12 +194,31 @@ export class AgentMerge {
 			return true;
 		}
 		if (!this.takeBack) {
-			void vscode.window.showWarningMessage(vscode.l10n.t("You're trying the changes from \"{0}\" in {1}. Take them back or keep them first, then merge.", record.title, path.basename(repository)));
+			void vscode.window.showWarningMessage(vscode.l10n.t("You're previewing the changes from \"{0}\" in {1}. Stop the preview or take them first, then merge.", record.title, path.basename(repository)));
 			return false;
 		}
-		const back = vscode.l10n.t("Take Back and Merge");
-		const choice = await vscode.window.showWarningMessage(vscode.l10n.t("You're trying the changes from \"{0}\" in {1}.", record.title, path.basename(repository)), { modal: true, detail: vscode.l10n.t("The merge brings the same work in as commits, so the tried files are taken back out of your checkout first. Edits you made in them stay as yours.") }, back);
+		const back = vscode.l10n.t("Stop Preview and Merge");
+		const choice = await vscode.window.showWarningMessage(vscode.l10n.t("You're previewing the changes from \"{0}\" in {1}.", record.title, path.basename(repository)), { modal: true, detail: vscode.l10n.t("The merge brings the same work in as commits, so the preview is taken out of your checkout first. Edits you made in its files stay as yours.") }, back);
 		return choice === back && await this.takeBack(record.id);
+	}
+
+	/** One line of the question before a merge (`takeNotes`). */
+	private noteLine(note: TakeNote, record: AgentRecord, into: string): string {
+		switch (note.kind) {
+			case 'commits':
+				return note.count === 1 ? vscode.l10n.t("1 commit") : note.count ? vscode.l10n.t("{0} commits", note.count) : vscode.l10n.t("commits that could not be counted against {0}", into);
+			case 'uncommitted':
+				return note.count === 1 ? vscode.l10n.t("1 changed file not committed yet; it is committed first, with a message written from the change (or \"{0}\")", record.title)
+					: vscode.l10n.t("{0} changed files not committed yet; they are committed first, with a message written from the changes (or \"{1}\")", note.count, record.title);
+			case 'moved':
+				return note.count === 1 ? vscode.l10n.t("{0} has 1 commit made since the agent started; the merge joins it with the agent's work.", into)
+					: vscode.l10n.t("{0} has {1} commits made since the agent started; the merge joins them with the agent's work.", into, note.count);
+			case 'dirty':
+				return note.count === 1 ? vscode.l10n.t("Your folder has 1 file with uncommitted changes of your own. The merge leaves it alone, and stops if it would overwrite it.")
+					: vscode.l10n.t("Your folder has {0} files with uncommitted changes of your own. The merge leaves them alone, and stops if it would overwrite one.", note.count);
+			case 'default':
+				return vscode.l10n.t("{0} is this repository's default branch.", into);
+		}
 	}
 
 	/** Asks, commits the worktree's work and merges its branch into `repository`'s; returns whether it merged. Reports failures itself. */
@@ -208,25 +231,32 @@ export class AgentMerge {
 					: vscode.l10n.t("{0} is in the middle of a {1}. Finish or abort it before merging {2}.", path.basename(repository), refusal, worktree.branch));
 				return false;
 			}
+			// Work is taken once: what the user took as their own uncommitted changes is on the branch as commits too.
+			if (takenIn(this.model.agent(record.id)?.tried, repository)) {
+				const scm = vscode.l10n.t("Open Source Control");
+				void Promise.resolve(vscode.window.showInformationMessage(
+					vscode.l10n.t("You already took changes from \"{0}\" into {1}, as your own uncommitted changes.", record.title, path.basename(repository)),
+					{ modal: true, detail: vscode.l10n.t("Merging {0} would bring the same work in a second time, as commits. Commit what you took in Source Control. For work the agent did since, use Preview in Workspace, then Take Changes.", worktree.branch) },
+					scm)).then(choice => choice === scm && vscode.commands.executeCommand('workbench.view.scm'));
+				return false;
+			}
 			// Its work tried in this checkout would be in the merge's way ("local changes would be overwritten"): taken back first, or the merge waits.
 			if (!await this.untried(record, repository)) {
 				return false;
 			}
 			const into = await currentBranch(repository);
-			const status = await worktreeStatus(worktree, into);
+			const [status, target, mainBranch] = await Promise.all([worktreeStatus(worktree, into), mergeTargetStatus(repository, worktree.branch, into), defaultBranch(repository).catch(() => undefined)]);
 			if (!status.uncommitted && status.commits === 0) {
 				void vscode.window.showInformationMessage(vscode.l10n.t("{0} has nothing to merge into {1}.", worktree.branch, into));
 				return false;
 			}
 			// Written from the uncommitted work while the user reads the question.
 			const written = status.uncommitted ? this.writeMessage?.(worktree.folder).catch(() => undefined) : undefined;
-			const detail = [
-				status.commits === 1 ? vscode.l10n.t("1 commit") : status.commits ? vscode.l10n.t("{0} commits", status.commits) : status.commits === undefined ? vscode.l10n.t("commits that could not be counted against {0}", into) : undefined,
-				status.uncommitted === 1 ? vscode.l10n.t("1 changed file not committed yet; it is committed first, with a message written from the change (or \"{0}\")", record.title)
-					: status.uncommitted ? vscode.l10n.t("{0} changed files not committed yet; they are committed first, with a message written from the changes (or \"{1}\")", status.uncommitted, record.title) : undefined,
-			].filter(Boolean).join('\n');
-			const merge = vscode.l10n.t("Merge");
-			if (await vscode.window.showInformationMessage(vscode.l10n.t("Merge {0} into {1}?", worktree.branch, into), { modal: true, detail }, merge) !== merge) {
+			const facts = { into, defaultBranch: mainBranch, commits: status.commits, uncommitted: status.uncommitted, behind: target.behind, dirty: target.dirty };
+			const detail = [...takeNotes(facts).map(note => this.noteLine(note, record, into)), this.checks?.(record.id)].filter(Boolean).join('\n');
+			const merge = vscode.l10n.t("Merge into {0}", into);
+			const ask = intoDefault(facts) ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
+			if (await ask(vscode.l10n.t("Merge {0} into {1}?", worktree.branch, into), { modal: true, detail }, merge) !== merge) {
 				return false;
 			}
 			// A turn may have started while the question was open; its edits are not done yet.
