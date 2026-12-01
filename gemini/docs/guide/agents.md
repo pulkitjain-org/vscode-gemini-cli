@@ -118,6 +118,8 @@ Two agents in the same folder can trip over each other's edits. To keep them apa
 
 An agent already at work in your folder can move to a branch of its own: choose **Move to its own branch** in its tab's title bar, or under **More** in its row's right-click menu. Its chat and your uncommitted changes go to a new branch in a folder of their own, and the original agent is archived. The changes stay in your folder too, unless you choose **Move and undo here**, which takes the agent's changes out of your folder once they are on the new branch. Wait for the agent's turn to end, or stop it, before moving it.
 
+Source Control keeps showing your own checkout only. An agent's copy never appears there as a second repository: its changes are in the Changes panel, and its branch in the chat's branch pill.
+
 When the work is done, **Try in Workspace** (the beaker icon on the agent's row, under **More** in its right-click menu, or in the Changes panel) copies the agent's changes into your checkout of the repository as unstaged files, so your local server and tests run with them. Nothing is committed, staged or merged: your branch, its index and HEAD stay as they are. Each time the agent finishes a turn, your workspace updates with what it changed. The status bar shows **Trying:** and the agent's name, and in Source Control the tried files carry a **T**.
 
 ![An agent's changes tried in the workspace: Source Control lists them unstaged with a T, the diff of one is open, and the status bar says Trying](../../site/media/try-scm-dark.webp)

@@ -58,6 +58,7 @@ import { beginStartup } from './host/startup';
 import { background, setBackgroundLog } from './host/background';
 import { withRecentLog } from './host/recentLog';
 import { registerReportProblem } from './host/reportProblem';
+import { keepAgentFoldersOutOfSourceControl } from './host/scmFolders';
 import { registerTroubleshoot } from './host/troubleshoot';
 
 /** Finishes the writes that must outlive the window; set by activate. */
@@ -90,6 +91,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	// GeminiCode's own trust rules once the window has settled: Agent Setup lists them, and reviews are never trusted.
 	const ownTrust = setTimeout(() => background('Setting up GeminiCode\'s own trust rules', service.trust.startup()), 3000);
 	context.subscriptions.push({ dispose: () => clearTimeout(ownTrust) });
+	// Source Control keeps to the user's checkout: agents', threads' and reviews' folders are closed there as they open.
+	background('Keeping agents\' folders out of Source Control', keepAgentFoldersOutOfSourceControl(context.subscriptions, log));
 	const diffPreview = new DiffPreview();
 	// The @ picker's list comes from the workspace index once it is built (set below), else from the host's own walk.
 	const indexForFiles: { current?: WorkspaceIndex } = {};
