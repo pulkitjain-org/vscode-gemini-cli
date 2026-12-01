@@ -107,16 +107,47 @@ export class AgentRemoval {
 		host.terminals.closeAgent(id);
 		host.view.teamTools?.forgetAgent(id);
 		host.view.index?.forgetAgent(id);
-		const folder = record?.worktree?.folder;
-		const repository = workspace && (await repositoryRoot(workspace.folder) ?? workspace.folder);
+		if (record) {
+			await this.removeCopy(record, workspace?.folder, deleteBranch, (folder, err) => vscode.l10n.t("The agent was removed, but its folder {0} could not be: {1} GeminiCode tries again when it next starts.", tildify(folder), errorMessage(err)));
+		}
+	}
+
+	/**
+	 * Take finishes a plain agent on its own branch: its copy and its branch
+	 * are removed and the agent is archived, with its chat kept, in one step.
+	 * Opening it later starts a new copy (`AgentWorktrees.rebuildCopy`).
+	 * Callers make sure the copy holds nothing its target lacks (`copySpent`).
+	 */
+	async finishAgent(id: string): Promise<void> {
+		const host = this.host;
+		const record = host.model.agent(id);
+		if (!record?.worktree || record.project || record.repos?.length) {
+			return;
+		}
+		// What Discard Changes saved of its copy goes with it.
+		await host.features.tries.forget(id);
+		await host.worktrees.stopSetups(record.worktree.folder);
+		// Its session ends with the chat saved, and its side pages close: nothing may still write in the copy.
+		this.archiveAgent(id);
+		host.view.browser?.closeAgent(id);
+		host.features.loadedAgentFiles?.close(id);
+		host.terminals.closeAgent(id);
+		await this.removeCopy(record, host.model.workspace(record.workspaceId)?.folder, true, (folder, err) => vscode.l10n.t("The agent's work is taken, but its copy {0} could not be removed: {1} GeminiCode tries again when it next starts.", tildify(folder), errorMessage(err)));
+	}
+
+	/** Removes an agent's worktree folder and, with `deleteBranch`, its branch, with what was kept for the folder; `workspaceFolder` is its workspace's, and `failed` words what the user is told when the folder could not go. */
+	private async removeCopy(record: AgentRecord, workspaceFolder: string | undefined, deleteBranch: boolean, failed: (folder: string, err: unknown) => string): Promise<void> {
+		const host = this.host;
+		const folder = record.worktree?.folder;
+		const repository = workspaceFolder && (await repositoryRoot(workspaceFolder) ?? workspaceFolder);
 		if (folder && (record.repos?.length || repository)) {
 			await (record.repos?.length ? removeThreadFolder(record.repos, folder, deleteBranch) : removeWorktree(repository!, record.worktree!, deleteBranch)).catch(err => {
 				// Remembered, so the next start tries again and Clean Up lists it.
 				void extensionChunk<typeof import('../../onDemand')>('onDemand')().rememberLeftover(host.leftoverFile, folder);
-				void vscode.window.showWarningMessage(vscode.l10n.t("The agent was removed, but its folder {0} could not be: {1} GeminiCode tries again when it next starts.", tildify(folder), errorMessage(err)));
+				void vscode.window.showWarningMessage(failed(folder, err));
 			});
 		}
-		if (record?.worktree) {
+		if (record.worktree) {
 			// The worktree is gone: its index with it, and the watchers on its commands and skills.
 			forgetCommandFolder(record.worktree.cwd);
 			forgetCommandFolder(record.worktree.folder);

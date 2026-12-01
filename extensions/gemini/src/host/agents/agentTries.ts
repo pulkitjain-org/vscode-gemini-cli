@@ -42,6 +42,8 @@ export interface TriesHost {
 	postEdits(id: string, files: readonly string[]): void;
 	/** Marks a project thread resolved (kept) or open again. */
 	setResolved(id: string, resolved: boolean): void;
+	/** Removes a plain agent's copy and branch and archives it, once its work is taken (`AgentRemoval.finishAgent`). */
+	finish(id: string): Promise<void>;
 }
 
 /** Where an agent's work is tried: its worktree, the user's checkout it belongs to, and the branch it was made from. */
@@ -348,7 +350,16 @@ export class AgentTries implements vscode.Disposable {
 			this.watchHeads();
 			const files = repos.reduce((sum, repo) => sum + repo.files.length, 0);
 			const scm = vscode.l10n.t("Open Source Control");
-			void Promise.resolve(vscode.window.showInformationMessage(files === 1 ? vscode.l10n.t("Took 1 file from \"{0}\". It is in your workspace, uncommitted; commit it when you're ready.", record.title) : vscode.l10n.t("Took {0} files from \"{1}\". They are in your workspace, uncommitted; commit them when you're ready.", files, record.title), scm)).then(choice => choice === scm && vscode.commands.executeCommand('workbench.view.scm'));
+			// The taken work is the user's now, but uncommitted: its copy and branch go when they say so, not by themselves.
+			const remove = vscode.l10n.t("Remove the Agent's Copy");
+			const finishing = !record.project && !record.repos?.length;
+			void Promise.resolve(vscode.window.showInformationMessage(files === 1 ? vscode.l10n.t("Took 1 file from \"{0}\". It is in your workspace, uncommitted; commit it when you're ready.", record.title) : vscode.l10n.t("Took {0} files from \"{1}\". They are in your workspace, uncommitted; commit them when you're ready.", files, record.title), scm, ...finishing ? [remove] : [])).then(choice => {
+				if (choice === scm) {
+					void vscode.commands.executeCommand('workbench.view.scm');
+				} else if (choice === remove) {
+					void this.finishTaken(id);
+				}
+			});
 			return true;
 		});
 	}
@@ -641,6 +652,20 @@ export class AgentTries implements vscode.Disposable {
 			return true;
 		}
 		return false;
+	}
+
+	/** Remove the Agent's Copy, after Take Changes: its copy and branch go and it is archived, when the copy holds nothing beyond what was taken. */
+	private async finishTaken(id: string): Promise<void> {
+		const record = this.host.model.agent(id);
+		if (!record || record.tried?.state !== 'kept' || this.refuseBusy(record)) {
+			return;
+		}
+		if (!await this.keptClean(record)) {
+			void vscode.window.showInformationMessage(vscode.l10n.t("The copy of \"{0}\" holds changes made since you took its work, so it and its branch stay.", record.title));
+			return;
+		}
+		await this.host.finish(id);
+		void vscode.window.showInformationMessage(vscode.l10n.t("The agent's copy and its branch were removed, and \"{0}\" is under Archived with its chat. What you took stays in your workspace.", record.title));
 	}
 
 	/** Whether a kept thread's folder holds nothing beyond what was kept, so Clean Up may remove it. */

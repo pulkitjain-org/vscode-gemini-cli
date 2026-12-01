@@ -7,9 +7,10 @@ import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { AgentTried, TriedRepo } from '../../src/acp/agents';
-import { intoDefault, takeNotes, takenIn } from '../../src/acp/take';
-import { commitAll, createWorktree, git, mergeTargetStatus } from '../../src/acp/worktrees';
+import { AgentsModel, type AgentTried, type TriedRepo } from '../../src/acp/agents';
+import { startOf } from '../../src/acp/worktreeApply';
+import { copySpent, intoDefault, takeNotes, takenIn } from '../../src/acp/take';
+import { branchExists, commitAll, continueFrom, createWorktree, git, mergeBranch, mergeTargetStatus, pathExists, rebuildWorktree, removeWorktree, worktreeStatus } from '../../src/acp/worktrees';
 
 const repo = (over: Partial<TriedRepo> = {}): TriedRepo => ({ key: '', repository: '/work/shop', worktree: '/copies/shop/fix', base: 'b', tree: 't', back: 'b', files: ['src/cart.ts'], ...over } as TriedRepo);
 const tried = (state: AgentTried['state'], repos: readonly TriedRepo[] = [repo()]): AgentTried => ({ state, repos, at: 1 });
@@ -43,6 +44,26 @@ describe('take', () => {
 	});
 });
 
+describe('finishing an agent', () => {
+	it('calls a copy spent only when git counted nothing its target lacks', () => {
+		expect([copySpent({ commits: 0, uncommitted: 0 }), copySpent({ commits: 1, uncommitted: 0 }), copySpent({ commits: 0, uncommitted: 2 }), copySpent({ commits: undefined, uncommitted: 0 }), copySpent(undefined)])
+			.toEqual([true, false, false, false, false]);
+	});
+
+	it('gives an agent that works again a record with nothing taken, kept or archived', () => {
+		const model = new AgentsModel();
+		const workspace = model.addWorkspace('/work/shop');
+		const agent = model.addAgent(workspace.id, 'Login fix', { folder: '/copies/shop/fix', cwd: '/copies/shop/fix/src', branch: 'gemini/fix', base: 'main' });
+		model.setTried(agent.id, tried('kept'));
+		model.setResolved(agent.id, 'kept');
+		model.archive(agent.id);
+		model.rebuildCopy(agent.id, { folder: '/copies/shop/fix', cwd: '/copies/shop/fix/src', branch: 'gemini/fix', base: 'feature/login' });
+		const after = model.agent(agent.id)!;
+		expect({ worktree: after.worktree, tried: after.tried, resolved: after.resolved, archivedAt: after.archivedAt })
+			.toEqual({ worktree: { folder: '/copies/shop/fix', cwd: '/copies/shop/fix/src', branch: 'gemini/fix', base: 'feature/login' }, tried: undefined, resolved: undefined, archivedAt: undefined });
+	});
+});
+
 describe('mergeTargetStatus', () => {
 	let root: string;
 	let shop: string;
@@ -71,5 +92,41 @@ describe('mergeTargetStatus', () => {
 		await fs.writeFile(path.join(shop, 'notes.txt'), 'mine\n');
 		expect({ fresh, later: await mergeTargetStatus(shop, worktree.branch, 'main'), goneBranch: await mergeTargetStatus(shop, 'no-such-branch', 'main') })
 			.toEqual({ fresh: { behind: 0, dirty: 0 }, later: { behind: 1, dirty: 2 }, goneBranch: { behind: undefined, dirty: 2 } });
+	});
+
+	it('lets an agent kept after a merge carry on from the merged result, so its start is the target and not where its branch began', async () => {
+		const worktree = await createWorktree(shop, 'gemini/fix', '', path.join(root, 'home'));
+		const began = (await git(shop, ['rev-parse', 'main'])).trim();
+		await fs.writeFile(path.join(worktree.folder, 'src', 'cart.ts'), 'export const total = 2;\n');
+		await commitAll(worktree.folder, 'Total');
+		await mergeBranch(shop, worktree.branch);
+		const before = await startOf(shop, worktree.branch, 'main');
+		await continueFrom(worktree, 'main');
+		const merged = (await git(shop, ['rev-parse', 'main'])).trim();
+		expect({ before: before === began, after: await startOf(shop, worktree.branch, 'main') === merged, tip: (await git(worktree.folder, ['rev-parse', 'HEAD'])).trim() === merged, status: await worktreeStatus(worktree, 'main') })
+			.toEqual({ before: true, after: true, tip: true, status: { uncommitted: 0, commits: 0 } });
+	});
+
+	it('removes a merged agent\'s copy and branch, and starts a new copy on the same branch name from where the work now is', async () => {
+		const home = path.join(root, 'home');
+		const worktree = await createWorktree(shop, 'gemini/fix', 'src', home);
+		await fs.writeFile(path.join(worktree.folder, 'src', 'cart.ts'), 'export const total = 2;\n');
+		await commitAll(worktree.folder, 'Total');
+		await mergeBranch(shop, worktree.branch);
+		const spent = copySpent(await worktreeStatus(worktree, 'main'));
+		await removeWorktree(shop, worktree, true, home);
+		const gone = { folder: await pathExists(worktree.folder), branch: await branchExists(shop, worktree.branch) };
+		const rebuilt = await rebuildWorktree(shop, worktree);
+		expect({
+			spent, gone, rebuilt,
+			// The new copy has the merged work, and its branch has nothing main lacks.
+			total: await fs.readFile(path.join(rebuilt.folder, 'src', 'cart.ts'), 'utf8'),
+			status: await worktreeStatus(rebuilt, 'main'),
+			// A second copy under the same name is refused: the branch exists again.
+			again: await rebuildWorktree(shop, worktree).then(() => 'made', () => 'refused'),
+		}).toEqual({
+			spent: true, gone: { folder: false, branch: false }, rebuilt: { ...worktree, base: 'main' },
+			total: 'export const total = 2;\n', status: { uncommitted: 0, commits: 0 }, again: 'refused',
+		});
 	});
 });
