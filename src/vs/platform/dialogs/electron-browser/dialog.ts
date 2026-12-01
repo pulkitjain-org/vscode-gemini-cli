@@ -28,13 +28,8 @@ export function createNativeAboutDialogDetails(productService: IProductService, 
 	const geminiCliVersion = runningGeminiCliVersion || (productService as { readonly geminiCliVersion?: string }).geminiCliVersion || 'Unknown';
 
 	const getDetails = (useAgo: boolean): string => {
-<<<<<<< ours
-		return localize({ key: 'aboutDetail', comment: ['Electron, Chromium, Node.js, V8 and Copilot are product names that need no translation'] },
-			"Version: {0}\nCommit: {1}\nDate: {2}\nElectron: {3}\nElectronBuildId: {4}\nChromium: {5}\nNode.js: {6}\nV8: {7}\n@github/copilot: {8}\n@microsoft/copilot-sdk: {9}\nOS: {10}",
-=======
 		return localize({ key: 'geminiAboutDetail', comment: ['Electron, Chromium, Node.js, V8 and Gemini CLI are product names that need no translation'] },
 			"Version: {0}\nCommit: {1}\nDate: {2}\nGemini CLI: {3}\nElectron: {4}\nChromium: {5}\nNode.js: {6}\nV8: {7}\nOS: {8}",
->>>>>>> theirs
 			version,
 			productService.commit || 'Unknown',
 			productService.date ? `${productService.date}${useAgo ? ' (' + fromNow(new Date(productService.date), true) + ')' : ''}` : 'Unknown',

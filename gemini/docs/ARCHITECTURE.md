@@ -480,6 +480,8 @@ In Editor layout the **Changes view** below the Agents pane is shown instead. It
 
 Each chat's composer shows the folder's branch as a pill that switches or creates a branch through the built-in Git extension, which is only activated when the user picks an action (`gitActions.ts`).
 
+Source Control lists the user's own checkout and nothing GeminiCode made. In a folder of GeminiCode's own (`isAgentFolder`: an agent's worktree, a thread's or a review's checkout) the pill and the commit actions run plain `git` (`src/acp/gitFolder.ts`) instead of asking the Git extension, which would open the folder as a repository. The Git extension also opens a repository for any file shown in an editor, so `scmFolders.ts` closes each repository in such a folder as it opens (`git.close`); the Git extension remembers a closed repository for the workspace and leaves it closed when its files open again. An agent's work shows in the Changes panel.
+
 An agent's chat also offers **Create Branch and Commit**. It stages and commits only that agent's changed files to a new branch (suggested as `gemini/<agent name>`), warns first when other files are already staged, and then clears the agent's Changes list. The message is written by the quick model from the diff (`commitMessage.ts`, the same prompt as Generate Commit Message), with the agent's name when it can't be. `commitToCurrentBranch` commits to the branch checked out instead.
 
 #### Worktrees
@@ -1216,6 +1218,12 @@ What was learnt the hard way, kept with the design it belongs to. [AGENTS.md](..
 - A long-lived `git check-ignore --stdin` (`gitIgnore.ts`) keeps the ignore rules it read when it started. The indexer calls `GitIgnoreChecker.reset()` whenever a `.gitignore` or `.geminiignore` changes and at each reconcile; without it a save after the change is judged by the old rules.
 - Stop the indexer process by closing its channel (`child.disconnect()`), never by a signal first: Node's default SIGTERM handler exits at once, leaving every lock with a dead pid and every index with an unmerged write-ahead log, and a reused pid makes the next window read-only for five minutes. `src/indexer.ts` handles `disconnect` and SIGTERM alike by disposing the indexes, and `IndexClient.stop` signals only a process that hasn't exited within the grace.
 - A `path` filter on `code_search` must reach the SQL (`query.ts`): a glob checked after BM25 picked the top few hundred chunks finds nothing for a common word in a large repository, though the folder has matches. A plain folder is a range on `chunks.path` in the query; a glob reads the ranking on, up to `maxScanned`, and the result says when it stopped there.
+
+### Worktrees and Source Control
+
+- With `git.detectWorktrees` off, the Git extension still opens a worktree as a repository of its own: `git.autoRepositoryDetection` (on by default) opens the repository of any file shown in an editor, and a worktree of a repository already open skips the "repository in a parent folder" question that other folders outside the workspace get (`isRepositoryOutsideWorkspace`, `extensions/git/src/model.ts`). So does `openRepository` from the Git extension's API.
+- A repository closed with `git.close` is remembered in the workspace's state and not opened again by an editor; each later file from it costs one `git rev-parse`. The repository is open for less than a millisecond before it closes (measured in the app on 1 December 2026), so Source Control does not show it.
+- `git.close` takes the repository's root as a `Uri`. Given something it can't match to an open repository it shows a picker, so call it only for a repository the API has just reported.
 
 ### Removing worktrees
 

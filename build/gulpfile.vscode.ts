@@ -256,11 +256,7 @@ function packageTask(platform: string, arch: string, sourceFolderName: string, d
 		ensureOSProxyResolverPlatformPackage(platform, arch);
 		const osProxyResolverPlatformPackage = gulp.src(getOSProxyResolverPlatformFiles(platform, arch), { base: '.', dot: true, allowEmpty: true });
 		// `cleanedDeps` has already dropped dot files; keep those of the platform packages, such as SDK plugin manifests.
-<<<<<<< ours
-		const deps = merge(cleanedDeps, copilotRuntimePrebuilds, osProxyResolverPlatformPackage)
-=======
-		const deps = es.merge(cleanedDeps, osProxyResolverPlatformPackage) // GEMINI-FORK: was cleanedDeps, copilotRuntimePrebuilds, osProxyResolverPlatformPackage
->>>>>>> theirs
+		const deps = merge(cleanedDeps, osProxyResolverPlatformPackage) // GEMINI-FORK: was cleanedDeps, copilotRuntimePrebuilds, osProxyResolverPlatformPackage
 			.pipe(filter(getCopilotExcludeFilter(platform, arch), { dot: true }))
 			.pipe(filter(getCopilotTgrepExcludeFilter(platform, arch), { dot: true }))
 			.pipe(filter(getRipgrepExcludeFilter(platform, arch), { dot: true }))

@@ -8,11 +8,16 @@
 // picks one of these actions; showing the branch reads `.git/HEAD` instead
 // (gitHead.ts). Commit messages are written from the diff by the quick model,
 // as Generate Commit Message writes them.
+//
+// A folder GeminiCode made for an agent is asked with plain `git` instead
+// (acp/gitFolder.ts): the git extension would open it as a repository of its
+// own in Source Control, beside the user's checkout.
 
 import * as vscode from 'vscode';
 import { isValidBranchName } from '../acp/branchNames';
 import { errorMessage } from '../acp/errors';
-import { git } from '../acp/worktrees';
+import { checkoutBranch, commitStaged, folderBranches, stagedFiles, stageFiles } from '../acp/gitFolder';
+import { git, isAgentFolder, repositoryRoot } from '../acp/worktrees';
 import { showError } from './errorNotice';
 
 /** The parts of the git extension's API (extensions/git/src/api/git.d.ts) used here. */
@@ -44,7 +49,29 @@ interface GitExtension {
 	getAPI(version: 1): GitApi;
 }
 
+/** An agent's own folder as the git extension would describe it, read with plain `git`, so Source Control never lists it. */
+async function agentFolderRepository(folder: string): Promise<GitRepository | undefined> {
+	const root = await repositoryRoot(folder);
+	if (!root) {
+		void showError(vscode.l10n.t("{0} is not in a Git repository.", folder));
+		return undefined;
+	}
+	const [{ current }, staged] = await Promise.all([folderBranches(root), stagedFiles(root)]);
+	return {
+		rootUri: vscode.Uri.file(root),
+		state: { HEAD: current ? { name: current } : undefined, indexChanges: staged.map(file => ({ uri: vscode.Uri.file(file) })) },
+		getBranches: async () => (await folderBranches(root)).branches.map(branch => ({ name: branch.name, commitDetails: branch.committedAt ? { commitDate: new Date(branch.committedAt) } : undefined })),
+		checkout: name => checkoutBranch(root, name, false),
+		createBranch: name => checkoutBranch(root, name, true),
+		add: paths => stageFiles(root, paths),
+		commit: message => commitStaged(root, message),
+	};
+}
+
 async function repositoryFor(folder: string): Promise<GitRepository | undefined> {
+	if (isAgentFolder(folder)) {
+		return agentFolderRepository(folder);
+	}
 	const extension = vscode.extensions.getExtension<GitExtension>('vscode.git');
 	const exports = extension && (extension.isActive ? extension.exports : await extension.activate());
 	if (!exports?.enabled) {
