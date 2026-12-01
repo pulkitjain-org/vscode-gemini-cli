@@ -109,6 +109,12 @@ Reword the rest of upstream's welcome text. Only the product name in its setup w
 
 At each upstream move, check whether `src/vs/sessions` has gained an extension API for agent providers. If it has, move the Agents pane onto it.
 
+1.148.0 has the first one, as a proposed API: `chat.registerRemoteAgentHost` (`src/vscode-dts/vscode.proposed.remoteAgentHost.d.ts`). An extension adds an agent host, and the Agents window connects to it and lists its sessions. The host must serve upstream's Agent Host Protocol over a WebSocket. The Gemini CLI speaks ACP, so the Agents pane could move onto this only behind a bridge between the two protocols. Not started; weigh it once the API is no longer proposed.
+
+### Workspace folder locations
+
+1.148.0 also adds a proposed `workspaceFolderLocations` API (`src/vscode-dts/vscode.proposed.workspaceFolderLocations.d.ts`): a workspace folder keeps its identity while it is shown at one of its locations, such as a git worktree of the same repository, and the Git extension then shows one repository for the folder and keeps the one it left warm. GeminiCode keeps an agent's worktree out of the window instead ([ARCHITECTURE.md](ARCHITECTURE.md#lessons-from-past-work), "Worktrees and Source Control"). If agents' copies are ever shown in the window, this is the upstream way to do it.
+
 ## Ideas from upstream 1.144
 
 Upstream's 1.142 to 1.144 releases put a thinking level and the context window in the model picker for Copilot's agents. GeminiCode could offer them once the CLI offers `session/set_config_option`, which 0.67.0 does not.
