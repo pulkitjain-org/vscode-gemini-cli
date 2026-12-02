@@ -7,7 +7,7 @@ import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { isAgentFolder, branchExists, commitAll, createWorktree, createWorktreeFrom, currentBranch, folderInRepository, folderSize, freeFolder, git, inBatches, mainRepository, mergeBranch, mergeRefusal, pathExists, removeWorktree, repositoryRoot, restoreWorktree, unfinishedOperation, worktreesHome, worktreeStatus } from '../../src/acp/worktrees';
+import { isAgentFolder, branchesInAgentCopies, branchExists, commitAll, createWorktree, createWorktreeFrom, currentBranch, folderInRepository, folderSize, freeFolder, git, inBatches, mainRepository, mergeBranch, mergeRefusal, pathExists, removeWorktree, repositoryRoot, restoreWorktree, unfinishedOperation, worktreesHome, worktreeStatus } from '../../src/acp/worktrees';
 
 let root: string;
 let repo: string;
@@ -152,6 +152,22 @@ describe('worktrees', () => {
 			kept: await fs.readFile(path.join(outside, 'keep.txt'), 'utf8'),
 			agentFolders: [path.join(home, '.geminicode', 'worktrees', 'shop', 'fix'), path.join(home, '.geminicode', 'threads', 'p', 'fix', 'shop'), path.join(home, '.geminicode', 'worktrees', 'shop'), path.join(home, '.geminicode', 'index', 'code', 'x'), path.join(home, '.geminicode', 'worktrees', 'shop', '..', '..', '..', 'x')].map(folder => isAgentFolder(folder, home)),
 		}).toEqual({ kept: 'mine\n', agentFolders: [true, true, false, false, false] });
+	});
+});
+
+describe('branches held by agents\' copies', () => {
+	it('names the branches checked out in copies GeminiCode made, and no other worktree\'s', async () => {
+		const home = path.join(root, 'home');
+		await createWorktree(repo, 'gemini/login-fix', '', home);
+		await createWorktree(repo, 'gemini/cart-total', '', home);
+		// A worktree the user made themselves, and a branch nothing has checked out.
+		await git(repo, ['worktree', 'add', '--quiet', '-b', 'feature/own', path.join(root, 'own')]);
+		await git(repo, ['branch', 'feature/idle']);
+		expect({
+			held: [...await branchesInAgentCopies(repo, home)].sort(),
+			elsewhere: [...await branchesInAgentCopies(repo, path.join(root, 'other-home'))],
+			notARepository: [...await branchesInAgentCopies(root, home)],
+		}).toEqual({ held: ['gemini/cart-total', 'gemini/login-fix'], elsewhere: [], notARepository: [] });
 	});
 });
 

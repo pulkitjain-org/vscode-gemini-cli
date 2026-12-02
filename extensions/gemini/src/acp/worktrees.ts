@@ -172,6 +172,26 @@ export async function checkoutOf(repository: string, branch: string): Promise<st
 	return undefined;
 }
 
+/**
+ * The branches checked out in the copies GeminiCode made for agents, threads
+ * and reviews of `repository` (`isAgentFolder`). Git refuses to check one out
+ * anywhere else while its copy stands, so a list of branches to switch to
+ * leaves them out.
+ */
+export async function branchesInAgentCopies(repository: string, home?: string): Promise<Set<string>> {
+	const text = await git(repository, ['worktree', 'list', '--porcelain']).catch(() => '');
+	const held = new Set<string>();
+	let agents = false;
+	for (const line of text.split('\n')) {
+		if (line.startsWith('worktree ')) {
+			agents = isAgentFolder(line.slice('worktree '.length).trim(), home);
+		} else if (agents && line.startsWith('branch refs/heads/')) {
+			held.add(line.slice('branch refs/heads/'.length).trim());
+		}
+	}
+	return held;
+}
+
 /** Whether `branch` already exists in `repository`. */
 export async function branchExists(repository: string, branch: string): Promise<boolean> {
 	try {
