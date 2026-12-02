@@ -11,7 +11,7 @@ import { onDidChangeFoldWork } from './foldWork';
 import type { Attachment } from '../acp/attachments';
 import { isValidAttachment } from '../acp/attachmentValidation';
 import { chatToMarkdown } from '../acp/chatMarkdown';
-import { ChatTranscript, ForkContext, ThreadCard, TranscriptItem } from '../acp/chatTranscript';
+import { ChatTranscript, ForkCard, ForkContext, ThreadCard, TranscriptItem } from '../acp/chatTranscript';
 import { lastPromptAt, runningStep, wasCutOff } from '../acp/chatTurns';
 import type { StoredCheckpoints } from '../acp/checkpoints';
 import { permissionsCommand, planCommand, rewindCommand } from './chat/cliCommands';
@@ -37,7 +37,7 @@ import { ChatEnhance } from './chat/chatEnhance';
 import { ChatFileLinks } from './chat/chatFiles';
 import { ChatFollow } from './chat/chatFollow';
 import { ChatGitControls } from './chat/chatGit';
-import { chatHtml } from './chat/chatHtml';
+import { cardStrings, chatHtml } from './chat/chatHtml';
 import type { ChatControllerOptions, ChatHost, FileSearch } from './chat/chatOptions';
 import { ChatPermissions } from './chat/chatPermissions';
 import { ChatPlan } from './chat/chatPlan';
@@ -105,6 +105,8 @@ export class ChatController implements vscode.Disposable {
 	private restoring: Promise<void> | undefined;
 	/** Whether the view's script has said it is ready since the view was attached. */
 	private viewReady = false;
+	/** Whether the attached view has a fork card's strings (`postCardStrings`). */
+	private cardStringsSent = false;
 	/** Opens a session waiting for the chat to show, if the view does not say it is shown. */
 	private openTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -376,6 +378,7 @@ export class ChatController implements vscode.Disposable {
 		this.detach();
 		this.webview = webview;
 		this.viewReady = false;
+		this.cardStringsSent = false;
 		// Start the agent with the view rather than once its script has loaded. The @-mention
 		// file list waits until the chat is used. A failure shows in the view's status line.
 		this.service.ensureReady().catch(() => undefined);
@@ -772,6 +775,7 @@ export class ChatController implements vscode.Disposable {
 		void this.sharedPage.refresh();
 		this.sideLinks.refresh();
 		void this.attachments.postToolRefs();
+		this.postCardStrings();
 		// The agent was started with the view (see attach); this retries one that has since stopped.
 		this.service.ensureReady().catch(() => undefined);
 		// After starting the agent: finding the theme's file scans every extension the first time.
@@ -798,6 +802,24 @@ export class ChatController implements vscode.Disposable {
 	/** Fork `agent` was removed: its cards here say so. */
 	forkRemoved(agent: string): void {
 		this.transcript.forkRemoved(agent);
+	}
+
+	/** Fork `agent`'s cards here show where it stands now. */
+	showFork(agent: string, card: ForkCard): void {
+		this.transcript.showFork(agent, card);
+		this.postCardStrings();
+	}
+
+	/** A fork's card is drawn with a thread card's strings, which this view gets once, when it first has such a card. */
+	private postCardStrings(): void {
+		if (!this.viewReady || this.cardStringsSent || this.options.project || !this.transcript.items.some(item => item.kind === 'fork' && item.card)) {
+			return;
+		}
+		const strings = cardStrings();
+		if (strings) {
+			this.cardStringsSent = true;
+			this.post({ type: 'cardStrings', strings });
+		}
 	}
 
 	/** Clears the conversation and what the chat keeps about it: proposed edits, checkpoints, Retry, and what the next prompt would carry. */

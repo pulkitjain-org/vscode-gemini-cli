@@ -261,6 +261,8 @@ export interface ChatStrings {
 	readonly placeholder: string;
 	/** Set only in a project's chat. */
 	readonly project?: ProjectChatStrings;
+	/** A fork card's strings in a chat that is not a project's, set when the host sends them (`cardStrings`). */
+	cards?: ProjectChatStrings;
 	/** Fork Agent's strings, in chats that can fork. */
 	readonly fork?: ForkStrings;
 	/** The side question panel's strings. */

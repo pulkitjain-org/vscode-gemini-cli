@@ -6,11 +6,10 @@
 // Try in Workspace's decisions, apart from git and the editor
 // (src/host/agents/agentTries.ts does both): what Take Back returns to and
 // leaves behind, which conflicts still hold updating back, which edits are
-// the user's to send, whether Restore would replace newer work and how the
-// card offers it, and which files Source Control marks.
+// the user's to send, whether Restore would replace newer work, and which files Source Control marks.
 
 import * as path from 'node:path';
-import type { AgentRecord, AgentTried, DiscardedRepo, TriedRepo } from './agents';
+import type { AgentRecord, AgentTried, TriedRepo } from './agents';
 
 /** The tree Take Back puts a repository's tried files back to: what was kept, else the base, with the edits the user sent on top. */
 /**
@@ -93,18 +92,6 @@ export function editsToSend(repo: TriedRepo, edited: readonly string[], marked: 
  */
 export function foldersMoved(resets: readonly (string | undefined)[], now: readonly (string | undefined)[]): boolean {
 	return resets.some((reset, i) => !!reset && !!now[i] && reset !== now[i]);
-}
-
-/**
- * How a thread card offers the work Discard Changes saved: as its main
- * button while the folder still holds what Discard left, from its ⋯ menu
- * once a later turn changed it (Restore then saves that newer work first).
- */
-export function discardOffer(discarded: readonly DiscardedRepo[] | undefined): 'restore' | 'menu' | undefined {
-	if (!discarded?.length) {
-		return undefined;
-	}
-	return discarded.some(repo => repo.superseded) ? 'menu' : 'restore';
 }
 
 /** Each file a try has in a checkout, by absolute path, with the agent trying it: the files Source Control marks. */
