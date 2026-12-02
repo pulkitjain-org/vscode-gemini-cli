@@ -36,7 +36,7 @@ Each thread has a card in the project chat that shows its state, branch, changed
 
 ![Finished thread cards in the project chat, with the side panel counting threads by state and each thread's requests](../../site/media/project-threads-dark.webp)
 
-Each thread runs in a copy of the repository of its own, with all of its rules, and a thread's agent starts while its copy is being set up. If you quit during that setup, the thread keeps its brief: when the project opens again, the setup runs again and the thread gets its brief then. In the Agents pane, each project is a row under its folder, with its threads below it.
+Each thread runs in a copy of the repository of its own, with all of its rules, and a thread's agent starts while its copy is being set up. If you quit during that setup, the thread keeps its brief: when the project opens again, the setup runs again and the thread gets its brief then. In the Agents pane, each project is a row under its folder, with its threads below it. A project with more than one repository belongs to no one folder, so it is listed in a **Projects** section of its own at the top of the pane.
 
 When the coordinator passes a note to a thread that is working, the note shows above the thread's input as **From coordinator: goes after this turn**. It is sent when the turn ends. **Send now** gives it to the thread after its current step, and **Remove** drops it. A note held while a thread is still being set up survives quitting, and is sent when the project opens again.
 

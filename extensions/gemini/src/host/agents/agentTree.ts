@@ -6,18 +6,21 @@
 // The Agents pane's list: one list of workspaces, each with its projects
 // (their threads and an Archived row under each), its agents (forks under
 // the agent they came from) and an Archived row, each row with its state,
-// and a clock that ticks only the rows of working agents.
+// and a clock that ticks only the rows of working agents. Projects that work
+// in several repositories come first, in a Projects section of their own.
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { ChangeTotals, formatCounts } from '../../acp/agentChanges';
 import { agentRowMeta } from '../../acp/agentRow';
-import { workspaceRows, WorkspaceRows } from '../../acp/agentList';
+import { coordinators, sharedProjects, workspaceRows, WorkspaceRows } from '../../acp/agentList';
 import { agentFolder, AgentRecord, AgentsModel, isArchived, resolvedAt, WorkspaceRecord } from '../../acp/agents';
 import { readGitHead } from '../../acp/gitHead';
 import { memoizeAsync } from '../../acp/memoize';
 import { canMoveToBranch } from '../../acp/moveToBranch';
+import { savedRepoCount } from '../../acp/projectStore';
 import type { AgentStatus } from '../../acp/status';
+import { coordinatorHome } from '../../acp/worktrees';
 import type { ChatActivity } from '../chatController';
 import { relativeTime, tildify } from '../displayText';
 import { escapeMarkdown } from '../markdown';
@@ -51,7 +54,14 @@ type ArchiveNode = {
 	readonly count: number;
 } & ({ readonly coordinator: AgentRecord; readonly workspace?: undefined } | { readonly workspace: WorkspaceRecord; readonly coordinator?: undefined });
 
-export type AgentTreeNode = WorkspaceNode | AgentNode | ArchiveNode;
+/** The section of projects that work in several repositories, and so belong to no one workspace. */
+interface ProjectsNode {
+	readonly kind: 'projects';
+}
+
+const projectsNode: ProjectsNode = { kind: 'projects' };
+
+export type AgentTreeNode = WorkspaceNode | AgentNode | ArchiveNode | ProjectsNode;
 
 /** A workspace agents can start in. */
 export interface WorkspaceSummary {
@@ -80,6 +90,10 @@ export class AgentTree implements vscode.TreeDataProvider<AgentTreeNode>, vscode
 	private readonly branchOf = memoizeAsync(readGitHead, { ttlMs: 5_000, maxEntries: 100 });
 	/** Ticks working agents' clocks once a second while the pane shows one. */
 	private clockTimer: ReturnType<typeof setInterval> | undefined;
+	/** The coordinators whose projects work in several repositories, as their saved settings say. */
+	private shared: ReadonlySet<string> = new Set();
+	/** The coordinators `shared` was last read for, so a redraw reads again only when a project came or went. */
+	private sharedFor = '';
 
 	private readonly onDidChangeTreeDataEmitter = new vscode.EventEmitter<AgentTreeNode | undefined>();
 	readonly onDidChangeTreeData = this.onDidChangeTreeDataEmitter.event;
@@ -90,6 +104,24 @@ export class AgentTree implements vscode.TreeDataProvider<AgentTreeNode>, vscode
 		private readonly live: ReadonlyMap<string, LiveAgentView>,
 	) {
 		this.view = vscode.window.createTreeView(agentsViewId, { treeDataProvider: this, showCollapseAll: false });
+		void this.loadSharedProjects();
+	}
+
+	/**
+	 * Reads which projects work in several repositories (each project's saved
+	 * settings), and redraws the list when that changed. Called when a project
+	 * comes or goes and when one's repositories are saved.
+	 */
+	async loadSharedProjects(): Promise<void> {
+		const all = coordinators(this.model);
+		this.sharedFor = all.map(record => record.id).join('\n');
+		const counts = await Promise.all(all.map(record => savedRepoCount(coordinatorHome(record.id)).catch(() => 0)));
+		const shared = new Set(all.filter((_, i) => counts[i] > 1).map(record => record.id));
+		if (shared.size !== this.shared.size || [...shared].some(id => !this.shared.has(id))) {
+			this.shared = shared;
+			this.agentNodes.clear();
+			this.onDidChangeTreeDataEmitter.fire(undefined);
+		}
 	}
 
 	getTreeItem(node: AgentTreeNode): Promise<vscode.TreeItem> | vscode.TreeItem {
@@ -100,12 +132,17 @@ export class AgentTree implements vscode.TreeDataProvider<AgentTreeNode>, vscode
 				return this.agentItem(node);
 			case 'archive':
 				return this.archiveItem(node);
+			case 'projects':
+				return this.projectsItem();
 		}
 	}
 
 	getChildren(node?: AgentTreeNode): AgentTreeNode[] {
 		if (!node) {
-			return this.workspaceNodes();
+			return [...this.sharedProjects().length ? [projectsNode] : [], ...this.workspaceNodes()];
+		}
+		if (node.kind === 'projects') {
+			return this.sharedProjects().map(record => this.agentNode(record, this.model.workspace(record.workspaceId)?.folder ?? ''));
 		}
 		if (node.kind === 'workspace' && node.record) {
 			const workspace = node.record;
@@ -155,6 +192,7 @@ export class AgentTree implements vscode.TreeDataProvider<AgentTreeNode>, vscode
 		const projects = projectsEnabled();
 		switch (node.kind) {
 			case 'workspace':
+			case 'projects':
 				return undefined;
 			case 'archive':
 				if (node.workspace) {
@@ -173,6 +211,9 @@ export class AgentTree implements vscode.TreeDataProvider<AgentTreeNode>, vscode
 				if (parent && !parent.project) {
 					const folder = this.model.workspace(parent.workspaceId)?.folder ?? node.folder;
 					return this.agentNodes.get(parent.id) ?? { kind: 'agent', record: parent, folder: agentFolder(parent, folder) };
+				}
+				if (projects && this.shared.has(record.id)) {
+					return projectsNode;
 				}
 				const workspace = this.model.workspace(record.workspaceId);
 				if (!workspace) {
@@ -224,6 +265,10 @@ export class AgentTree implements vscode.TreeDataProvider<AgentTreeNode>, vscode
 
 	/** Redraws the whole list, or only the rows of agents `ids`; the whole list when one of them has no row yet. */
 	redraw(ids: readonly string[] | undefined): void {
+		// A project came or went: read again which ones work in several repositories.
+		if (coordinators(this.model).map(record => record.id).join('\n') !== this.sharedFor) {
+			void this.loadSharedProjects();
+		}
 		const rows = (ids ?? []).map(id => this.agentNodes.get(id));
 		if (!ids || rows.some(node => !node)) {
 			this.agentNodes.clear();
@@ -274,7 +319,22 @@ export class AgentTree implements vscode.TreeDataProvider<AgentTreeNode>, vscode
 
 	/** What a workspace lists: its projects, its own agents and the archived ones (`agentList.ts`). */
 	private rowsOf(workspaceId: string): WorkspaceRows {
-		return workspaceRows(this.model, workspaceId, { projects: projectsEnabled(), live: id => this.live.has(id), now: Date.now() });
+		return workspaceRows(this.model, workspaceId, { projects: projectsEnabled(), live: id => this.live.has(id), now: Date.now(), shared: id => this.shared.has(id) });
+	}
+
+	/** The projects in several repositories, which the Projects section lists (`agentList.ts`). */
+	private sharedProjects(): AgentRecord[] {
+		return sharedProjects(this.model, { projects: projectsEnabled(), shared: id => this.shared.has(id) });
+	}
+
+	private projectsItem(): vscode.TreeItem {
+		const item = new vscode.TreeItem(vscode.l10n.t("Projects"), vscode.TreeItemCollapsibleState.Expanded);
+		item.id = 'projects';
+		item.tooltip = vscode.l10n.t("Projects that work in several repositories, so they belong to no one workspace.");
+		// Drawn as a heading, like a workspace, by this icon (geminiModes.css).
+		item.iconPath = new vscode.ThemeIcon('folder');
+		item.contextValue = 'sharedProjects';
+		return item;
 	}
 
 	private archiveItem(node: ArchiveNode): vscode.TreeItem {
