@@ -171,5 +171,7 @@ describe('thread card', () => {
 	it('offers the merge commit instead when the repository\'s remembered choice is Merge into Your Branch, and says Open Merge Request when it is one', () => {
 		expect(draw({ ...base, tryChoice: 'mr' }).primary).toBe('Open Merge Request');
 		expect(draw({ ...base, tryChoice: 'merge' }).buttons).toEqual(['Merge into Your Branch', 'Preview or Take the Work', 'Review Changes', 'Remove Thread...']);
+		// The branch the user's folder has checked out, once it is read, is named on the button.
+		expect(draw({ ...base, tryChoice: 'merge', into: 'feature/login' }).buttons).toEqual(['Merge into feature/login', 'Preview or Take the Work', 'Review Changes', 'Remove Thread...']);
 	});
 });

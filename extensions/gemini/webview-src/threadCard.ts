@@ -109,7 +109,9 @@ export function renderThreadCard(item: ThreadCard, d: ThreadCardDeps, card: HTML
 		const label = action === 'open' && item.state === 'waiting' ? p.openToAnswer
 			: action === 'open' && item.tried && item.state === 'done' ? p.askForChanges
 				: action === 'try' && item.tryChoice === 'mr' ? p.openMr
-					: p.actions[action];
+					// The merge names the branch it goes into, as the Changes panel's does.
+					: action === 'merge' && item.into ? d.format(p.mergeInto, item.into)
+						: p.actions[action];
 		const node = d.button(primary ? 'primary' : 'secondary', label, () => send(action));
 		const tip = p.tips[action];
 		if (tip) {

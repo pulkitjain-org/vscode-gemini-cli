@@ -104,6 +104,8 @@ export interface ProjectAgents {
 	mergeCommits(id: string): boolean;
 	/** The thread's Try button's choice. */
 	tryChoice(id: string): 'try' | 'merge' | 'mr';
+	/** The branch a merge of the thread's work goes into, as last read; undefined when not known. */
+	mergeInto(id: string): string | undefined;
 	/** A pick from the menu of the chevron beside the Try button: remember the choice, then run it. */
 	chooseTry(id: string, choice: TryChoice): Promise<void>;
 	/** Whether GitLab is connected, so the chevron's menu offers Open Merge Request. */
@@ -1042,6 +1044,8 @@ export class Projects implements vscode.Disposable {
 			restorable: offer === 'menu' ? true : undefined,
 			guide: record.tried?.state === 'trying' && !this.agents.guideSeen() ? true : undefined,
 			tryChoice: this.agents.tryChoice(thread) === 'try' ? undefined : this.agents.tryChoice(thread) as 'merge' | 'mr',
+			// Set every time: the user may have switched branches since.
+			into: record.repos?.length ? undefined : this.agents.mergeInto(thread),
 			mergeRequests: this.agents.mergeRequests() || undefined,
 		});
 		this.schedulePanel(project);

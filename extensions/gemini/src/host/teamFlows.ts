@@ -496,6 +496,19 @@ export class TeamFlows implements vscode.Disposable {
 		const gitlab = this.gitlab();
 		const agentId = this.agentId(agent);
 		const place = this.agents.agentPlace(agentId)!;
+		// Work is taken once: what the user took as their own uncommitted changes is on the branch as commits too, and a merge request would bring it in a second time.
+		const taken = this.agents.takenInto(agentId);
+		if (taken) {
+			const scm = vscode.l10n.t("Open Source Control");
+			const choice = await vscode.window.showInformationMessage(
+				vscode.l10n.t("You already took changes from \"{0}\" into {1}, as your own uncommitted changes.", place.title, path.basename(taken)),
+				{ modal: true, detail: vscode.l10n.t("A merge request for its branch would bring the same work in a second time, as commits. Commit what you took in Source Control and open the merge request from your own branch.") },
+				scm);
+			if (choice === scm) {
+				await vscode.commands.executeCommand('workbench.view.scm');
+			}
+			return;
+		}
 		const flow: TeamFlowPanel<OpenMrView> = new (this.pages().TeamFlowPanel<OpenMrView>)(this.extensionUri, vscode.l10n.t("Open Merge Request"), 'gitlab', vscode.l10n.t("Reading the branch..."), (action, value) => this.openMrAction(flow, agentId, gp!, action, value), vscode.ViewColumn.Active, this.recording('gemini.team.openMergeRequest', [agentId], place.title));
 		let gp: GitPlace | undefined;
 		try {

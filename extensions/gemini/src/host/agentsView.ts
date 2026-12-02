@@ -10,6 +10,7 @@ import * as vscode from 'vscode';
 import type { DebugEntry } from './debug/debugEntry';
 import type { ChangeTotals } from '../acp/agentChanges';
 import { agentFolder, AgentRecord, AgentsModel, AgentsSnapshot, isArchived, type StoredAgents } from '../acp/agents';
+import { takenIn } from '../acp/take';
 import { AgentsStore } from '../acp/agentsStore';
 import type { Attachment } from '../acp/attachments';
 import { startModeList } from '../acp/sessionSettings';
@@ -241,6 +242,7 @@ export class AgentsView implements vscode.Disposable {
 			tryAction: (id, action) => this.tryAction(id, action),
 			mergeCommits: id => this.tryChoiceOf(id) === 'merge',
 			tryChoice: id => this.tryChoiceOf(id),
+			mergeInto: id => this.mergeIntoOf(id),
 			chooseTry: (id, choice) => this.chooseTry(id, choice).then(() => undefined),
 			mergeRequests: () => this.mergeRequests(),
 			guideSeen: () => !!context.globalState.get<boolean>('gemini.tries.guideSeen'),
@@ -712,7 +714,7 @@ export class AgentsView implements vscode.Disposable {
 		return this.checkedOut.get(folder);
 	}
 
-	/** Reads `folder`'s checked-out branch and, when it changed, draws the Changes panel of an agent of that folder again. */
+	/** Reads `folder`'s checked-out branch and, when it changed, draws again what names it: the Changes panel of an agent of that folder, and the cards of its threads. */
 	private readCheckedOut(folder: string): void {
 		background('Reading the checked-out branch', readGitHead(folder).then(branch => {
 			if (branch === this.checkedOut.get(folder)) {
@@ -727,12 +729,23 @@ export class AgentsView implements vscode.Disposable {
 			if (front && this.tryKey(front.agentId) === folder) {
 				this.redrawChanges();
 			}
+			for (const record of this.model.agents) {
+				if (record.project?.role === 'thread' && this.tryKey(record.id) === folder) {
+					this.projects.refreshThread(record.id);
+				}
+			}
 		}));
 	}
 
 	/** Opens `file`, a Markdown file agent `id` created, in the rich Markdown editor beside its chat; false when it can't. */
 	openMarkdown(id: string, file: string, preserveFocus: boolean): Promise<boolean> {
 		return this.features.openMarkdown(id, file, preserveFocus);
+	}
+
+	/** The repository agent `id`'s work was taken into as the user's own uncommitted changes (Take Changes), if it was. */
+	takenInto(id: string): string | undefined {
+		const tried = this.model.agent(id)?.tried;
+		return tried?.repos.map(repo => repo.repository).find(repository => takenIn(tried, repository));
 	}
 
 	/** Whether GitLab is connected, so the Try chevron's menu (webview-src/tryChoiceMenu.ts) offers Open Merge Request. */
