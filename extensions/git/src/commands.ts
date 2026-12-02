@@ -431,7 +431,15 @@ async function createCheckoutItems(repository: Repository, detached = false): Pr
 		checkoutTypes = checkoutTypes.filter(t => t !== 'tags');
 	}
 
-	const refs = await repository.getRefs({ includeCommitDetails: showRefDetails });
+	// GEMINI-FORK: a branch checked out in a copy GeminiCode made for an agent, a thread or a review
+	// (~/.geminicode/worktrees, threads, reviews) cannot be checked out here while that copy stands,
+	// and a week of agents would crowd the user's own branches out of the list.
+	const agentCopies = ['worktrees', 'threads', 'reviews'].map(name => path.join(os.homedir(), '.geminicode', name) + path.sep);
+	const heldByAgents = new Set((await repository.getWorktrees().catch(() => []))
+		.filter(worktree => agentCopies.some(folder => worktree.path.startsWith(folder)))
+		.map(worktree => worktree.ref));
+	const refs = (await repository.getRefs({ includeCommitDetails: showRefDetails }))
+		.filter(ref => ref.type !== RefType.Head || !ref.name || !heldByAgents.has(`refs/heads/${ref.name}`));
 	const refProcessors = checkoutTypes.map(type => getCheckoutRefProcessor(repository, type))
 		.filter(p => !!p) as RefProcessor[];
 

@@ -17,7 +17,7 @@ import * as vscode from 'vscode';
 import { isValidBranchName } from '../acp/branchNames';
 import { errorMessage } from '../acp/errors';
 import { checkoutBranch, commitStaged, folderBranches, stagedFiles, stageFiles } from '../acp/gitFolder';
-import { git, isAgentFolder, repositoryRoot } from '../acp/worktrees';
+import { branchesInAgentCopies, git, isAgentFolder, repositoryRoot } from '../acp/worktrees';
 import { showError } from './errorNotice';
 
 /** The parts of the git extension's API (extensions/git/src/api/git.d.ts) used here. */
@@ -92,16 +92,21 @@ export interface LocalBranch {
 	readonly committedAt?: number;
 }
 
-/** `folder`'s local branches, most recently committed first, and the current one. */
+/**
+ * `folder`'s local branches, most recently committed first, and the current
+ * one. Branches checked out in agents', threads' and reviews' copies are left
+ * out: they cannot be switched to, and they crowd the user's own.
+ */
 export async function localBranches(folder: string): Promise<{ readonly branches: readonly LocalBranch[]; readonly current?: string } | undefined> {
 	const repository = await repositoryFor(folder);
 	if (!repository) {
 		return undefined;
 	}
-	const refs = await repository.getBranches({ remote: false, sort: 'committerdate' });
+	const [refs, held] = await Promise.all([repository.getBranches({ remote: false, sort: 'committerdate' }), branchesInAgentCopies(repository.rootUri.fsPath)]);
+	const current = repository.state.HEAD?.name;
 	return {
-		current: repository.state.HEAD?.name,
-		branches: refs.flatMap(ref => ref.name ? [{ name: ref.name, committedAt: ref.commitDetails?.commitDate?.getTime() }] : []),
+		current,
+		branches: refs.flatMap(ref => ref.name && (ref.name === current || !held.has(ref.name)) ? [{ name: ref.name, committedAt: ref.commitDetails?.commitDate?.getTime() }] : []),
 	};
 }
 
