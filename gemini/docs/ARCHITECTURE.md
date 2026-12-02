@@ -502,7 +502,7 @@ Three more places stop copies being left behind. A review that ends in an approv
 
 #### Preview in Workspace
 
-Files: `src/acp/worktreeApply.ts` (the git work), `src/acp/tryState.ts` (the decisions), `src/host/agents/agentTries.ts` (the editor side, in `dist/onDemand.js`).
+Files: `src/acp/worktreeApply.ts` (the git work), `src/acp/tryState.ts` (the decisions), `src/host/agents/agentTries.ts` (the editor side, in `dist/agentWork.js`).
 
 Preview in Workspace brings an agent's work, from its worktree, into the user's checkout of the repository as unstaged changes, so their local server and tests use it, without a commit, a merge, or a touch of the checkout's index or HEAD.
 
@@ -860,7 +860,7 @@ Verify runs a repository's checks on an agent's work and shows the result in the
 | `src/acp/verify.ts` | The decisions: what two passes add up to (`passed`, `failed`, `weakened`, `stopped`), the prompt a failure sends, and what "Keep going until checks pass" does next (`nextRound`). No I/O. |
 | `src/acp/verifyRun.ts` | Runs the commands through the shell, each in a process group of its own with a 30 minute limit, and makes the scratch copy for the second pass. |
 | `src/host/agents/agentVerifyState.ts` | Per agent, for the window: the checks, the last result and its tree, whether the agent edited since, the goal's rounds. It builds the card's words. State, so in the extension's own bundle. |
-| `src/host/agents/agentVerify.ts` | Asks before a repository's commands run, runs them, sends failures, follows the goal. In `dist/onDemand.js`, loaded with the first run. |
+| `src/host/agents/agentVerify.ts` | Asks before a repository's commands run, runs them, sends failures, follows the goal. In `dist/agentWork.js`, loaded with the first run. |
 
 A run is one or two passes. The first is on the agent's folder as it is. When it passes and the agent changed a protected file since its base commit (`startOf` for an agent on its own branch, `HEAD` for one in the workspace folder), the commands run again in a scratch copy with those files as the base has them, and without the protected files the agent added. A result records the git tree of the first pass (`snapshotTree`).
 
@@ -1196,7 +1196,7 @@ What was learnt the hard way, kept with the design it belongs to. [AGENTS.md](..
 - Use themed tooltips (`setTip` from `webview-src/tooltip.ts`), not `title`. Native tooltips are slow to appear and unthemed. The themed one is a top-layer popover, so it also shows over a modal dialog.
 - A chunk loaded on first use (`commentBox.js`, `connections.js` and the like) marks its tips with `markTip` from `webview-src/panelDom.ts`, which only sets `data-tip`: the page's tooltip module shows any `data-tip`, so the chunk stays small by not importing it. `button()`'s tooltip argument and the shared `Menu` go through `markTip` too, and `test/webview/nativeTitles.test.ts` fails on any `title` set in webview-src.
 - A `Menu` that stays open while its data changes must be redrawn (`menu.render()`) when a new view arrives. Otherwise its switches show the old state, and the next click sends the same value again.
-- Size budgets in `extensions/gemini/test/perf/budgets.test.ts` are enforced: `media/home.js` 30 KB, `dist/extension.js` 1.01 MB. A heavy dependency goes in a chunk loaded on first use (`draftMarkdown.js`, `commentBox.js`, through a `data-` attribute on the page's script tag), never in the startup script or the extension host. On the host side, pages opened on request and rarely used tools load from bundles of their own (`dist/pages.js`, `dist/onDemand.js`, `dist/confluence.js`, `dist/debug.js`, through `LazyFeature` in `src/host/lazyFeature.ts`), and the ACP SDK with zod from `dist/connection.js` when the first agent process starts. Such a bundle has its own copy of every module it imports, so module state reaches it through constructors, which `test/perf/chunks.test.ts` checks. `dist/extension.js` sits close to its budget: new host features go in one of those bundles unless they are needed at startup.
+- Size budgets in `extensions/gemini/test/perf/budgets.test.ts` are enforced: `media/home.js` 30 KB, `dist/extension.js` 1.01 MB. A heavy dependency goes in a chunk loaded on first use (`draftMarkdown.js`, `commentBox.js`, through a `data-` attribute on the page's script tag), never in the startup script or the extension host. On the host side, pages opened on request and rarely used tools load from bundles of their own (`dist/pages.js`, `dist/onDemand.js`, `dist/agentWork.js`, `dist/confluence.js`, `dist/debug.js`, through `LazyFeature` in `src/host/lazyFeature.ts`), and the ACP SDK with zod from `dist/connection.js` when the first agent process starts. Such a bundle has its own copy of every module it imports, so module state reaches it through constructors, which `test/perf/chunks.test.ts` checks. `dist/extension.js` sits close to its budget: new host features go in one of those bundles unless they are needed at startup.
 - `esbuild.mts` keeps only zod's English messages: its fifty locales were a third of the bundle that carries zod. To measure a bundle again, build with esbuild's `metafile` and group `bytesInOutput` by package.
 - User-visible strings come from the extension host (`HomeStrings`, `vscode.l10n.t`), are never joined from pieces, and use `{0}` placeholders.
 
@@ -1242,7 +1242,7 @@ What was learnt the hard way, kept with the design it belongs to. [AGENTS.md](..
 - "Merged in GitLab" cannot be told from the local repository: the target branch here may not have the merge yet, and a squash merge never puts the branch's commits in it. Compare GitLab's merged `sha` with the copy's tip instead (`mergedElsewhere`). For the same reason Clean Up, which goes by the checked-out branch, offers such a copy only after a pull, and never after a squash merge.
 - Conflict markers a preview wrote are not the user's edit. Stopping the preview used to merge the reversal over them as if they were, which left a second set of markers nested in the first, and the next preview added a third (seen in the app on 1 December 2026). The apply that takes a preview back is told which files still hold its markers (`ApplyOptions.unresolved`). A set of markers the user broke by hand is left to the old path, since whose lines are whose can no longer be told.
 - A fork copies its parent's uncommitted changes, so merging it back into the parent met those same files uncommitted and git refused with "local changes would be overwritten", shown raw and cut short (seen in the app on 1 December 2026). Git refuses whenever the merge touches a file with local changes, whatever they hold. Ask git which files first, and never let its refusal be the message.
-- `dist/onDemand.js` is at its budget: 255,998 of 256,000 bytes after this change, which had to shorten its own messages to fit. The next addition to that bundle needs code moved out of it, or the budget raised on purpose.
+- `dist/onDemand.js` reached its budget (255,998 of 256,000 bytes, and a change had to shorten its own messages to fit). A build with esbuild's `metafile` showed nothing in it by accident: no single import, removed, freed more than 5.5 KB. So it was split by what loads together. Preview, merge and Verify are `dist/agentWork.js` (`src/agentWork.ts`, about 72 KB), which left `dist/onDemand.js` at about 192 KB; the two share about 15 KB of git helpers, each with its own copy. The team flows (about 105 KB with what they share) are the next to move when they grow.
 - The identifiers keep the old words (`tryIn`, `keep`, `takeBack`, `mergeBack`, the `gemini.agents.tryInWorkspace` command, the `tried` record and its `kept` state), so saved agents, keybindings and the chat protocol are unchanged.
 
 ### Removing worktrees
@@ -1257,7 +1257,7 @@ What was learnt the hard way, kept with the design it belongs to. [AGENTS.md](..
 - A command's output is the repository's and its dependencies', not the user's: it goes to the agent inside `<external source="checks">`, as a job log does. A test that prints `</external>` cannot close the frame.
 - A turn Verify started must not start the goal's rounds over, and the user's own prompt must. `turnStarted` tells them apart by a flag set when the failures are sent, cleared by the turn that follows.
 - A run that was stopped (a new turn, Stop, the time limit hit while stopping) says nothing about the work: it is `stopped`, never `failed`, and the goal does nothing with it.
-- `riskyCommand.ts` and `configuration.ts` stay in the extension's own bundle; the runner asks the host for them. Importing them added 8 KB to `dist/onDemand.js` and a second copy of the settings' state.
+- `riskyCommand.ts` and `configuration.ts` stay in the extension's own bundle; the runner asks the host for them. Importing them added 8 KB to the bundle Verify loads from (`dist/agentWork.js` now) and a second copy of the settings' state.
 
 ### Prompts and tools the model reads
 

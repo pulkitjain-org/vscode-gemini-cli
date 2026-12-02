@@ -13,7 +13,7 @@
 // merges into the user's branch; the files move with worktreeApply.ts, and
 // the decisions are tryState.ts's.
 //
-// Loaded on first use (dist/onDemand.js): what it needs of the extension
+// Loaded on first use (dist/agentWork.js): what it needs of the extension
 // bundle's modules with state (the repository lock) comes through `host`.
 
 import * as path from 'node:path';

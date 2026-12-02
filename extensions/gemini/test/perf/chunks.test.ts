@@ -3,8 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-// The extension host's bundles of features loaded on first use (src/pages.ts
-// and src/onDemand.ts, see src/host/lazyFeature.ts). Each is built on its own,
+// The extension host's bundles of features loaded on first use (src/pages.ts,
+// src/onDemand.ts and the like, see src/host/lazyFeature.ts). Each is built on its own,
 // so it has its own copy of every module it imports, and a copy of a module's
 // state is not the extension bundle's: a trace recording started there, or a
 // CLI folder read there, would go nowhere. These checks build the bundles as
@@ -25,7 +25,8 @@ const moved: Readonly<Record<string, readonly string[]>> = {
 	'src/confluence.ts': ['src/host/confluenceFeature.ts', 'src/host/confluenceReviewPage.ts', 'src/acp/confluence.ts', 'src/acp/confluenceDrafts.ts', 'src/acp/blockMerge.ts', 'src/acp/draftReview.ts'],
 	'src/connection.ts': ['src/acp/agentConnection.ts'],
 	'src/debug.ts': ['src/host/debug/debugFeature.ts', 'src/host/debug/debugMode.ts', 'src/host/debug/debugBridge.ts', 'src/host/debug/debugEditor.ts', 'src/host/debug/evidencePage.ts', 'src/host/debug/debugStrings.ts', 'src/acp/debug/debugBridgeLogic.ts', 'src/acp/debug/debugMcp.ts', 'src/acp/debug/debugState.ts', 'src/acp/debug/evidenceStore.ts', 'src/acp/debug/ingest.ts', 'src/acp/debug/logTail.ts', 'src/acp/debug/debugRecord.ts', 'src/acp/debug/templates.ts', 'src/acp/debug/regions.ts'],
-	'src/onDemand.ts': ['src/host/teamFlows.ts', 'src/acp/checksBranch.ts', 'src/host/auditPage.ts', 'src/host/benchmarkCommand.ts', 'src/host/designSystemSync.ts', 'src/host/editorToolsHost.ts', 'src/host/traceRecorder.ts', 'src/host/reviewClone.ts', 'src/acp/cloneSearch.ts', 'src/host/agents/agentMerge.ts', 'src/host/agents/agentTries.ts', 'src/host/agents/agentVerify.ts', 'src/acp/verifyRun.ts', 'src/acp/worktreeApply.ts', 'src/acp/tryState.ts', 'src/host/chat/projectStrings.ts', 'src/host/assigneePicker.ts', 'src/host/checkAgent.ts', 'src/acp/cli/contract.ts', 'src/acp/sessionReplay.ts'],
+	'src/agentWork.ts': ['src/host/agents/agentMerge.ts', 'src/host/agents/agentTries.ts', 'src/host/agents/agentVerify.ts', 'src/acp/verifyRun.ts', 'src/acp/worktreeApply.ts', 'src/acp/tryState.ts'],
+	'src/onDemand.ts': ['src/host/teamFlows.ts', 'src/acp/checksBranch.ts', 'src/host/auditPage.ts', 'src/host/benchmarkCommand.ts', 'src/host/designSystemSync.ts', 'src/host/editorToolsHost.ts', 'src/host/traceRecorder.ts', 'src/host/reviewClone.ts', 'src/acp/cloneSearch.ts', 'src/host/chat/projectStrings.ts', 'src/host/assigneePicker.ts', 'src/host/checkAgent.ts', 'src/acp/cli/contract.ts', 'src/acp/sessionReplay.ts'],
 };
 
 interface Built {

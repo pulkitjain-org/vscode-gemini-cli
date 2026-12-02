@@ -11,15 +11,11 @@
 // keeps state (configuration.ts, modelPreference.ts, traceCommand.ts'
 // recording) must be the extension bundle's, so what these
 // tools need of it comes in through their constructors, never an import;
-// test/perf/chunks.test.ts checks that. Trying an agent's changes in the
-// workspace and Merge Back are here too: most windows never use them. So is
-// Check Agent, with the CLI contract it reads, and rebuilding a plan the CLI
-// deleted (sessionReplay.ts).
+// test/perf/chunks.test.ts checks that. Check Agent is here too, with the CLI
+// contract it reads, and rebuilding a plan the CLI deleted (sessionReplay.ts).
+// Previewing, merging and checking an agent's work are in a bundle of their
+// own (src/agentWork.ts).
 
-export { AgentMerge } from './host/agents/agentMerge';
-export { AgentTries } from './host/agents/agentTries';
-// Verify: running a repository's checks on an agent's work, and sending their failures back.
-export { AgentVerify } from './host/agents/agentVerify';
 export { AuditPage } from './host/auditPage';
 export { BenchmarkCommand } from './host/benchmarkCommand';
 export { checkAgent } from './host/checkAgent';

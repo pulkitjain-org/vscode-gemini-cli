@@ -42,7 +42,7 @@ export class AgentMerge {
 		private readonly live: ReadonlyMap<string, MergingAgent>,
 		/** Removes the agent, its folder and, with `deleteBranch`, its branch. */
 		private readonly removeAgent: (id: string, deleteBranch: boolean) => Promise<void>,
-		/** The extension bundle's repository lock: this class loads from dist/onDemand.js, which has its own copy of the module. */
+		/** The extension bundle's repository lock: this class loads from dist/agentWork.js, which has its own copy of the module. */
 		private readonly lock: typeof inRepository,
 		/** Writes a commit message for a folder's uncommitted work; undefined when it can't. */
 		private readonly writeMessage?: (folder: string) => Promise<string | undefined>,

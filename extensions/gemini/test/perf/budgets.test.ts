@@ -169,7 +169,14 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// The team flows, about 53 KB with their own copies of the GitLab and Jira helpers they call, moved here from
 	// dist/extension.js: about 237 KB. Verify (agentVerify.ts, verifyRun.ts, verify.ts and the output tail they share with
 	// Run), about 11 KB, loads with the first run of a repository's checks: about 248 KB.
-	'dist/onDemand.js': 256_000,
+	// At 255,998 of 256,000 bytes, with nothing in it by accident, it was split: previewing, merging and checking an
+	// agent's work moved to dist/agentWork.js, which left about 192 KB, and the budget came down with it.
+	'dist/onDemand.js': 208_000,
+	// An agent's finished work, about 72 KB, loaded the first time it is previewed, taken, merged or checked
+	// (src/agentWork.ts): agentTries.ts, agentMerge.ts and agentVerify.ts with worktreeApply.ts, tryState.ts, verifyRun.ts
+	// and its own copies of the git helpers they share with dist/onDemand.js, about 15 KB. It moved out of
+	// dist/onDemand.js, which was at its budget; what Phase 1 and Runs add to an agent's work lands here.
+	'dist/agentWork.js': 96_000,
 	// The indexer process, about 66 KB: parsing, SQLite queries and docs conversion, forked on first use, never
 	// loaded in the extension host.
 	'dist/indexer.js': 120_000,

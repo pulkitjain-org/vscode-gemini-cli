@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 // What the Agents pane loads the first time it is needed: Merge Back's merge
-// commits and Try in Workspace from dist/onDemand.js, Plan Review and the
+// commits, Try in Workspace and Verify from dist/agentWork.js, Plan Review and the
 // agents' Files pages from dist/pages.js. Each is made once, with what it
 // asks of the pane, and disposed with the pane.
 
@@ -64,8 +64,10 @@ export interface AgentFeaturesHost {
 
 export class AgentFeatures {
 
-	/** Merge Back's merge commits and Try in Workspace, from dist/onDemand.js once first needed. */
+	/** The rarely used tools (a project chat's strings, the design system's note), from dist/onDemand.js once first needed. */
 	readonly onDemand = extensionChunk<typeof import('../../onDemand')>('onDemand');
+	/** Merge Back's merge commits, Try in Workspace and Verify's runs, from dist/agentWork.js once first needed. */
+	private readonly agentWork = extensionChunk<typeof import('../../agentWork')>('agentWork');
 	private mergeLoaded: AgentMerge | undefined;
 	private triesLoaded: AgentTries | undefined;
 	/** Each tried agent's files the user edited and hasn't sent it, as AgentTries last said. */
@@ -74,7 +76,7 @@ export class AgentFeatures {
 	private readonly pages = extensionChunk<typeof import('../../pages')>('pages');
 	private planReviewsLoaded: PlanReviews | undefined;
 	private agentFilesLoaded: AgentFilesPages | undefined;
-	/** What Verify knows of each agent; what runs the checks loads from dist/onDemand.js the first time they run. */
+	/** What Verify knows of each agent; what runs the checks loads from dist/agentWork.js the first time they run. */
 	readonly verifyState = new AgentVerifyState();
 	private verifyLoaded: AgentVerify | undefined;
 
@@ -214,7 +216,7 @@ export class AgentFeatures {
 	}
 
 	get merge(): AgentMerge {
-		return this.mergeLoaded ??= new (this.onDemand().AgentMerge)(this.host.model, this.host.live, (id, deleteBranch) => this.host.removeAgent(id, deleteBranch), inRepository, folder => writeCommitMessage(folder, undefined, this.host.view.direct),
+		return this.mergeLoaded ??= new (this.agentWork().AgentMerge)(this.host.model, this.host.live, (id, deleteBranch) => this.host.removeAgent(id, deleteBranch), inRepository, folder => writeCommitMessage(folder, undefined, this.host.view.direct),
 			// Take Back and Merge: tried work leaves the checkout quietly before the merge.
 			id => this.tries.takeBack(id, true),
 			// The checks' last result, in the question before the merge.
@@ -227,7 +229,7 @@ export class AgentFeatures {
 	get verify(): AgentVerify {
 		if (!this.verifyLoaded) {
 			const host = this.host;
-			this.verifyLoaded = new (this.onDemand().AgentVerify)({
+			this.verifyLoaded = new (this.agentWork().AgentVerify)({
 				state: this.verifyState,
 				globalState: host.context.globalState,
 				place: id => {
@@ -334,7 +336,7 @@ export class AgentFeatures {
 	get tries(): AgentTries {
 		if (!this.triesLoaded) {
 			const host = this.host;
-			this.triesLoaded = new (this.onDemand().AgentTries)({
+			this.triesLoaded = new (this.agentWork().AgentTries)({
 				finish: id => this.host.finishAgent(id),
 				model: host.model,
 				inRepository,
