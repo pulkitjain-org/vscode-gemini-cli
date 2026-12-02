@@ -341,6 +341,7 @@ export class AgentsView implements vscode.Disposable {
 		this.review = new ReviewController(() => [...this.live.entries()].map(([id, live]) => ({ id, title: vscode.l10n.t("the agent \"{0}\"", this.model.agent(id)?.title ?? ''), changes: live.changes })));
 		this.settler = new CommitSettler(() => [...this.live.values()].map(live => live.changes), message => this.service.writeLog(message));
 		this.indicators = new AgentIndicators(context.extensionUri, this.model, this.live, this.tree.view, this.notifier);
+		this.disposables.push(this.indicators.markCopies());
 		this.features = new AgentFeatures({
 			context, model: this.model, live: this.live, projects: this.projects, diffPreview: this.diffPreview, view: this,
 			disposables: this.disposables, onDidChangeTurnEmitter: this.onDidChangeTurnEmitter,

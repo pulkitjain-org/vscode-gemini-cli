@@ -145,7 +145,8 @@ export class GeminiTitleTabs extends BaseActionViewItem {
 		const label = labels.create(append(tab, $('.gemini-title-tab-label')), { supportIcons: true, hoverDelegate: getDefaultHoverDelegate('mouse') });
 		label.setResource(
 			{ name: editor.getName(), resource },
-			{ title: hover, extraClasses: editor.getLabelExtraClasses(), italic: !group.isPinned(editor), icon: editor.getIcon() }
+			// The badge says what a file is before it is opened: one in an agent's copy of the repository carries the agent's mark, so two tabs of the same name tell apart.
+			{ title: hover, extraClasses: editor.getLabelExtraClasses(), italic: !group.isPinned(editor), icon: editor.getIcon(), fileDecorations: { colors: false, badges: true } }
 		);
 
 		const close = append(tab, $('span.gemini-title-tab-close', { role: 'button' }));

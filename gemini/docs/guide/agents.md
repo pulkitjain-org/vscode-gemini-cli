@@ -120,6 +120,8 @@ An agent already at work in your folder can move to a branch of its own: choose 
 
 Source Control keeps showing your own checkout only. An agent's copy never appears there as a second repository: its changes are in the Changes panel, and its branch in the chat's branch pill.
 
+A file you open from an agent's copy carries **AC** on its tab, and the tab's tooltip names the agent and its branch, so it is not mistaken for the file of the same name in your own folder. The agent's terminal is named after the agent and its branch, and its Files page says **agent's copy** with the branch beside the folder's name.
+
 There are two things to do with an agent's work, and only two: **preview** it, which is temporary, and **take** it, which makes it yours.
 
 ### Preview

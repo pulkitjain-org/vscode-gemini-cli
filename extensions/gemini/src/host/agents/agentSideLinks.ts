@@ -53,10 +53,11 @@ export class AgentSideLinks {
 		};
 	}
 
-	/** An agent's terminal: "fix-login · Gemini", or "thread · api" for one of its several repositories. */
+	/** An agent's terminal: "fix-login · Gemini", "fix-login · gemini/fix-login" when it opens in the agent's copy, or "thread · api" for one of its several repositories. */
 	private terminalName(id: string, place: string, several: boolean): string {
-		const title = this.host.model.agent(id)?.title ?? vscode.l10n.t("Agent");
-		return several ? vscode.l10n.t("{0} \u00b7 {1}", title, place) : vscode.l10n.t("{0} \u00b7 Gemini", title);
+		const record = this.host.model.agent(id);
+		const title = record?.title ?? vscode.l10n.t("Agent");
+		return several ? vscode.l10n.t("{0} \u00b7 {1}", title, place) : record?.worktree ? vscode.l10n.t("{0} \u00b7 {1}", title, record.worktree.branch) : vscode.l10n.t("{0} \u00b7 Gemini", title);
 	}
 
 	/** Open Terminal: the agent's terminal in its folder, or in each of a thread's repositories. */

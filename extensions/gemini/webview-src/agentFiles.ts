@@ -120,7 +120,13 @@ function renderTree(): void {
 	setTip(close, label);
 	close.setAttribute('aria-label', label);
 	const header = el('div', 'files-tree-header');
-	header.append(el('span', 'files-root', view.root.name), close);
+	header.append(el('span', 'files-root', view.root.name));
+	if (view.copy) {
+		const copy = el('span', 'files-copy', strings.copy.replace('{0}', view.copy));
+		setTip(copy, strings.copyTip);
+		header.append(copy);
+	}
+	header.append(close);
 	const rows = el('div', 'files-tree-rows');
 	rows.append(...entryRows(view.root.path, 0));
 	tree.replaceChildren(header, rows);

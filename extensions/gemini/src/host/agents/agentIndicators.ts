@@ -5,9 +5,12 @@
 
 // What the window shows about agents outside their list: a pill in the title
 // bar for each agent working, waiting or done, each agent tab's icon and line
-// counts, and the number waiting on the user on the pane's icon and the Dock.
+// counts, the number waiting on the user on the pane's icon and the Dock,
+// and a mark on every file of an agent's copy that names the agent and its
+// branch (editor tabs show it).
 
 import * as vscode from 'vscode';
+import { copiesKey, copyOwner } from '../../acp/agentCopies';
 import type { AgentsModel } from '../../acp/agents';
 import { waitingCount } from '../../acp/attention';
 import { jiraKeyIn } from '../../acp/jira';
@@ -47,6 +50,30 @@ export class AgentIndicators {
 		private readonly view: vscode.TreeView<AgentTreeNode>,
 		private readonly notifier: AgentNotifier,
 	) { }
+
+	/** Marks the files of agents' copies: a file open from one says whose copy it is in, and on which branch. */
+	markCopies(): vscode.Disposable {
+		const changed = new vscode.EventEmitter<undefined>();
+		let key = copiesKey(this.model.agents);
+		return vscode.Disposable.from(
+			changed,
+			vscode.window.registerFileDecorationProvider({
+				onDidChangeFileDecorations: changed.event,
+				provideFileDecoration: uri => {
+					// Nearly every file asked about is in the user's own folder: no agent is looked up for those.
+					const owner = uri.scheme === 'file' && uri.fsPath.includes('.geminicode') ? copyOwner(uri.fsPath, this.model.agents) : undefined;
+					return owner && { badge: 'AC', tooltip: vscode.l10n.t("In the copy of \"{0}\", on {1}", owner.title, owner.branch) };
+				},
+			}),
+			this.model.onDidChange(() => {
+				const next = copiesKey(this.model.agents);
+				if (next !== key) {
+					key = next;
+					changed.fire(undefined);
+				}
+			}),
+		);
+	}
 
 	/** The number of agents waiting on the user, on the pane's icon and the Dock. */
 	updateBadge(): void {

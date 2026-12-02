@@ -102,6 +102,7 @@ export class AgentFeatures {
 					const workspace = record && this.host.model.workspace(record.workspaceId);
 					return record && workspace ? agentFolder(record, workspace.folder) : undefined;
 				},
+				copyBranch: id => this.host.model.agent(id)?.worktree?.branch,
 				column: async id => {
 					const live = this.host.live.get(id);
 					return live ? agentColumn(id, live.panel) : vscode.ViewColumn.Active;
