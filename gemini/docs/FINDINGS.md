@@ -168,6 +168,7 @@ The CLI registers two folders for one directory reached through a link: its proc
 - The CLI matches the exact id and does not reset the session, so the same session can be reopened again and again.
 - A chat is saved only once it has messages, so an empty session cannot be reopened. Like `session/new`, `session/load` needs `security.auth.selectedType` in the user's settings.
 - The CLI keys a folder in `projects.json` by its path as given (`path.resolve`, not the real path). The terminal's folder is its process's working folder, which is always the real path. An ACP session's folder is the `cwd` the client sends. For a workspace opened through a symbolic link the two differ, so a client that sends the linked path saves its sessions under another key than the terminal's, and neither finds the other's; hence the real path above. This came to light when `realAgentSessions.test.ts` failed in macOS's temporary folder, which is a link; the test works in the real path.
+- Entries in `projects.json` for folders that no longer exist (removed agents' copies, temporary folders) are never pruned by the CLI. GeminiCode only reads the file and leaves them: each is about 100 bytes, the CLI rewrites the file under its own lock and rebuilds entries from the `.project_root` markers in its per-project folders, and those folders hold the chats an archived agent or a rebuilt copy loads again.
 
 ### The replay
 

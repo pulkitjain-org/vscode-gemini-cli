@@ -16,14 +16,16 @@ import { createNonce, escapeAttribute } from '../webviewHtml';
 
 /** A project chat's strings, from dist/onDemand.js (projectStrings.ts); set as the extension activates. */
 let projectStringsOf: (() => ProjectChatStrings) | undefined;
+let forkStringsOf: (() => ProjectChatStrings) | undefined;
 
-export function setProjectStrings(load: () => ProjectChatStrings): void {
+export function setProjectStrings(load: () => ProjectChatStrings, loadFork: () => ProjectChatStrings): void {
 	projectStringsOf = load;
+	forkStringsOf = loadFork;
 }
 
-/** The strings of a fork's card, which are a thread card's. */
+/** The strings of a fork's card: a thread card's, naming the fork. */
 export function cardStrings(): ProjectChatStrings | undefined {
-	return projectStringsOf?.();
+	return forkStringsOf?.();
 }
 
 /** The chat view's strings as the script tag carries them, per kind of chat; the window's language never changes while it is open. */

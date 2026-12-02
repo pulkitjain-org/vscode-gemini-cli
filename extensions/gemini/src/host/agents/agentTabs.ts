@@ -204,7 +204,10 @@ export class AgentTabs implements vscode.Disposable {
 				// Its session gets the project's tools, so their server must listen first, in a folder the CLI trusts.
 				await host.projects.ready();
 				const coordinatorId = record.project.role === 'coordinator' ? record.id : record.project.coordinator;
-				await host.projectAgents.ensureProjectTrust(workspace.folder, !!record.repos?.length || await savedRepoCount(coordinatorHome(coordinatorId)) > 1);
+				// Declined: the project's tools would be missing from its session, so it is not opened.
+				if (!await host.projectAgents.ensureProjectTrust(workspace.folder, !!record.repos?.length || await savedRepoCount(coordinatorHome(coordinatorId)) > 1)) {
+					return;
+				}
 				if (record.project.role === 'coordinator') {
 					await host.projectAgents.linkRules(workspace.folder, coordinatorHome(record.id), 'coordinator');
 				}

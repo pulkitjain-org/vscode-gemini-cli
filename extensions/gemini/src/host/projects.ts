@@ -125,8 +125,8 @@ export interface ProjectAgents {
 	restoreFolder(id: string): Promise<boolean>;
 	/** The thread's chat: live, else as saved, without starting its agent. */
 	savedConversation(id: string): Promise<readonly TranscriptItem[]>;
-	/** Project Settings' Clean Up: asks, then removes merged threads' folders that hold nothing unmerged. */
-	cleanUpMerged(coordinatorId: string): Promise<void>;
+	/** Project Settings' Clean Up: the one Clean Up, which lists what it removes and asks. */
+	cleanUp(): Promise<void>;
 	/** Whether a new thread's worktree setup still runs: it gets its brief, and then any notes, when setup ends. */
 	settingUp(id: string): boolean;
 	/** Keeps a thread's resolved state across reloads. */
@@ -927,7 +927,7 @@ export class Projects implements vscode.Disposable {
 				case 'draft':
 					return this.draft(project);
 				case 'cleanUp':
-					await this.agents.cleanUpMerged(coordinatorId);
+					await this.agents.cleanUp();
 					return this.refreshSettings(project);
 			}
 		} catch (err) {

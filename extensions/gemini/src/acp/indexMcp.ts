@@ -17,8 +17,26 @@ import { formatDocs, formatRelated, formatSearch, formatSymbol } from './index/f
 import type { Answer } from './index/indexerProtocol';
 import type { RelatedResult, SearchQuery, SearchResult, SymbolResult } from './index/query';
 import { LocalMcpServer, McpHttpConfig } from './localMcpServer';
+import type { InstantAnswer } from './permissions';
+import { isProjectToolCall, type ToolRequest } from './projectMcp';
 
 export const indexServerName = 'geminicode-index';
+
+/**
+ * The index server's tools that only read the workspace: the Gemini CLI asks
+ * before every MCP tool in Default mode, and a card for each search changes
+ * nothing for the user. Not `research`, which spends model calls.
+ */
+const readTools: readonly McpTool[] = ['code_search', 'find_symbol', 'related_files', 'repo_map', 'docs_search', ...editorTools.map(tool => tool.name)].map(name => ({ name, description: '', inputSchema: {} }));
+
+/** Allows a call of one of the index server's reading tools without a card, as the team's reading tools are; any other request is left to the user. */
+export function indexInstantAnswer(request: Omit<ToolRequest, 'options'> & { readonly options: readonly { readonly optionId: string; readonly kind: string }[] }): InstantAnswer | undefined {
+	if (!isProjectToolCall(request, readTools, indexServerName)) {
+		return undefined;
+	}
+	const allow = request.options.find(option => option.kind === 'allow_once') ?? request.options.find(option => option.kind.startsWith('allow'));
+	return allow && { optionId: allow.optionId, quiet: true };
+}
 
 export interface AttachedDocs {
 	readonly id: string;

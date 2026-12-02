@@ -1,11 +1,11 @@
 # Agentic development workflows: proposal
 
-Status: phase 1 (Verify) is built, in 1.9; phases 2 to 6 are a proposal and wait until Verify has been used. GeminiCode has been in a feature freeze since 31 October 2026, lifted on 25 November 2026 for Verify and the model-results work alone.
+Status: phase 1 (Verify) is built and merged. It ships in GeminiCode 2.0, since there is no 1.9 release. Phases 2 to 6 are still a proposal, and none is started. The feature freeze of 31 October 2026 ended on 1 December 2026, and the plan for 2.0 takes these phases in, except phase 4, which follows it: see [GeminiCode 2.0](#geminicode-20).
 
 How phase 1 was built differs from its section below in four places. The guide ([Verify an agent's work](guide/agents.md#verify-an-agents-work)) and [ARCHITECTURE.md](ARCHITECTURE.md#verify) describe what shipped:
 
 - The second run uses a clone of the agent's whole folder, ignored files included, since checks need what git does not carry (`node_modules`, a build folder).
-- A result is kept for the window, not across a restart, and "changed since" follows the agent's edits; Try, Merge into Your Branch and Open Merge Request show it through the card above them.
+- A result is kept for the window, not across a restart, and "changed since" follows the agent's edits; Preview in Workspace, Merge into Your Branch and Open Merge Request show it through the card above them.
 - `ask` means the card offers **Run Checks**; nothing asks after each turn.
 - **Keep going until checks pass** is also offered from the chat's **+** menu with a command of your own, and the benchmark has its loop (`checkRounds`), though not yet the protected-file overlay on its grader.
 
@@ -13,7 +13,7 @@ GeminiCode so far gathers context: Jira, Confluence, GitLab, SonarQube, Snyk, Fi
 
 ## What is missing today
 
-GeminiCode can start an agent on a ticket, give it its own branch, try its work in your checkout, open a merge request and fix a red pipeline. What happens between "the agent finished its turn" and "a person reviews the merge request" is left to the person:
+GeminiCode can start an agent on a ticket, give it its own branch, preview its work in your checkout, open a merge request and fix a red pipeline. What happens between "the agent finished its turn" and "a person reviews the merge request" is left to the person:
 
 - **Nothing verifies an agent's change.** No checks run when a turn ends, and Preview in Workspace, Merge into Your Branch and Open Merge Request don't know whether the tests pass. A thread's "Done, tests pass" is free text.
 - **Nothing notices weakened tests.** An agent that edits a failing test until it passes looks the same as one that fixed the code.
@@ -64,7 +64,7 @@ Six phases, each its own pull request, in the order that gives each one the most
 
 ### Phase 1: Verify
 
-**What.** When an agent's turn changes files, GeminiCode can run the repository's checks in the agent's folder and show the result on the Changes panel, before you try, merge or open a merge request.
+**What.** When an agent's turn changes files, GeminiCode can run the repository's checks in the agent's folder and show the result on the Changes panel, before you preview it, merge it or open a merge request.
 
 - **Checks** come from the team defaults, `.gemini/geminicode-tools.json`, in a new `checks` section: the commands (such as `npm test`), the paths whose original version counts (`protected`, default: test folders and files, `package.json`, the lockfile and test configuration), and when to run (`afterTurn`: `always`, `ask` or `never`; default `ask`). A repository's commands are shown and asked for once, **Don't Run**, **Run Once** or **Run and Remember**, as the worktree setup script is, and run only in a trusted folder.
 - **Two runs.** First the commands run on the agent's work as it is. When those pass and the agent changed a protected file, they run again with the protected files put back as they were at the agent's base commit, in a scratch copy of the tree. The panel then says, for example, **Passes with the agent's test changes, fails with the original tests**, and lists the test files it changed.
@@ -128,12 +128,44 @@ The report stays on your Mac, like a review draft. Each finding has **Dismiss**,
 - **Performance first.** Nothing runs in the chat's path: checks start after a turn ends, reviews and audits in their own sessions. New code loads on demand (`dist/onDemand.js`, `dist/pages.js`), and the `dist/extension.js` budget doesn't grow.
 - **One place per job.** Check results live in the Changes panel, reviews and audits under **Review**, red pipelines on Home. Any new command or setting raises a budget in `test/perf/surface.test.ts` on purpose.
 - **Only the CLI's numbers.** Token and time figures come from what the Gemini CLI reports. Check results are counts GeminiCode observed, such as exit codes and named tests.
-- **Nothing is refused for you.** Verify, review and audit inform Try, Merge into Your Branch and Open Merge Request; they never block them. The confirm class is unchanged.
+- **Nothing is refused for you.** Verify, review and audit inform Preview in Workspace, Merge into Your Branch and Open Merge Request; they never block them. The confirm class is unchanged.
 - **Testable logic in `src/acp`.** Each phase's decisions live in editor-free modules with Vitest tests, against the fake agent; the real app is checked with the `geminicode-real-app` skill.
 - **Docs in the same pull request.** `guide/review.md`, `guide/agents.md`, `guide/projects.md` and `guide/team-tools.md` describe each phase as it lands, and `ARCHITECTURE.md` gets its module notes.
 
 ## Decisions needed
 
-1. Lift the feature freeze for which phases.
-2. Whether checks after a turn default to **Ask** or **Always**.
-3. Whether **Keep going until checks pass** belongs in phase 1, or waits until phase 1 has been used for a while.
+All three are settled.
+
+1. Lift the feature freeze for which phases. Decided on 1 December 2026: the freeze ended, for every phase.
+2. Whether checks after a turn default to **Ask** or **Always**. Built as `ask`, which offers **Run Checks** on the card.
+3. Whether **Keep going until checks pass** belongs in phase 1, or waits until phase 1 has been used for a while. It was built with phase 1.
+
+## GeminiCode 2.0
+
+On 1 December 2026 the feature freeze ended, and this proposal became part of the plan for GeminiCode 2.0. 2.0 lets a team member hand over a ticket and get back a branch that has been checked, read by a second agent and fixed. The stretch between "the agent's turn ended" and "the merge request is open", which a person drives step by step today, becomes one object, a **Run**: readiness check, plan, optional tests first, implementation, checks, a second reader, bounded fix rounds, then a card with the evidence. Before that, 2.0 removes the two things that confuse the team today: agents' folders showing as repositories in Source Control, and comments on your own merge request that can only be answered in GitLab.
+
+The models are fixed by the Gemini Code Assist Enterprise licence, so the gain has to come from the harness around them. Most of its parts exist already: Verify, the project coordinator, the research workers, merge request reviews with findings on lines, agents on their own branches and the benchmark. 2.0 joins them.
+
+The work runs in six phases, numbered 0 to 5. They merge to `main` one pull request at a time and ship together as one release. There is no 1.9: Verify and the model-results work, merged for it, ship in 2.0 with the rest. The plan's phase numbers are not this page's; the table names this page's phases where the plan takes them in. States are as of 2 December 2026.
+
+| Phase | What it does | State |
+| --- | --- | --- |
+| **0: Decisions, a spike and a baseline** | Nothing ships from it; it settles what the later phases depend on. The freeze decision, the move to upstream VS Code 1.148.0, a spike of the CLI's `--sandbox` under ACP (Phase 3's containment depends on it), a `gemini/bench` baseline on the enterprise sign-in, the quota a ticket uses, and a question to the team about the mistakes they make with agents' folders. | The freeze decision is made, and upstream 1.148.0 is merged (pull request #155). The spike, the baseline, the quota figures and the question to the team are not started. |
+| **1: One checkout in view** | Source Control shows only your own checkout. An agent's work is previewed or taken, two verbs in place of about ten actions, and the merge button names its branch. Files, terminals and the Files page of an agent's copy are marked as such. An agent's copy, its branch and its row leave when the work does, so copies do not pile up. | Mostly merged, in pull requests #156 to #166. The remaining items are in progress. |
+| **2: Review both ways** | **Address Comments** on your own merge request: the Review page in an author's mode, with fix with Gemini, reply or resolve per thread, so no thread needs GitLab in the browser. And the second reader for an agent's changes, this page's phase 2, with its review cases in `gemini/bench`. | Not started. |
+| **3: The loop's parts** | Three parts a Run needs. Test-first tickets, this page's phase 3. A fresh CLI session for each step of a Run, with a short handoff note and only that step's tools. Containment: a Run's own copy runs under the CLI's sandbox, so Auto Edit there needs no card per command; built only if Phase 0's spike passes. | Not started. |
+| **4: Runs** | A Run takes a ticket through readiness, plan, optional tests first, implementation, Verify, the second reader and fix rounds, to a ready card with the evidence. It stops at your gates (the plan, and the tests with Test First), is bounded by Verify's round limit, and is recorded as it goes, so Home lists it with **Resume** after a restart. It works only while the app is open. | Not started. |
+| **5: Learning and measurement** | Lessons: findings, failed checks and undone edits that recur become a proposed edit to the rules or a skill, shown as a diff you approve. Repository evals: the benchmark run on a repository's own merged merge requests, to compare models and settings there. Then the smaller items: Debug mode on by default, red main on Home (this page's phase 5) and Try Two Ways (phase 6), which comes last. | Not started. |
+
+This page's phase 4, the security audit and fix, is not in 2.0. It follows it, on the second reader's findings schema. Also left out: cloud, scheduled or event-started agents (ADR 0009), a second backend or newer models, admin policy or locked settings, auto-update, estimated figures anywhere in the app, and a GitHub integration.
+
+Six decisions were made on 1 December 2026:
+
+- **The feature freeze** ends, for every phase of the plan.
+- **No 1.9.** Verify and everything else ship in 2.0.
+- **Keep Changes** goes as a separate ending. Taking work is simple and never leaves it in two places. As built, **Take Changes** is one of the ways to take, offered only while you preview.
+- **Agents' folders in Source Control** are kept out in whichever way proves most appropriate in the real app. Beyond that, agents and their copies stay clean and do not pile up.
+- **The mode of a contained Run** is yours to choose: any approval mode the picker offers, with or without containment. There is no admin policy and nothing is locked.
+- **Lessons** are proposed for both the repository's files and your own `GEMINI.md`.
+
+The working copy of the plan, with the list of what is still owed before the release, is kept outside the repository by the owner. This section is a summary of it.

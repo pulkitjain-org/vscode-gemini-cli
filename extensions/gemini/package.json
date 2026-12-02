@@ -1571,6 +1571,12 @@
             "scope": "machine",
             "markdownDescription": "%configuration.agents.worktreeSetup%"
           },
+          "gemini.agents.idleCopyDays": {
+            "type": "integer",
+            "default": 7,
+            "minimum": 0,
+            "markdownDescription": "%configuration.agents.idleCopyDays%"
+          },
           "gemini.agents.allWorkspaceFolders": {
             "type": "boolean",
             "default": false,

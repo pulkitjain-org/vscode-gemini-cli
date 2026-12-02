@@ -88,7 +88,7 @@ export const threadTools: readonly McpTool[] = [
 ];
 
 /** A permission request as far as telling whose tool it is goes. */
-type ToolRequest = { readonly toolCall: { readonly toolCallId: string; readonly title?: string | null; readonly _meta?: unknown }; readonly options: readonly { readonly optionId: string }[] };
+export type ToolRequest = { readonly toolCall: { readonly toolCallId: string; readonly title?: string | null; readonly _meta?: unknown }; readonly options: readonly { readonly optionId: string }[] };
 
 /**
  * The MCP server and tool a permission request is for. gemini-cli 0.67 says

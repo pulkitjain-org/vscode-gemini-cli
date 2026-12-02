@@ -16,7 +16,7 @@ function setUp() {
 		new AgentsModel(),
 		undefined,
 		live,
-		{ log: () => undefined, running: () => false, reviewing: () => false, removeAgent: async () => undefined },
+		{ log: () => undefined, running: () => false, reviewing: () => false, removeAgent: async () => undefined, stop: () => undefined, keptClean: async () => false },
 	);
 	const saves = vi.spyOn(persistence.transcripts, 'save').mockResolvedValue(undefined);
 	const agent: SavedLiveAgent = {

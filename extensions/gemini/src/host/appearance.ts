@@ -4,12 +4,13 @@
  *--------------------------------------------------------------------------------------------*/
 
 // Make It Yours: one page to pick the colour theme, the code font and the file
-// icons. Every pick applies at once.
+// icons. Every pick applies at once. Loaded the first time the page opens
+// (src/pages.ts).
 
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import * as vscode from 'vscode';
-import { availableCodeFonts, codeFontOf, codeFonts, themeIds, withoutOldAccents } from '../acp/appearance';
+import { availableCodeFonts, codeFontOf, codeFonts, themeIds } from '../acp/appearance';
 
 const iconThemes = [
 	{ id: 'geminicode-icons', label: () => vscode.l10n.t("GeminiCode") },
@@ -48,7 +49,6 @@ export class Appearance implements vscode.Disposable {
 			// The OS switching light and dark changes the theme shown while the settings stay put.
 			vscode.window.onDidChangeActiveColorTheme(() => this.postChoices()),
 		);
-		void removeOldAccent();
 	}
 
 	dispose(): void {
@@ -158,24 +158,6 @@ ${pageScript}</script>
 </body>
 </html>`;
 	}
-}
-
-/**
- * Earlier versions offered an accent colour, written as colour customizations
- * for the GeminiCode themes. The themes now have one accent, so a picked accent
- * is removed once, with its setting.
- */
-async function removeOldAccent(): Promise<void> {
-	const gemini = vscode.workspace.getConfiguration('gemini');
-	if (gemini.inspect('appearance.accent')?.globalValue === undefined) {
-		return;
-	}
-	const workbench = vscode.workspace.getConfiguration('workbench');
-	const next = withoutOldAccents(workbench.inspect<Record<string, unknown>>('colorCustomizations')?.globalValue);
-	if (next) {
-		await workbench.update('colorCustomizations', Object.keys(next).length ? next : undefined, vscode.ConfigurationTarget.Global);
-	}
-	await gemini.update('appearance.accent', undefined, vscode.ConfigurationTarget.Global);
 }
 
 /**

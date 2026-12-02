@@ -49,7 +49,7 @@ export class WorkspaceFileSystem implements ClientFileSystem {
 		const document = await vscode.workspace.openTextDocument(uri);
 		const fullRange = document.validateRange(new vscode.Range(0, 0, document.lineCount, 0));
 		edit.replace(uri, fullRange, content, metadata);
-		if (!await vscode.workspace.applyEdit(edit)) {
+		if (!await applyOwn(filePath, edit)) {
 			throw new Error(`Could not edit ${filePath}.`);
 		}
 		if (!await document.save()) {
@@ -58,6 +58,18 @@ export class WorkspaceFileSystem implements ClientFileSystem {
 		if (isIgnoreFile(filePath)) {
 			resetIgnoreCache();
 		}
+	}
+}
+
+/** The files GeminiCode is editing itself right now (an agent's write, an undo): a change to one is not the user's typing. */
+export const ownWrites = new Set<string>();
+
+async function applyOwn(filePath: string, edit: vscode.WorkspaceEdit): Promise<boolean> {
+	ownWrites.add(filePath);
+	try {
+		return await vscode.workspace.applyEdit(edit);
+	} finally {
+		ownWrites.delete(filePath);
 	}
 }
 
@@ -76,7 +88,7 @@ export async function replaceFileText(filePath: string, text: string, save = tru
 	if (change.start !== change.end || change.text) {
 		const edit = new vscode.WorkspaceEdit();
 		edit.replace(uri, new vscode.Range(document.positionAt(change.start), document.positionAt(change.end)), change.text, { label: vscode.l10n.t("Gemini"), needsConfirmation: false });
-		if (!await vscode.workspace.applyEdit(edit)) {
+		if (!await applyOwn(filePath, edit)) {
 			throw new Error(`Could not edit ${filePath}.`);
 		}
 	}

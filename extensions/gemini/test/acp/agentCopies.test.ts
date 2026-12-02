@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { describe, expect, it } from 'vitest';
-import { copiesKey, copyOwner } from '../../src/acp/agentCopies';
+import { copiesKey, copyOwner, firstHandEdit, idleCopy, workingIn } from '../../src/acp/agentCopies';
 
 const copy = (name: string, branch: string) => ({ folder: `/home/.geminicode/worktrees/shop/${name}`, cwd: `/home/.geminicode/worktrees/shop/${name}`, branch, base: 'main' });
 const fix = { id: 'a', title: 'Fix total', worktree: copy('fix', 'gemini/fix') };
@@ -45,5 +45,55 @@ describe('agentCopies', () => {
 			copiesKey([{ ...fix, worktree: copy('fix', 'gemini/other') }]) === key,
 			copiesKey([fix, fixes]) === key,
 		]).toEqual([true, false, false, false]);
+	});
+
+	it('tells of a hand edit once for each agent, and never for the user\'s own folder', () => {
+		const told = new Set<string>();
+		expect([
+			firstHandEdit('/work/shop/src/total.ts', [fix, fixes], told),
+			firstHandEdit(`${fix.worktree.folder}/src/total.ts`, [fix, fixes], told),
+			firstHandEdit(`${fix.worktree.folder}/src/cart.ts`, [fix, fixes], told),
+			firstHandEdit(`${fixes.worktree.folder}/src/total.ts`, [fix, fixes], told),
+		]).toEqual([
+			undefined,
+			{ id: 'a', title: 'Fix total', branch: 'gemini/fix' },
+			undefined,
+			{ id: 'b', title: 'Fix totals', branch: 'gemini/fix-2' },
+		]);
+	});
+
+	it('finds an agent at work in the folder itself, not one in a copy, archived, idle or elsewhere', () => {
+		const agents = [
+			{ id: 'copy', title: 'In a copy', workspaceId: 'shop', worktree: fix.worktree },
+			{ id: 'old', title: 'Archived', workspaceId: 'shop', archivedAt: 1 },
+			{ id: 'idle', title: 'Idle', workspaceId: 'shop' },
+			{ id: 'other', title: 'Elsewhere', workspaceId: 'api' },
+			{ id: 'busy', title: 'Refactor cart', workspaceId: 'shop' },
+		];
+		const folderOf = (id: string) => `/work/${id}`;
+		const busy = (id: string) => id !== 'idle';
+		expect([
+			workingIn('/work/shop', agents, folderOf, busy),
+			workingIn('/work/shop', agents, folderOf, () => false),
+			workingIn('/work/docs', agents, folderOf, busy),
+		]).toEqual(['Refactor cart', undefined, undefined]);
+	});
+
+	it('counts a copy as idle only with untaken work, unused for the days set', () => {
+		const day = 86_400_000;
+		const now = 100 * day;
+		const old = { worktree: fix.worktree, changes: { files: 2, added: 3, removed: 1 }, updatedAt: now - 8 * day };
+		expect([
+			idleCopy(old, now, 7),
+			idleCopy({ ...old, updatedAt: now - 6 * day }, now, 7),
+			idleCopy({ ...old, keptIdleAt: now - day }, now, 7),
+			idleCopy({ ...old, keptIdleAt: now - 7 * day }, now, 7),
+			idleCopy({ ...old, changes: undefined }, now, 7),
+			idleCopy({ ...old, worktree: undefined }, now, 7),
+			idleCopy({ ...old, resolved: { kind: 'merged' as const, at: now } }, now, 7),
+			idleCopy({ ...old, project: { role: 'thread' as const, coordinator: 'c', byCoordinator: true } }, now, 7),
+			idleCopy({ ...old, worktree: copy('mr-12', 'review/mr-12') }, now, 7),
+			idleCopy(old, now, 0),
+		]).toEqual([true, false, false, true, false, false, false, false, false, false]);
 	});
 });

@@ -815,6 +815,8 @@ function renderFork(item: ItemOf<'fork'>): HTMLElement {
 		return renderThreadCard({ ...item.card, id: item.id, kind: 'thread', thread: item.agent, ...item.branch ? { branch: item.branch } : {} }, cards, message => {
 			if (message.type === 'threadAction') {
 				vscode.postMessage({ type: 'forkAction', agent: item.agent, action: message.action as ForkAction, ...message.choice ? { choice: message.choice } : {} });
+			} else if (message.type === 'prepareThread') {
+				vscode.postMessage({ type: 'forkAction', agent: item.agent, action: 'prepare' });
 			}
 		}, card => {
 			card.classList.add('fork');

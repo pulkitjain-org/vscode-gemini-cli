@@ -8,7 +8,7 @@ import * as vscode from 'vscode';
 import { validateProjectId } from './acp/projectId';
 import { filesToAttach, selectionsToAttach } from './host/addToChat';
 import { AppUpdateNotice } from './host/appUpdateNotice';
-import { Appearance } from './host/appearance';
+import { removeOldAccent } from './host/oldAccent';
 import { AgentService } from './host/agentService';
 import { AgentHome } from './host/agentHome';
 import { AgentWarmup } from './host/agentWarmup';
@@ -68,6 +68,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	const activationStart = Date.now();
 	// Modules that load a chunk find it beside this file, which in a development build is not beside them.
 	setExtensionDir(__dirname);
+	// A picked accent colour from an earlier version is removed once.
+	void removeOldAccent();
 	// The log's recent lines are kept for Report a Problem.
 	const { channel: log, recent: recentLog } = withRecentLog(vscode.window.createOutputChannel('Gemini', { log: true }));
 	setBackgroundLog(log);
@@ -306,7 +308,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		usageMeter.onDidChange(usage => statusBar.setUsage(usage)),
 		setup,
 		warmup,
-		new Appearance(context.extensionUri),
+		new LazyFeature(['gemini.appearance'], () => new (pages().Appearance)(context.extensionUri)),
 		new CliManager(service, context.globalState, log),
 		new AppUpdateNotice(context.globalState, log),
 		keepAwake,

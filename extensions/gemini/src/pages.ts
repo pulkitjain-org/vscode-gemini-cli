@@ -7,7 +7,8 @@
 // out/pages.js), loaded the first time one of their commands runs
 // (`LazyFeature`, src/host/lazyFeature.ts): Project Helpers, Connections, and
 // Plan Review (the first time a plan is reviewed), and the page of Log Time,
-// Move, Open Merge Request, Run Checks and a merge request review.
+// Move, Open Merge Request, Run Checks and a merge request review, and Make
+// It Yours.
 //
 // This bundle has its own copy of every module it imports. A module that
 // keeps state (configuration.ts' CLI folders, teamCommands.ts' store) must be
@@ -20,3 +21,4 @@ export { SettingsPage } from './host/settingsPage';
 export { PlanReviews } from './host/planReviewPage';
 export { TeamFlowPanel } from './host/teamFlowPanel';
 export { AgentFilesPages } from './host/agentFilesPage';
+export { Appearance } from './host/appearance';

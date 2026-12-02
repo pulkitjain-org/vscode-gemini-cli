@@ -786,7 +786,7 @@ export function renderPage(latest: LatestRelease, repo: string, available: Reado
 		{ href: 'features/agents.html', title: 'Agents side by side', cap: 'Each in its own tab, with its own chat', thumb: thumbShot('agents-pane') },
 		{ href: 'docs/agents.html#home', title: 'Home', cap: 'Describe a task. Choose where it runs', thumb: `<span class="thumb white" style="justify-content: space-between"><span style="color: var(--fg)">Make the upload client retry twice with backoff<span class="mini-caret"></span></span><span class="where xs" aria-hidden="true"><span>Here</span><span class="on">Branch</span><span>Project</span></span></span>` },
 		{ href: 'docs/agents.html#files-beside-each-agent', title: 'Beside the chat', cap: 'Changes, Browser, Terminal, Files', thumb: thumbShot('agent-links') },
-		{ href: '#flow', title: 'Try in Workspace', cap: 'Run it in your checkout, then keep it', thumb: `<span class="thumb white" style="justify-content: center; gap: 5px"><span class="row-xs mono"><span>retry.ts</span><span class="tbadge">T</span></span><span class="row-xs mono"><span>client.ts</span><span class="tbadge">T</span></span><span class="row-xs mono"><span>upload.test.ts</span><span class="tbadge">T</span></span><span class="row-xs" style="margin-top: 4px"><span class="mini-btn">Keep</span><span class="mono" style="font-size: 10px; color: var(--muted)">Take Back</span></span></span>` },
+		{ href: '#flow', title: 'Preview in Workspace', cap: 'Run it in your checkout, then take it', thumb: `<span class="thumb white" style="justify-content: center; gap: 5px"><span class="row-xs mono"><span>retry.ts</span><span class="tbadge">P</span></span><span class="row-xs mono"><span>client.ts</span><span class="tbadge">P</span></span><span class="row-xs mono"><span>upload.test.ts</span><span class="tbadge">P</span></span><span class="row-xs" style="margin-top: 4px"><span class="mini-btn">Take</span><span class="mono" style="font-size: 10px; color: var(--muted)">Stop Preview</span></span></span>` },
 		{ href: '#flow', title: 'Plan Review', cap: 'Edit and comment, section by section', thumb: thumbShot('plan-review') },
 		{ href: 'docs/chat.html#enhance-prompt', title: 'Enhance prompt', cap: 'Plain words in, precise prompt out', thumb: `<span class="thumb white" style="justify-content: center; gap: 5px"><span class="draft">make uploads not fail so much</span><span class="mono" style="font-size: 10px; color: var(--accent); align-self: center">↓ ⌥⌘E</span><span class="better">Add backoff, 3 attempts, with a test</span></span>` },
 		{ href: '#projects', title: 'Projects', cap: 'One chat, many threads', thumb: thumbShot('project-threads') },
@@ -823,7 +823,7 @@ export function renderPage(latest: LatestRelease, repo: string, available: Reado
 		'<b>/compress</b> long chats',
 		'<b>👍 👎 ❓</b> react to a reply',
 		'<b>Run</b> a suggested command',
-		'<b>Try in Workspace</b> before you keep it',
+		'<b>Preview in Workspace</b> before you take it',
 		'<b>Add to Gemini</b> from the browser',
 		'<b>Review My Changes</b>',
 		'<b>Follow the agent</b>',
@@ -849,8 +849,8 @@ export function renderPage(latest: LatestRelease, repo: string, available: Reado
 		['Plan', 'In Plan mode the agent reads and writes a plan. <b>Review Plan</b> opens it a section at a time to edit and comment on.'],
 		['Build', '<b>Approve Plan</b> starts the work, on a branch of its own if you like. Each edit and command asks first.'],
 		['Review', 'Each change shows in its file with <b>Keep</b> and <b>Undo</b>, and every changed file is in Changes beside the chat.'],
-		['Try', '<b>Try in Workspace</b> copies the changes into your checkout, unstaged. Run the app and the tests with them.'],
-		['Keep', '<b>Keep Changes</b> makes them your own change. <b>Take Back</b> removes them and leaves your own edits.'],
+		['Preview', '<b>Preview in Workspace</b> copies the changes into your checkout, uncommitted. Run the app and the tests with them.'],
+		['Take', '<b>Take Changes</b> makes them your own change. <b>Stop Preview</b> removes them and leaves your own edits.'],
 	].map(([title, body], i) => `
 			<li class="reveal" data-reveal>
 				<span class="n">0${i + 1}</span>
@@ -935,7 +935,7 @@ export function renderPage(latest: LatestRelease, repo: string, available: Reado
 			</figure>
 			<figure class="reveal" data-reveal>
 				${shot('try-scm', available, 'An agent\'s changes tried in the workspace: Source Control lists them unstaged with a T, and the status bar says Trying', { sizes: halfSizes })}
-				<figcaption><b>Try in Workspace.</b> The agent\'s changes, unstaged in your checkout, each marked <b>T</b> in Source Control.</figcaption>
+				<figcaption><b>Preview in Workspace.</b> The agent\'s changes, uncommitted in your checkout, each marked <b>P</b> in Source Control.</figcaption>
 			</figure>
 		</div>
 		<a class="more reveal" data-reveal href="features/chat-and-review.html">How plans and reviews work ${icon('arrow-right')}</a>
@@ -983,7 +983,7 @@ export function renderPage(latest: LatestRelease, repo: string, available: Reado
 					<text x="16" y="80">main</text>
 				</svg>
 				<h3 class="serif s">Agents on their own branch</h3>
-				<p>A worktree per agent, on its own branch. <b>Try in Workspace</b> when it is done, then keep the changes or take them back.</p>
+				<p>Each agent gets its own copy of the repository, on its own branch. <b>Preview in Workspace</b> when it is done, then take the changes or stop the preview.</p>
 			</div>
 			<div class="tile s4 reveal" data-reveal style="gap: 18px">
 				<div class="mock code" aria-hidden="true">
@@ -1041,7 +1041,7 @@ export function renderPage(latest: LatestRelease, repo: string, available: Reado
 				</div>
 				<div class="row reveal" data-reveal>
 					<span class="n">04</span>
-					<div><h3 class="serif">Trust, asked once</h3><p>The first time you pick a folder for agents, GeminiCode asks whether to trust it. A repository's worktree setup script runs only after you have seen it.</p></div>
+					<div><h3 class="serif">Trust, asked once</h3><p>The first time you pick a folder for agents, GeminiCode asks whether to trust it. A repository's setup script for an agent's copy runs only after you have seen it.</p></div>
 				</div>
 				<div class="row reveal" data-reveal>
 					<span class="n">05</span>
@@ -1062,7 +1062,7 @@ export function renderPage(latest: LatestRelease, repo: string, available: Reado
 					<h2 class="h2 serif" id="projects-h">One chat for the <em>whole feature.</em></h2>
 					<p>Talk to a coordinator. It splits larger work into threads, each an agent on its own branch, and passes your follow-ups to the right one. Threads show as cards: open one to talk to it, or try its changes in your own checkout before you keep them. Up to four work at once, and the rest wait their turn.</p>
 					<div class="threads" aria-hidden="true">
-						<div class="thread" style="--i: 0"><span class="dot ok"></span><span class="n">Thread · API retries</span><span class="mb">Try in Workspace</span></div>
+						<div class="thread" style="--i: 0"><span class="dot ok"></span><span class="n">Thread · API retries</span><span class="mb">Preview in Workspace</span></div>
 						<div class="thread" style="--i: 1"><span class="dot warn"></span><span class="n">Thread · Settings UI</span><span class="m w">Approve plan</span></div>
 						<div class="thread" style="--i: 2"><span class="dot spin"></span><span class="n">Thread · Docs</span><span class="m">2 repositories</span></div>
 					</div>

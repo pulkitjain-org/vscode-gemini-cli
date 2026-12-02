@@ -10,7 +10,8 @@
 // branch (editor tabs show it).
 
 import * as vscode from 'vscode';
-import { copiesKey, copyOwner } from '../../acp/agentCopies';
+import { copiesKey, copyOwner, firstHandEdit } from '../../acp/agentCopies';
+import { ownWrites } from '../workspaceFileSystem';
 import type { AgentsModel } from '../../acp/agents';
 import { waitingCount } from '../../acp/attention';
 import { jiraKeyIn } from '../../acp/jira';
@@ -55,7 +56,19 @@ export class AgentIndicators {
 	markCopies(): vscode.Disposable {
 		const changed = new vscode.EventEmitter<undefined>();
 		let key = copiesKey(this.model.agents);
+		const told = new Set<string>();
 		return vscode.Disposable.from(
+			// The user's first edit in an agent's copy, once for each agent: the file looks like their own.
+			vscode.workspace.onDidChangeTextDocument(e => {
+				const file = e.document.uri.fsPath;
+				if (!e.contentChanges.length || !e.document.isDirty || e.document.uri.scheme !== 'file' || !file.includes('.geminicode') || ownWrites.has(file)) {
+					return;
+				}
+				const owner = firstHandEdit(file, this.model.agents, told);
+				if (owner) {
+					void vscode.window.showInformationMessage(vscode.l10n.t("You are editing a file in the copy of \"{0}\", on {1}, not in your own folder. The edit becomes part of that agent's changes.", owner.title, owner.branch));
+				}
+			}),
 			changed,
 			vscode.window.registerFileDecorationProvider({
 				onDidChangeFileDecorations: changed.event,

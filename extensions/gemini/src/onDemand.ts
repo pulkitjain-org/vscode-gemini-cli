@@ -31,9 +31,11 @@ export { TeamFlows } from './host/teamFlows';
 export { cloneFor } from './host/reviewClone';
 export { FigmaDesktop } from './acp/figma';
 export { pickAssignee } from './host/assigneePicker';
-export { projectStrings } from './host/chat/projectStrings';
+export { forkCardStrings, projectStrings } from './host/chat/projectStrings';
 export { rebuildSessionFile } from './acp/sessionReplay';
 // The CLI installer: the streamed download and its tar reader, used only when a copy is installed.
 export { installCli } from './acp/cliInstall';
 // What Clean Up may offer of the agents' folders, and the folders a removal left behind: read by Settings' Storage section and after a removal that failed.
 export { cleanupWorktrees, rememberLeftover, retryLeftovers } from './acp/worktreeCleanup';
+// The one Clean Up, for Project Settings' button; Settings' Storage section (with the audit page, above) runs the same.
+export { cleanUp } from './host/storageSection';

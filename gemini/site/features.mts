@@ -58,7 +58,7 @@ export const featurePages: readonly FeaturePage[] = [
 			{ title: 'Describe the task', body: 'Type it on Home and press Return. **Here** works in your folder, **On a branch** gives the agent a copy of the repository on a new branch, and **In a project** hands the task to a project\'s coordinator.' },
 			{ title: 'Watch, or step away', body: 'A status dot per agent: a spinner while it works, amber when it waits for you, green when done. A Mac notification says when one needs you.' },
 			{ title: 'Review its changes', body: 'Every file it changed is in Changes, beside its chat. Keep or undo each change in the file, or all at once.' },
-			{ title: 'Bring the work back', body: '**Try in Workspace** puts an agent\'s changes in your checkout, unstaged, to run and test. **Keep Changes** makes them yours; **Take Back** removes them.' },
+			{ title: 'Bring the work back', body: '**Preview in Workspace** puts an agent\'s changes in your checkout, uncommitted, to run and test. **Take Changes** makes them yours; **Stop Preview** removes them.' },
 		],
 		sections: [
 			{
@@ -84,8 +84,8 @@ export const featurePages: readonly FeaturePage[] = [
 			},
 			{
 				title: 'Fork an agent',
-				body: ['When an agent\'s work splits in two, fork it. The fork starts from the same conversation, so it already knows what was read, decided and planned, and works on its part while the agent carries on. Take the whole session, a compressed copy or just the conversation, on a new branch with the agent\'s uncommitted changes or in the same folder. **Fork** at the end of any reply forks from that point. The fork is listed under its agent, whose chat gets a card for it with **Open** and **Try in Workspace**.'],
-				media: { name: 'fork-list', alt: 'A fork listed under its agent in the Agents pane, and the fork\'s card in the agent\'s chat with Open and Try in Workspace' },
+				body: ['When an agent\'s work splits in two, fork it. The fork starts from the same conversation, so it already knows what was read, decided and planned, and works on its part while the agent carries on. Take the whole session, a compressed copy or just the conversation, on a new branch with the agent\'s uncommitted changes or in the same folder. **Fork** at the end of any reply forks from that point. The fork is listed under its agent, whose chat gets a card for it with **Open** and **Preview in Workspace**.'],
+				media: { name: 'fork-list', alt: 'A fork listed under its agent in the Agents pane, and the fork\'s card in the agent\'s chat with Open and Preview in Workspace' },
 			},
 			{
 				title: 'Pick up where the terminal left off',
@@ -204,9 +204,9 @@ export const featurePages: readonly FeaturePage[] = [
 		hero: { name: 'showcase-projects', alt: 'The coordinator starting two threads, whose cards update as they work', clip: true },
 		steps: [
 			{ title: 'Describe the work', body: 'The coordinator answers with a plan of threads, or starts them straight away.' },
-			{ title: 'Threads work side by side', body: 'Each thread is an agent on a new branch in a worktree of its own, with its card in the project chat updating as it works.' },
+			{ title: 'Threads work side by side', body: 'Each thread is an agent on a new branch in its own copy of the repository, with its card in the project chat updating as it works.' },
 			{ title: 'Plan first, when it matters', body: 'A thread can wait for your **Approve Plan** before it changes a file.' },
-			{ title: 'Try, then keep', body: '**Try in Workspace** puts a finished thread\'s changes in your checkout. **Keep Changes** makes them yours; **Take Back** removes them.' },
+			{ title: 'Preview, then take', body: '**Preview in Workspace** puts a finished thread\'s changes in your checkout. **Take Changes** makes them yours; **Stop Preview** removes them.' },
 		],
 		sections: [
 			{
@@ -222,19 +222,19 @@ export const featurePages: readonly FeaturePage[] = [
 			{
 				title: 'Try it in your workspace',
 				body: [
-					'When a thread is done, **Try in Workspace** copies its changes into your checkout as unstaged files. Run the app and the tests as you would with your own work. Your index and HEAD are never touched.',
-					'Ask the thread for a fix and your workspace follows its next turn. **Keep Changes** makes the work yours, with nothing staged or committed, and **Take Back** removes it, leaving your own edits alone.',
+					'When a thread is done, **Preview in Workspace** copies its changes into your checkout as uncommitted files. Run the app and the tests as you would with your own work. Your index and HEAD are never touched.',
+					'Ask the thread for a fix and your workspace follows its next turn. **Take Changes** makes the work yours, with nothing staged or committed, and **Stop Preview** removes it, leaving your own edits alone.',
 				],
-				media: { name: 'try-workspace', alt: 'A finished thread card in the project chat, trying its changes in the workspace, with Keep Changes, Take Back and Ask for Changes' },
+				media: { name: 'try-workspace', alt: 'A finished thread card in the project chat, previewing its changes in the workspace, with Take Changes, Stop Preview and Ask for Changes' },
 			},
 		],
 		notes: [
-			'A project can span several repositories: a thread gets a worktree of each one it needs.',
+			'A project can span several repositories: a thread gets a copy of each one it needs.',
 			'Project instructions and context files are read by the coordinator and every thread.',
 			'Write to the coordinator while it works: your message goes when its turn ends. A thread shows the coordinator\'s notes the same way.',
 			'**Fork Agent** on a thread starts a new thread from its conversation, on a branch of its own.',
 			'Up to four threads of a project work at once, and the rest wait their turn. Near the end of the day\'s quota, new threads wait for it to reset.',
-			'To merge a thread with a commit instead of trying it, pick **Merge Back** from the chevron beside **Try in Workspace**. The pick is remembered for the repository.',
+			'To merge a thread with a commit instead of previewing it, pick **Merge into Your Branch** from the chevron beside **Preview in Workspace**. The pick is remembered for the repository.',
 			'Projects are on by default. Turn them off with `gemini.projects.enabled`.',
 		],
 		docs: [

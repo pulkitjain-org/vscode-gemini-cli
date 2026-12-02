@@ -747,8 +747,8 @@ function threadLine(thread: ThreadInfo): string {
 
 /** What the coordinator is told of a thread's work in the user's checkout. */
 const workspaceNotes: Readonly<Record<NonNullable<ThreadInfo['workspace']>, string>> = {
-	trying: 'its changes are in the user\'s workspace for testing (not kept yet)',
-	kept: 'the user kept its changes in their workspace',
+	trying: 'its changes are previewed in the user\'s workspace for testing (not taken yet)',
+	kept: 'the user took its changes into their workspace',
 	discarded: 'the user discarded its changes: don\'t build on that work',
 };
 

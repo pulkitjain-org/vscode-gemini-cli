@@ -20,7 +20,7 @@ In the Agents layout the top of the window is a single row: the Home button, the
 To start an agent, describe the task and press Return (or **Start agent**). You can also paste a Jira, GitLab or Figma link as the task. Under the task, choose where the agent works:
 
 - **Here**: in this folder, on your current branch.
-- **On a branch**: a new branch in a folder of its own (see [Agents on their own branch](#agents-on-their-own-branch)).
+- **On a branch**: a new branch in its own copy of the repository (see [Agents on their own branch](#agents-on-their-own-branch)).
 
 Hold the pointer over a choice to see what it does. A branch needs a Git repository; in a folder outside one the choice isn't shown and the agent works here.
 
@@ -120,7 +120,9 @@ An agent already at work in your folder can move to a branch of its own: choose 
 
 Source Control keeps showing your own checkout only. An agent's copy never appears there as a second repository: its changes are in the Changes panel, and its branch in the chat's branch pill.
 
-A file you open from an agent's copy carries **AC** on its tab, and the tab's tooltip names the agent and its branch, so it is not mistaken for the file of the same name in your own folder. The agent's terminal is named after the agent and its branch, and its Files page says **agent's copy** with the branch beside the folder's name.
+A file you open from an agent's copy carries **AC** on its tab, and the tab's tooltip names the agent and its branch, so it is not mistaken for the file of the same name in your own folder. The agent's terminal is named after the agent and its branch, and its Files page says **agent's copy** with the branch beside the folder's name. The first time you type in a file of an agent's copy, a notice tells you whose copy it is: the edit becomes part of that agent's changes, and your own folder is unchanged.
+
+When you start an agent in a folder where another agent is working, GeminiCode asks first, since two agents in one folder can overwrite each other's edits: **Give It Its Own Copy** starts it on a branch of its own, **Start in the Same Folder** starts it beside the other.
 
 There are two things to do with an agent's work, and only two: **preview** it, which is temporary, and **take** it, which makes it yours.
 
@@ -160,9 +162,10 @@ Taking finishes the agent, so nothing piles up:
 - Opening an archived agent whose copy is gone asks **Start a New Copy**: a new branch of the same name from what your folder has checked out, with the repository's setup script run in it, and the chat carries on where it stopped.
 
 - With GitLab connected, an agent whose merge request was merged there, at the commit its copy is on and with nothing uncommitted, reads **merged**, and a notice offers **Remove the Agent's Copy**. This is checked when the Changes panel reads the agent's merge request.
-- An agent you kept after its work was merged or taken is offered by **Clean Up** in Settings once its copy holds nothing your checked-out branch lacks. Clean Up removes the copy and leaves the branch, and opening the agent puts the copy back.
+- An agent you kept after its work was merged or taken is offered by **Clean Up** in Settings once its copy holds nothing your checked-out branch lacks. Clean Up removes the copy with its branch, and opening the agent offers **Start a New Copy**. For a merge made in GitLab this holds as soon as the merge is noticed, also after a squash merge or before you pull.
+- A copy that still holds changes nobody took, and has not been used for a week, is listed on Home's Agents card under **Untaken work**. **Take...** opens its changes so you can preview, merge or take them; the row's menu has **Keep**, which leaves it alone for another week, and **Remove...**. The number of days is `gemini.agents.idleCopyDays`; 0 turns the list off.
 
-A project's threads are cleaned up from their project, with **Clean Up Folders...**.
+A project's threads are removed by the same **Clean Up**, also reached from Project Settings.
 
 A merge never fails on files it would overwrite without saying which. When your folder has uncommitted changes to files the merge touches, it is not started: the notice names the files, and you commit them or put them aside first. Preview in Workspace still works then, since it merges file by file.
 

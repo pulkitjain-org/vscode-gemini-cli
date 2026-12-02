@@ -190,7 +190,7 @@ Also make the toggle remember its last value
 ```
 
 - `<repositories>`: in a project with several repositories, their names. The first wake's brief then also says how to choose them.
-- `<threads>`: one line per thread, with its id, title, state (or "resolved (merged)", or why it is queued), its repositories in a multi-repository project, whether its changes are being tried, kept or discarded in your checkout, its last line of activity cut to 160 characters, and whether you started it. Only the 10 most recent merged threads are listed, so the wake stays the same size however long the project runs; a last line says how many older ones `list_threads` with `all` would show.
+- `<threads>`: one line per thread, with its id, title, state (or "resolved (merged)", or why it is queued), its repositories in a multi-repository project, whether its changes are being previewed in your checkout, were taken or were discarded, its last line of activity cut to 160 characters, and whether you started it. Only the 10 most recent merged threads are listed, so the wake stays the same size however long the project runs; a last line says how many older ones `list_threads` with `all` would show.
 - `<notes>`: the project's memory, sent again only when it has changed.
 - `<conductor>`: when the repository has a `conductor/` folder ([Conductor](https://github.com/gemini-cli-extensions/conductor)), its product and tech-stack notes and its open tracks, sent again only when they changed or the session is new, as the notes are. Files are cached until they change, so this costs a stat per file (`src/acp/conductor.ts`).
 - `<outline>`: the workspace index's outline of the code, up to 2,500 characters per repository, so a brief can point a thread at the right folders. It is sent again only when it changed, and left out while no index is built.
@@ -300,7 +300,7 @@ The diagram describes the brief's rules, not code: the model applies them. The g
 | `start_thread` needs a title and a brief | Threads with nothing to do | `ProjectHub.call` |
 | Notes queue while a thread is busy | Lost follow-ups | `Projects.deliver` |
 | Approvals stay with the thread | The coordinator approving for you | Permission requests go to the thread's own chat |
-| Keeping work is yours | The coordinator merging, keeping or undoing work | Preview in Workspace (with Merge into Your Branch and Open Merge Request on its chevron), Take Changes, Stop Preview, Discard Changes and Remove Thread are buttons on the card, not tools |
+| Taking work is yours | The coordinator merging, taking or undoing work | Preview in Workspace (with Merge into Your Branch and Open Merge Request on its chevron), Take Changes, Stop Preview, Discard Changes and Remove Thread are buttons on the card, not tools |
 | A named Flash model | An extra routing call per wake, and a slower, costlier hub | `coordinatorModel` |
 
 On a real account with `gemini-3.8-flash`, the coordinator made no edits or commands of its own and handled all five scripted asks as expected ([FINDINGS.md](FINDINGS.md#a-projects-coordinator-and-threads)).
@@ -329,8 +329,8 @@ stateDiagram-v2
 ```
 
 - **Queued** threads have no agent yet. At most `gemini.projects.maxRunningThreads` threads (4 by default) are starting, working or waiting on the user at once; a planned or done thread doesn't count. Above 90% of today's quota (`quotaHold`, from the usage meter's most used model), new threads are queued too, until the quota reads lower or the user presses **Start Anyway**, which lifts the quota hold for the threads queued then. A queued thread gets its id at once, so `start_thread` answers with it and `message_thread` notes wait with it; `read_thread` says it hasn't started. It starts in the order queued, when a running thread stops running, is merged or removed, or the limits change (`ProjectHub.startQueued`).
-- **Trying** is not a state of its own: a done thread whose changes are in the user's checkout carries `workspace: 'trying'`, and its card shows the step. A turn the thread takes meanwhile updates the checkout when it ends. **Stop Preview** clears it, and **Take Changes** resolves the thread.
-- **Resolved** is kept on the agent's record, so a kept or merged thread stays resolved after a reload.
+- **Previewing** is not a state of its own: a done thread whose changes are in the user's checkout carries `workspace: 'trying'`, and its card shows the step. A turn the thread takes meanwhile updates the checkout when it ends. **Stop Preview** clears it, and **Take Changes** resolves the thread.
+- **Resolved** is kept on the agent's record, so a thread whose work was taken or merged stays resolved after a reload.
 - **Remove Thread** asks, then deletes the thread with its branch and folder. Its card says it was removed, and the hub stops listing it. **Discard Changes** keeps the thread and puts its folder back where it started; the work is saved, and **Restore Discarded Work** brings it back.
 - **Merge into Your Branch** checks that the thread is idle before and after its dialog, and runs once per thread at a time.
 

@@ -40,6 +40,8 @@ export interface AgentStartsHost {
 	readonly trust: Pick<FolderTrust, 'ask'>;
 	/** The modes a new agent may start in, in the CLI's words, less what policy turns off (`AgentsView.startModes`). */
 	startModes(): HomeMode[];
+	/** The title of an agent at work in `folder` itself, not in a copy of it. */
+	workingIn(folder: string): string | undefined;
 }
 
 export class AgentStarts {
@@ -63,10 +65,21 @@ export class AgentStarts {
 		if (!folder) {
 			return undefined;
 		}
-		await this.host.trust.ask(folder);
+		const trusted = await this.host.trust.ask(folder);
 		let worktree: AgentWorktree | undefined;
-		if (ownBranch ?? vscode.workspace.getConfiguration(configSection).get<boolean>('agents.ownBranch', false)) {
+		let own = ownBranch ?? vscode.workspace.getConfiguration(configSection).get<boolean>('agents.ownBranch', false);
+		if (!own) {
+			const offered = await this.offerCopy(folder);
+			if (offered === undefined) {
+				return undefined;
+			}
+			own = offered;
+		}
+		if (own) {
 			const repository = await repositoryRoot(folder);
+			if (repository && !await this.trustedForCopy(folder, trusted)) {
+				return undefined;
+			}
 			if (repository) {
 				worktree = await this.worktrees.ask(repository, folder);
 				if (!worktree) {
@@ -83,13 +96,52 @@ export class AgentStarts {
 		return agent.id;
 	}
 
+	/**
+	 * An agent on its own branch needs its folder trusted: without it the
+	 * Gemini CLI loads none of GeminiCode's tools in the copy. Asked once more,
+	 * as a Trust... button asks, when the first question was declined;
+	 * resolves whether the agent may start.
+	 */
+	private async trustedForCopy(folder: string, trusted: boolean): Promise<boolean> {
+		return trusted || this.host.trust.ask(folder, { explicit: true });
+	}
+
+	/**
+	 * Whether an agent about to start in `folder` gets a copy of its own
+	 * instead: asked only while another agent is at work in that folder, since
+	 * the two would write the same files. Undefined when the user backs out.
+	 */
+	private async offerCopy(folder: string): Promise<boolean | undefined> {
+		const other = this.host.workingIn(folder);
+		if (!other || !await repositoryRoot(folder)) {
+			return false;
+		}
+		const own = vscode.l10n.t("Give It Its Own Copy");
+		const same = vscode.l10n.t("Start in the Same Folder");
+		const pick = await vscode.window.showInformationMessage(vscode.l10n.t("\"{0}\" is working in {1}", other, path.basename(folder)), {
+			modal: true,
+			detail: vscode.l10n.t("Two agents in one folder can overwrite each other's edits. In its own copy the new agent works on a branch of its own, and you take its work when it is done."),
+		}, own, same);
+		return pick === own ? true : pick === same ? false : undefined;
+	}
+
 	/** Starts an agent in `folder` (on its own branch, named after the prompt, with `ownBranch`) and sends it `text`. */
 	/** Returns whether the agent started; when not, the user has been told why. */
 	async startWithPrompt(folder: string, text: string, ownBranch: boolean, mode: string, attachments: readonly Attachment[]): Promise<boolean> {
 		// Asked before the agent process reads the trust file; after Not Now the agent works in Default or Plan mode.
 		const trusted = await this.host.trust.ask(folder);
 		let worktree: AgentWorktree | undefined;
+		if (!ownBranch) {
+			const offered = await this.offerCopy(folder);
+			if (offered === undefined) {
+				return false;
+			}
+			ownBranch = offered;
+		}
 		if (ownBranch) {
+			if (!await this.trustedForCopy(folder, trusted)) {
+				return false;
+			}
 			worktree = await this.worktrees.makeFree(folder, branchNameFrom(text));
 			if (!worktree) {
 				return false;
@@ -117,10 +169,11 @@ export class AgentStarts {
 	async startTeamAgent(options: { readonly folder: string; readonly title: string; readonly text: string; readonly branch?: string; readonly worktree?: AgentWorktree; readonly mode?: string }): Promise<string | undefined> {
 		let worktree = options.worktree;
 		// A checkout made for the flow (a review, a release merge) is GeminiCode's own, never trusted for the repository: no question.
-		if (!worktree) {
-			await this.host.trust.ask(options.folder);
-		}
+		const trusted = !!worktree || await this.host.trust.ask(options.folder);
 		if (!worktree && options.branch) {
+			if (!await this.trustedForCopy(options.folder, trusted)) {
+				return undefined;
+			}
 			worktree = await this.worktrees.makeFree(options.folder, options.branch);
 			if (!worktree) {
 				return undefined;
@@ -173,6 +226,9 @@ export class AgentStarts {
 		const mode = defaults?.planFirst && picked === (this.host.startModes()[0]?.id ?? 'default') ? 'plan' : picked;
 		let worktree: AgentWorktree | undefined;
 		if (ownBranch) {
+			if (!await this.trustedForCopy(folder, trusted)) {
+				return undefined;
+			}
 			worktree = await this.worktrees.makeFree(folder, choice.branch && isValidBranchName(choice.branch) ? choice.branch : branchNameFrom(page, defaults!.prefix));
 			if (!worktree) {
 				return undefined;

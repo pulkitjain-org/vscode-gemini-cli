@@ -9,6 +9,7 @@ import { IRepositoryResolver, Repository, RepositoryState } from './repository';
 import { memoize, sequentialize, debounce } from './decorators';
 import { dispose, anyEvent, filterEvent, isDescendant, Limiter, pathEquals, PendingOperations, toDisposable, eventToPromise } from './util';
 import { Git } from './git';
+import * as os from 'os';
 import * as path from 'path';
 import * as fs from 'fs';
 import { fromGitUri } from './uri';
@@ -853,6 +854,14 @@ export class Model implements IRepositoryResolver, IBranchProtectionProviderRegi
 	}
 
 	private shouldRepositoryBeIgnored(repositoryRoot: string): boolean {
+		// GEMINI-FORK: a copy GeminiCode made for an agent, a thread or a review (~/.geminicode/worktrees,
+		// threads, reviews) is not a repository of this window: its work shows in the Changes panel.
+		// Opened, it was closed again at once, and a file from a copy made a moment ago was asked about
+		// as a repository found in a parent folder.
+		if (['worktrees', 'threads', 'reviews'].some(name => repositoryRoot.startsWith(path.join(os.homedir(), '.geminicode', name) + path.sep))) {
+			return true;
+		}
+
 		const config = workspace.getConfiguration('git');
 		const ignoredRepos = config.get<string[]>('ignoredRepositories') || [];
 

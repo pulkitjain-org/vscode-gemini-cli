@@ -72,6 +72,41 @@ describe('the worktrees Clean Up may offer', () => {
 		});
 	});
 
+	it('offers a copy GitLab merged at the commit it is on, though the local target lacks the merge, and a thread whose work was taken', async () => {
+		// Squash-merged or not pulled yet: main here never gets the branch's commit.
+		const squashed = await createWorktree(repo, 'gemini/squashed', '', home);
+		await fs.writeFile(path.join(squashed.folder, 'a.ts'), 'a\n');
+		await commitAll(squashed.folder, 'A');
+		const sha = (await git(squashed.folder, ['rev-parse', 'HEAD'])).trim();
+		// Worked in again after GitLab merged it: the copy is past the merged commit.
+		const moved = await createWorktree(repo, 'gemini/moved', '', home);
+		await fs.writeFile(path.join(moved.folder, 'b.ts'), 'b\n');
+		await commitAll(moved.folder, 'B');
+		const movedSha = (await git(moved.folder, ['rev-parse', 'HEAD'])).trim();
+		await fs.writeFile(path.join(moved.folder, 'c.ts'), 'c\n');
+		await commitAll(moved.folder, 'C');
+		// A thread whose work was taken into the user's checkout, never merged.
+		const taken = await createWorktree(repo, 'gemini/taken', '', home);
+		await fs.writeFile(path.join(taken.folder, 'd.ts'), 'd\n');
+		await commitAll(taken.folder, 'D');
+		const kept = { state: 'kept' as const, repos: [], at: 1 };
+		const thread = { role: 'thread' as const, coordinator: 'c', byCoordinator: false, resolved: true };
+		const records = [
+			record('squashed', { worktree: squashed, resolved: { kind: 'merged', at: 1, sha } }),
+			record('moved', { worktree: moved, resolved: { kind: 'merged', at: 1, sha: movedSha } }),
+			record('taken', { worktree: taken, project: thread, tried: kept }),
+			record('taken-more', { worktree: { ...taken, folder: taken.folder }, project: thread, tried: kept }),
+		];
+		const agents = { records, repositoryOf: async () => repo, running: () => false, reviewing: () => false, keptClean: async (each: AgentRecord) => each.id === 'taken' };
+		const candidates = await cleanupWorktrees(agents, home);
+		expect(candidates.map(each => [each.agent, each.status])).toEqual([
+			['squashed', { uncommitted: 0, commits: 0 }],
+			['moved', { uncommitted: 0, commits: 2 }],
+			['taken', { uncommitted: 0, commits: 0 }],
+			['taken-more', { uncommitted: 0, commits: 1 }],
+		]);
+	});
+
 	it('offers merged threads\', ended reviews\' and removed agents\' worktrees only when nothing would be lost', async () => {
 		const merged = await createWorktree(repo, 'gemini/merged', '', home);
 		await fs.writeFile(path.join(merged.folder, 'a.ts'), 'a\n');

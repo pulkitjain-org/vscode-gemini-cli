@@ -33,7 +33,8 @@ export const surfaceBudgets = {
 	developerCommands: 8,
 	// Settings that are not deprecated: 47 as of 1.7; 48 with gemini.debugMode.enabled, which turns Debug mode on;
 	// 49 in 1.9 with gemini.verify.maxRounds, the bound on what "Keep going until checks pass" may spend by itself.
-	settings: 49,
+	// 50 with gemini.agents.idleCopyDays in 2.0: how long an agent's copy with untaken work sits before Home lists it.
+	settings: 50,
 	// Right-click entries an agent row shows at the top level: 12 as of 1.7; 6 in 1.8, the rest under More.
 	agentRowMenu: 6,
 	// Right-click entries on a workspace row: 7 as of 1.7; 5 in 1.8, the index's under Index.
