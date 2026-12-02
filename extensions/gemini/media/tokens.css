@@ -26,7 +26,7 @@
 	--gc-text-lg: 15px;
 	--gc-text-xl: 20px;
 	/* An emoji drawn on its own, as a reaction: color emoji blur below about 16px, so thumbs up and down look alike. */
-	--gc-text-emoji: 18px;
+	--gc-text-emoji: 16px;
 	--gc-weight-regular: 400;
 	--gc-weight-medium: 500;
 	--gc-weight-semibold: 600;
