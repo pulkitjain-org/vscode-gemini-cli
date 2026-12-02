@@ -17,6 +17,7 @@ import type { AgentChanges } from '../../acp/agentChanges';
 import type { AgentRecord, AgentsModel } from '../../acp/agents';
 import { errorMessage } from '../../acp/errors';
 import { samePath } from '../../acp/fsUtil';
+import { mergeWouldOverwrite } from '../../acp/gitHead';
 import { copySpent, intoDefault, takenIn, takeNotes, type TakeNote } from '../../acp/take';
 import { AgentWorktree, commitAll, continueFrom, currentBranch, type inRepository, mergeBranch, mergeRefusal, mergeTargetStatus, repositoryRoot, worktreeStatus } from '../../acp/worktrees';
 import type { ChatActivity } from '../chatController';
@@ -51,6 +52,8 @@ export class AgentMerge {
 		private readonly checks?: (id: string) => string | undefined,
 		/** Take finishes a plain agent: removes its copy and branch and archives it, with its chat kept (`AgentRemoval.finishAgent`). */
 		private readonly finish?: (id: string) => Promise<void>,
+		/** Opens an agent's chat: where a merge that stopped on conflicts in that agent's copy is finished. */
+		private readonly open?: (id: string) => void,
 	) { }
 
 	/** Agents whose merge the user chose to carry on from: their copy stays. Set while the question is answered, read once the merge is made. */
@@ -236,8 +239,16 @@ export class AgentMerge {
 		void vscode.window.showInformationMessage(vscode.l10n.t("Merged {0} into {1}. The agent's copy and its branch were removed, and \"{2}\" is under Archived with its chat.", worktree.branch, into, record.title));
 	}
 
-	/** One line of the question before a merge (`takeNotes`). */
-	private noteLine(note: TakeNote, record: AgentRecord, into: string): string {
+	/** The agent whose own copy `repository` is, when `record` is a fork merging into the branch of the agent it came from; undefined for the user's folder. */
+	private async copyOwner(record: AgentRecord, repository: string): Promise<AgentRecord | undefined> {
+		const parent = this.model.parentOf(record);
+		const folder = parent?.worktree && this.model.folderOf(parent);
+		const top = folder ? await repositoryRoot(folder) : undefined;
+		return parent && top && samePath(top, repository) ? parent : undefined;
+	}
+
+	/** One line of the question before a merge (`takeNotes`); `owner` names the agent whose copy the merge goes into, when it is not the user's folder. */
+	private noteLine(note: TakeNote, record: AgentRecord, into: string, owner?: string): string {
 		switch (note.kind) {
 			case 'commits':
 				return note.count === 1 ? vscode.l10n.t("1 commit") : note.count ? vscode.l10n.t("{0} commits", note.count) : vscode.l10n.t("commits that could not be counted against {0}", into);
@@ -248,6 +259,9 @@ export class AgentMerge {
 				return note.count === 1 ? vscode.l10n.t("{0} has 1 commit made since the agent started; the merge joins it with the agent's work.", into)
 					: vscode.l10n.t("{0} has {1} commits made since the agent started; the merge joins them with the agent's work.", into, note.count);
 			case 'dirty':
+				if (owner) {
+					return vscode.l10n.t("The copy of \"{0}\" has other uncommitted changes, which the merge leaves alone.", owner);
+				}
 				return note.count === 1 ? vscode.l10n.t("Your folder has 1 file with uncommitted changes of your own. The merge leaves it alone, and stops if it would overwrite it.")
 					: vscode.l10n.t("Your folder has {0} files with uncommitted changes of your own. The merge leaves them alone, and stops if it would overwrite one.", note.count);
 			case 'default':
@@ -279,15 +293,33 @@ export class AgentMerge {
 				return false;
 			}
 			const into = await currentBranch(repository);
-			const [status, target, mainBranch] = await Promise.all([worktreeStatus(worktree, into), mergeTargetStatus(repository, worktree.branch, into), defaultBranch(repository).catch(() => undefined)]);
+			const [status, target, mainBranch, overwrite, owner] = await Promise.all([
+				worktreeStatus(worktree, into), mergeTargetStatus(repository, worktree.branch, into), defaultBranch(repository).catch(() => undefined),
+				mergeWouldOverwrite(repository, worktree.branch, worktree.folder).catch(() => []), this.copyOwner(record, repository),
+			]);
 			if (!status.uncommitted && status.commits === 0) {
 				void vscode.window.showInformationMessage(vscode.l10n.t("{0} has nothing to merge into {1}.", worktree.branch, into));
 				return false;
 			}
+			// Git would refuse with "local changes would be overwritten". In the user's own folder that work is theirs to commit or put aside; said before the merge, in plain words.
+			if (overwrite.length && !owner) {
+				const scm = vscode.l10n.t("Open Source Control");
+				const message = vscode.l10n.t("{0} can't take {1} yet: the merge would overwrite your uncommitted changes to {2}.", into, worktree.branch, fileNames(overwrite));
+				void Promise.resolve(vscode.window.showWarningMessage(message, { modal: true, detail: vscode.l10n.t("Commit them or put them aside, then merge. Preview in Workspace works meanwhile.") }, scm))
+					.then(choice => choice === scm && vscode.commands.executeCommand('workbench.view.scm'));
+				return false;
+			}
+			// In the copy of the agent a fork came from, those files are that agent's own uncommitted work, which the fork started from: committed there first, as the fork's own is, so the two meet as commits.
+			const ownerWritten = overwrite.length && owner ? this.writeMessage?.(repository).catch(() => undefined) : undefined;
 			// Written from the uncommitted work while the user reads the question.
 			const written = status.uncommitted ? this.writeMessage?.(worktree.folder).catch(() => undefined) : undefined;
 			const facts = { into, defaultBranch: mainBranch, commits: status.commits, uncommitted: status.uncommitted, behind: target.behind, dirty: target.dirty };
-			const detail = [...takeNotes(facts).map(note => this.noteLine(note, record, into)), this.checks?.(record.id)].filter(Boolean).join('\n');
+			const first = overwrite.length && owner
+				? vscode.l10n.t("\"{0}\" has uncommitted changes to {1}, which the merge would overwrite. They are committed on {2} first.", owner.title, fileNames(overwrite), into)
+				: undefined;
+			// What is committed first is no longer left alone.
+			const notes = takeNotes(first ? { ...facts, dirty: 0 } : facts);
+			const detail = [...notes.map(note => this.noteLine(note, record, into, owner?.title)), first, this.checks?.(record.id)].filter(Boolean).join('\n');
 			const merge = vscode.l10n.t("Merge into {0}", into);
 			// Taking finishes a plain agent: its copy and branch go with the merge, unless the user carries on with it.
 			const finishing = !!this.finish && !record.project && !record.repos?.length;
@@ -307,6 +339,9 @@ export class AgentMerge {
 			}
 			// The commit and the merge take a turn of the repository's git lock, as worktree adds and pushes do.
 			const result = await this.lock(repository, async () => {
+				if (first && owner) {
+					await commitAll(repository, await awaitCommitMessage(ownerWritten, owner.title));
+				}
 				if (status.uncommitted) {
 					await commitAll(worktree.folder, await awaitCommitMessage(written, record.title));
 					// A thread in several repositories keeps the others' changes.
@@ -314,6 +349,15 @@ export class AgentMerge {
 				}
 				return mergeBranch(repository, worktree.branch);
 			});
+			if (result.kind === 'conflicts' && owner) {
+				// The merge stopped in another agent's copy, which Source Control does not show: that agent finishes it.
+				const openAgent = vscode.l10n.t("Open the Agent");
+				const message = vscode.l10n.t("The merge into {0} stopped on conflicts in {1}. It is left in the copy of \"{2}\": open it and ask it to finish the merge.", into, fileNames(result.files), owner.title);
+				if (await vscode.window.showWarningMessage(message, openAgent) === openAgent) {
+					this.open?.(owner.id);
+				}
+				return false;
+			}
 			if (result.kind === 'conflicts') {
 				const open = vscode.l10n.t("Open Source Control");
 				const message = result.files.length === 1
@@ -334,4 +378,10 @@ export class AgentMerge {
 			return false;
 		}
 	}
+}
+
+/** Up to three files by name, then how many more, for a message. */
+function fileNames(files: readonly string[]): string {
+	const shown = files.slice(0, 3).map(file => path.basename(file)).join(', ');
+	return files.length > 3 ? vscode.l10n.t("{0} and {1} more", shown, files.length - 3) : shown;
 }

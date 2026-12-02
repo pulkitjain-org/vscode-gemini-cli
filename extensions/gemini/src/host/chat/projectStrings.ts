@@ -139,7 +139,7 @@ export function projectStrings(): ProjectChatStrings {
 			checks: vscode.l10n.t("Run Checks There"),
 		},
 		tips: {
-			try: vscode.l10n.t("Copy this thread's changes into your workspace as unstaged files, so your local server and tests use them. They update each time the thread finishes a turn. Stop Preview removes them."),
+			try: vscode.l10n.t("Copy this thread's changes into your workspace as uncommitted files, so your local server and tests use them. They update each time the thread finishes a turn. Stop Preview removes them."),
 			keep: vscode.l10n.t("Take these changes: they stay in your workspace as yours, uncommitted, and the thread is finished. Commit them when you're ready."),
 			takeBack: vscode.l10n.t("Remove this thread's changes from your workspace. Edits you made yourself stay."),
 			send: vscode.l10n.t("Copy the edits you made to these files into the thread's copy, so its next turn builds on them."),
@@ -178,7 +178,7 @@ export function projectStrings(): ProjectChatStrings {
 		guide: {
 			title: vscode.l10n.t("How preview works"),
 			steps: [
-				vscode.l10n.t("The thread's changes are in your workspace now, unstaged. Run your app and tests."),
+				vscode.l10n.t("The thread's changes are in your workspace now, uncommitted. Run your app and tests."),
 				vscode.l10n.t("Ask the thread for fixes. When it finishes, your workspace updates by itself."),
 				vscode.l10n.t("Take Changes when it works, or Stop Preview to remove them. Your own edits stay either way."),
 			],

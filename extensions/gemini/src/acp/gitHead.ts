@@ -134,6 +134,25 @@ export async function filesMatchingHead(folder: string, files: readonly string[]
 	return tracked.split('\0').filter(top => top && !changed.has(top) && byTopPath.has(top)).map(top => byTopPath.get(top)!);
 }
 
+/**
+ * The files a merge of `branch` into what `repository` has checked out would
+ * overwrite: changed on the branch since the two parted, or not committed yet
+ * in `from` (the branch's own folder, whose work is committed before the
+ * merge), and changed but not committed in `repository`, untracked files
+ * included. Git refuses such a merge with "local changes would be
+ * overwritten"; knowing the files first lets the caller say so in its own
+ * words, or deal with them. Sorted, from the top of the repository.
+ */
+export async function mergeWouldOverwrite(repository: string, branch: string, from: string): Promise<string[]> {
+	const [committed, pending, dirty] = await Promise.all([
+		git(repository, ['diff', '--name-only', '-z', `HEAD...${branch}`]),
+		git(from, ['status', '--porcelain=v1', '-z', '--untracked-files=all']),
+		git(repository, ['status', '--porcelain=v1', '-z', '--untracked-files=all']),
+	]);
+	const incoming = new Set([...committed.split('\0').filter(Boolean), ...porcelainPaths(pending)]);
+	return [...new Set(porcelainPaths(dirty).filter(file => incoming.has(file)))].sort();
+}
+
 /** The paths in `git status --porcelain=v1 -z` output, from the top of the repository; a rename gives both. */
 export function porcelainPaths(output: string): string[] {
 	const entries = output.split('\0');
