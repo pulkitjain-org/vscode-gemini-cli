@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { describe, expect, it } from 'vitest';
-import { workspaceRows } from '../../src/acp/agentList';
+import { sharedProjects, workspaceRows } from '../../src/acp/agentList';
 import { AgentsModel } from '../../src/acp/agents';
 
 const worktree = (name: string) => ({ folder: `/t/${name}`, cwd: `/t/${name}`, branch: `gemini/${name}`, base: 'main' });
@@ -57,5 +57,28 @@ describe('workspaceRows', () => {
 		const { model, shop, now } = fixture();
 		const rows = workspaceRows(model, shop, { projects: true, live: id => id === 'old', now: now() });
 		expect([rows.agents.map(a => a.id), rows.archived.map(a => a.id)]).toEqual([['old', 'orphan', 'search', 'checkout'], ['older']]);
+	});
+
+	it('leaves a project in several repositories out of its workspace: it is listed in a section of its own', () => {
+		const { model, shop, api, now } = fixture();
+		model.addAgent(api, 'Platform', undefined, 'platform', { role: 'coordinator' });
+		model.addAgent(shop, 'Storefront', undefined, 'storefront', { role: 'coordinator' });
+		const shared = (id: string) => id === 'platform' || id === 'storefront';
+		const rows = (workspace: string) => workspaceRows(model, workspace, { projects: true, live: () => false, now: now(), shared }).projects.map(a => a.id);
+		expect({
+			shop: rows(shop),
+			api: rows(api),
+			// Newest first, from every workspace.
+			section: sharedProjects(model, { projects: true, shared }).map(a => a.id),
+			// While Projects are off a coordinator is a plain agent of its workspace, and there is no section.
+			off: sharedProjects(model, { projects: false, shared }),
+			offAgents: workspaceRows(model, api, { projects: false, live: () => false, now: now(), shared }).agents.map(a => a.id),
+		}).toEqual({
+			shop: ['project'],
+			api: [],
+			section: ['storefront', 'platform'],
+			off: [],
+			offAgents: ['platform', 'docs'],
+		});
 	});
 });

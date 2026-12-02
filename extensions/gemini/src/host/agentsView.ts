@@ -241,6 +241,7 @@ export class AgentsView implements vscode.Disposable {
 		this.tryChoices = new TryChoices(context.globalState);
 		this.projects = new Projects({
 			record: id => this.model.agent(id),
+			reposChanged: () => void this.tree.loadSharedProjects(),
 			workspaceFolder: id => {
 				const record = this.model.agent(id);
 				return record && this.model.workspace(record.workspaceId)?.folder;
