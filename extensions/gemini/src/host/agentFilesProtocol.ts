@@ -23,6 +23,8 @@ export interface FileRow {
 export interface FilesView {
 	/** The agent's folder, the tree's root. */
 	readonly root: { readonly name: string; readonly path: string };
+	/** The branch of the agent's copy of the repository, when the folder is one: the page says so beside the folder's name. */
+	readonly copy?: string;
 	readonly recents: readonly FileRow[];
 }
 
@@ -37,6 +39,9 @@ export interface FilesStrings {
 	readonly closeTree: string;
 	readonly tree: string;
 	readonly emptyFolder: string;
+	/** The mark of an agent's copy, with {0} for its branch. */
+	readonly copy: string;
+	readonly copyTip: string;
 }
 
 export type FromFiles =

@@ -340,6 +340,8 @@ The editor comments while locked (reading) and types while unlocked (editing). I
 
 `agentFilesPage.ts`, in `dist/pages.js` and loaded on first use, is an agent's Files page in its side group: a search over the agent's folder (the same file list as the chat's `@` picker), New File, the files recently opened from it (kept per agent in workspace state) and the folder as a tree, with git-ignored entries dimmed (`src/acp/agentFiles.ts` sorts and picks icons; a folder of more than 400 entries is listed without asking git). Its messages are in `agentFilesProtocol.ts`, its view in `webview-src/agentFiles.ts`. Opening a file moves the page beside it (above).
 
+A file in an agent's copy of the repository is marked wherever it shows (`src/acp/agentCopies.ts`): `AgentIndicators.markCopies` is a file decoration with the badge AC and a tooltip naming the agent and its branch, which the title bar tabs draw too (`geminiTitleTabs.ts` asks for badges); the agent's terminal is named after its branch; and the Files page puts "agent's copy" and the branch beside its folder's name. The decoration looks up no agent for a path outside `.geminicode`, and is drawn again only when a copy is added, renamed or moves branch (`copiesKey`).
+
 **Open Chat as Markdown** turns the transcript items into one untitled Markdown document (`src/acp/chatMarkdown.ts`): prompts and replies under headings, thoughts folded, tool calls as a list. An agent that is not running in the window is read from its saved conversation.
 
 #### Follow the agent

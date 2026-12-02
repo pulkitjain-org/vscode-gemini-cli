@@ -153,8 +153,23 @@ button.files-row:focus-visible {
 }
 
 .files-root {
-	flex: 1;
+	/* Its own name first: the mark of an agent's copy beside it gives way. */
+	flex: 1 0 auto;
+	max-width: 60%;
 	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.files-copy {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	padding: 1px 6px;
+	border: 1px solid var(--gemini-border-strong);
+	border-radius: var(--gc-radius-pill);
+	font-size: 0.85em;
+	color: var(--gemini-muted);
 	white-space: nowrap;
 	text-overflow: ellipsis;
 }

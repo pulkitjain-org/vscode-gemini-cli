@@ -26,6 +26,8 @@ export interface AgentFilesHost {
 	readonly state: vscode.Memento;
 	/** The folder the agent works in; undefined once it is gone. */
 	folder(agentId: string): string | undefined;
+	/** The branch of the agent's own copy of the repository; undefined for an agent in the user's folder. */
+	copyBranch(agentId: string): string | undefined;
 	/** The agent's side column, where its files open. */
 	column(agentId: string): Promise<vscode.ViewColumn>;
 	/** Files named like `query` in the agent's folder, best first. */
@@ -143,7 +145,8 @@ class AgentFilesPage implements vscode.Disposable {
 
 	private postView(): void {
 		const recents = this.host.state.get<string[]>(this.recentsKey, []).filter(file => this.inside(file));
-		this.post({ type: 'view', view: { root: { name: path.basename(this.folder), path: this.folder }, recents: recents.map(file => this.row(file)) } });
+		const copy = this.host.copyBranch(this.agentId);
+		this.post({ type: 'view', view: { root: { name: path.basename(this.folder), path: this.folder }, ...copy ? { copy } : {}, recents: recents.map(file => this.row(file)) } });
 	}
 
 	/** Whether `target` is the agent's folder or inside it: the page lists and opens nothing else. */
@@ -231,5 +234,7 @@ function filesStrings(): FilesStrings {
 		closeTree: vscode.l10n.t("Close the folder tree"),
 		tree: vscode.l10n.t("Folder tree"),
 		emptyFolder: vscode.l10n.t("Empty folder"),
+		copy: vscode.l10n.t("agent's copy \u00b7 {0}"),
+		copyTip: vscode.l10n.t("These files are the agent's own copy of the repository, on its branch. The files in your folder are not changed here."),
 	};
 }
