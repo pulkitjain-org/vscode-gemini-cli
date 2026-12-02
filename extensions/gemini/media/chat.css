@@ -1988,9 +1988,9 @@ body:not(.developer) .first-token + .turn-dot {
 .reaction-chip {
 	display: inline-flex;
 	align-items: center;
-	height: 26px;
-	margin-left: 4px;
-	padding: 0 9px;
+	height: var(--gc-control-sm);
+	margin-right: 4px;
+	padding: 0 7px;
 	border: 1px solid color-mix(in srgb, var(--gemini-accent) 60%, transparent);
 	border-radius: var(--gc-radius-pill);
 	background: color-mix(in srgb, var(--gemini-accent) 16%, transparent);
@@ -2003,16 +2003,7 @@ body:not(.developer) .first-token + .turn-dot {
 	padding: 0 4px;
 }
 
-/* Beside a reply's reactions, the reaction button is a pill of the same height. */
-.reaction-chip + .turn-action.reaction-add {
-	height: 26px;
-	margin-left: 2px;
-	padding: 0 9px;
-	border: 1px solid var(--gemini-border-strong);
-	border-radius: var(--gc-radius-pill);
-}
-
-/* A reply's reactions stay in view; the rest of its row still shows only when the reply is pointed at or holds focus. */
+/* A reply's reactions stay in view, at the row's start; the rest of its row still shows only when the reply is pointed at or holds focus. */
 .turn-end:has(> .reaction-chip) {
 	opacity: 1;
 }

@@ -116,6 +116,9 @@ function renderThreadCard(item: ItemOf<'thread'>, text = strings.project, post: 
 
 function renderTurnEnd(item: ItemOf<'turnEnd'>): HTMLElement {
 	const node = el('div', 'turn-end');
+	// The reply's reactions lead the row: they stay in view while the rest of it is hidden, and the row's start is where a lone chip belongs.
+	const reactions = replyReactions(item);
+	node.append(...reactions.filter(part => part.classList.contains('reaction-chip')));
 	// Hidden when the turn's fold says it (transcript.ts, `has-fold`).
 	node.append(el('span', 'worked-for', format(item.steered ? strings.stoppedForMessage : strings.workedFor, formatDuration(item.durationMs))));
 	// A developer's figure: how long the model took to answer, not something a reply needs to say.
@@ -146,7 +149,7 @@ function renderTurnEnd(item: ItemOf<'turnEnd'>): HTMLElement {
 	} else if (item.undo === 'undone') {
 		node.append(el('span', 'turn-undone', strings.turnUndone));
 	}
-	node.append(...replyReactions(item));
+	node.append(...reactions.filter(part => !part.classList.contains('reaction-chip')));
 	return node;
 }
 

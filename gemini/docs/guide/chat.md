@@ -243,7 +243,7 @@ To react from the keyboard, send `+` and one emoji, such as `+👍`. It reacts t
 
 Gemini reads any other emoji as intent: it says in one line how it read it before doing anything, so a misreading shows before any tool runs. Its edits and commands still ask for permission as usual.
 
-A reaction goes straight away. It shows as a pill on the reply, which stays in view, and as a line in the conversation; click the line to go back to the reply. While the agent works, reactions other than 👎 wait in the queue with your other messages, and a second reaction to the same reply replaces one that is still waiting.
+A reaction goes straight away. It shows as a pill at the start of the row under the reply, which stays in view, and as a line in the conversation; click the line to go back to the reply. While the agent works, reactions other than 👎 wait in the queue with your other messages, and a second reaction to the same reply replaces one that is still waiting.
 
 Gemini may react to your message too, with a pill on the message's lower edge marked with Gemini's sparkle, when it has something to add. Point at it to see the emoji's name, such as "party popper". Most messages get none.
 
