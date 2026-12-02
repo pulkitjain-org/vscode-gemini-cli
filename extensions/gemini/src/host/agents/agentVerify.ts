@@ -7,7 +7,7 @@
 // agent's work, shows the result in the Changes panel (through
 // agentVerifyState.ts), sends failures back to the agent, and keeps doing so
 // while "Keep going until checks pass" is on. The decisions are verify.ts's;
-// this asks, runs and sends. Loaded from dist/onDemand.js the first time
+// this asks, runs and sends. Loaded from dist/agentWork.js the first time
 // checks run.
 //
 // Nothing here blocks a chat or refuses anything: a run starts after a turn

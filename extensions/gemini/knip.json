@@ -5,6 +5,7 @@
 		"src/indexer.ts",
 		"src/pages.ts",
 		"src/onDemand.ts",
+		"src/agentWork.ts",
 		"src/connection.ts",
 		"src/confluence.ts",
 		"src/debug.ts",

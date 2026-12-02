@@ -28,7 +28,7 @@ export interface AgentCommandsHost {
 	readonly changesView: Pick<ChangesView, 'openFile'>;
 	readonly projectAgents: Pick<AgentProjects, 'newProject'>;
 	readonly projects: Pick<Projects, 'openNewThread' | 'openSettingsOf'>;
-	/** Try in Workspace and the rest, from dist/onDemand.js once first needed. */
+	/** Try in Workspace and the rest, from dist/agentWork.js once first needed. */
 	readonly features: Pick<AgentFeatures, 'tries'>;
 	/** The agents' tabs: Fork, Rename, Keep in Own Tab and the chat in front. */
 	readonly tabs: Pick<AgentTabs, 'fork' | 'rename' | 'focusChat' | 'chatInFront' | 'keepTab'>;
