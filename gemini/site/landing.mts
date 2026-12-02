@@ -3,11 +3,11 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-// The landing page's moving parts, as the motion spec has them: the headline that types itself,
-// the dot field behind it, the capability tiles orbiting it, the showcase card's
-// Dark · Light pill and Play button, the command strip's speed, and the download button's
-// press. CSS transitions and IntersectionObserver do the rest. Everything stops, or falls back
-// to a fade, under Reduce Motion. Served as plain JavaScript (build.mts strips the types).
+// The landing page's moving parts: the dot field behind the headline, the review card that
+// lets a visitor Keep or Undo each change an agent proposes, the showcase card's Dark · Light
+// pill and Play button, the command strip's speed, and the download button's press. CSS
+// transitions and IntersectionObserver do the rest. The dots stop under Reduce Motion. Served
+// as plain JavaScript (build.mts strips the types).
 
 import { pageTheme } from './page.mts';
 
@@ -15,64 +15,6 @@ const html = document.documentElement;
 const noMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const finePointer = matchMedia('(hover: hover) and (pointer: fine)');
 const hero = document.querySelector<HTMLElement>('.hero');
-
-// ---- The headline types itself at about 28 characters per second, the italic line last ----
-
-const typed = [...document.querySelectorAll<HTMLElement>('.h1 .tw [data-t]')];
-const caret = document.querySelector<HTMLElement>('.h1 .caret');
-// The page's first script sets html.typing when the headline is to type: motion allowed and
-// not seen this session. Until then the headline is hidden, so nothing flashes.
-const willType = html.classList.contains('typing');
-// The orbit waits for the headline, then bursts out from behind it; landing.mts sets this below.
-let releaseOrbit = () => { };
-
-function finishHeadline(): void {
-	html.classList.remove('typing');
-	releaseOrbit();
-	if (caret) {
-		caret.classList.add('blink');
-		caret.addEventListener('animationend', () => caret.classList.add('done'), { once: true });
-	}
-	try {
-		sessionStorage.setItem('typed', '1');
-	} catch {
-		// Fine without.
-	}
-}
-
-if (hero && typed.length && willType) {
-	// The text still to type stays in the layout, invisible, so the headline keeps its size as it
-	// types and nothing below it moves. The caret rides at the typing point and takes no width.
-	const untyped = (text: string) => Object.assign(document.createElement('span'), { className: 'untyped', textContent: text });
-	const parts = typed.map(el => ({ el, text: el.dataset.t ?? '' }));
-	parts.forEach(part => part.el.replaceChildren(untyped(part.text)));
-	const caretHome = caret?.parentElement;
-	html.classList.add('type-run');
-	let part = 0;
-	let at = 0;
-	const step = () => {
-		const current = parts[part];
-		if (!current) {
-			if (caret && caretHome) {
-				caretHome.append(caret);
-			}
-			finishHeadline();
-			return;
-		}
-		at++;
-		current.el.replaceChildren(current.text.slice(0, at), ...caret ? [caret] : [], untyped(current.text.slice(at)));
-		if (at >= current.text.length) {
-			current.el.replaceChildren(current.text);
-			part++;
-			at = 0;
-		}
-		setTimeout(step, 36);
-	};
-	setTimeout(step, 150);
-} else {
-	html.classList.remove('typing');
-	caret?.classList.add('done');
-}
 
 // ---- The dot field: one canvas, dots that brighten and drift away from the pointer ----
 
@@ -209,139 +151,86 @@ if (hero && canvas && context) {
 	}).observe(hero);
 }
 
-// ---- Capability tiles: two rings that turn in opposite directions around the headline ----
+// ---- Review card: Keep or Undo each change; a simulation, so no model runs and nothing is sent ----
 
-const orbit = document.querySelector<HTMLElement>('[data-orbit]');
-const centre = document.querySelector<HTMLElement>('.hero .centre');
-if (hero && orbit && centre) {
-	interface Ring { tiles: HTMLElement[]; side: number; tall: number; speed: number; turn: number; rx: number; ry: number }
-	// Both rings are ellipses taller than the hero, so their tiles pass down the free space
-	// either side of the headline and leave over its top and bottom. `side` is how far into
-	// that space a ring runs, and `tall` its height against the hero's; the inner ring is
-	// shorter, so the two don't meet where they cross over the headline. The outer ring turns anticlockwise once every 49 seconds, the
-	// inner one clockwise about once a minute.
-	const rings: Ring[] = [
-		{ tiles: [...orbit.querySelectorAll<HTMLElement>('[data-ring="outer"] .float')], side: 0.78, tall: 0.64, speed: -7.4, turn: 0, rx: 0, ry: 0 },
-		{ tiles: [...orbit.querySelectorAll<HTMLElement>('[data-ring="inner"] .float')], side: 0.3, tall: 0.5, speed: 6.1, turn: 0.5, rx: 0, ry: 0 },
-	];
-	let originX = 0;
-	let originY = 0;
-	const measure = () => {
-		const box = hero.getBoundingClientRect();
-		const words = centre.getBoundingClientRect();
-		originX = words.left - box.left + words.width / 2;
-		originY = words.top - box.top + words.height / 2;
-		const free = box.width / 2 - words.width / 2;
-		for (const ring of rings) {
-			ring.rx = words.width / 2 + free * ring.side;
-			ring.ry = box.height * ring.tall;
-		}
-	};
-	// Seconds since the orbit started; the burst out from the centre takes the first 1.4.
-	let clock = 0;
-	let released = false;
-	let burstAt = -1;
-	// Holding a tile under the pointer, or focusing one, eases its ring to a stop.
-	let held: Ring | undefined;
-	const pace = [1, 1];
-	let away = 0;
-	const ease = (t: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
-	const place = () => {
-		const still = noMotion.matches;
-		rings.forEach((ring, r) => {
-			const count = ring.tiles.length;
-			ring.tiles.forEach((tile, i) => {
-				// Each tile bursts out a little after the one before it, round the ring.
-				const grow = still ? 1 : ease((clock - burstAt - (r * 0.12 + i / count * 0.5)) / 0.9);
-				const angle = (ring.turn + i / count) * Math.PI * 2 + (1 - grow) * Math.sign(ring.speed) * -0.6;
-				const size = tile.offsetWidth;
-				const x = originX + Math.cos(angle) * ring.rx * grow - size / 2;
-				const y = originY + Math.sin(angle) * ring.ry * grow - size / 2;
-				tile.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${(away * 4 * Math.sign(ring.speed)).toFixed(2)}deg) scale(${(0.4 + grow * 0.6).toFixed(3)})`;
-				tile.style.opacity = (Math.min(1, grow * 1.5) * (1 - away)).toFixed(3);
-			});
+const review = document.querySelector<HTMLElement>('[data-try]');
+if (review) {
+	type Decision = 'keep' | 'undo';
+	const rows = [...review.querySelectorAll<HTMLElement>('[data-change]')];
+	const pips = [...review.querySelectorAll<HTMLElement>('[data-pip]')];
+	const count = review.querySelector<HTMLElement>('[data-count]');
+	const status = review.querySelector<HTMLElement>('[data-status]');
+	const next = review.querySelector<HTMLElement>('[data-next]');
+	const reset = review.querySelector<HTMLButtonElement>('[data-reset]');
+	const live = review.querySelector<HTMLElement>('[data-live]');
+	const decisions = new Map<HTMLElement, Decision>();
+	const label = (row: HTMLElement) => row.dataset.change ?? '';
+	const changes = (n: number) => `${n} ${n === 1 ? 'change' : 'changes'}`;
+
+	const render = (): string => {
+		const kept = rows.filter(row => decisions.get(row) === 'keep');
+		const waiting = rows.filter(row => !decisions.has(row)).length;
+		rows.forEach((row, i) => {
+			const decision = decisions.get(row);
+			row.dataset.decision = decision ?? 'waiting';
+			if (pips[i]) {
+				pips[i].dataset.decision = decision ?? 'waiting';
+			}
+			for (const button of row.querySelectorAll<HTMLButtonElement>('button[data-decide]')) {
+				button.setAttribute('aria-pressed', String(button.dataset.decide === decision));
+			}
+			const state = row.querySelector<HTMLElement>('[data-state]');
+			if (state) {
+				state.textContent = decision === 'keep' ? 'Kept' : decision === 'undo' ? 'Undone' : '';
+			}
 		});
+		const where = kept.length ? `In your checkout: ${kept.map(label).join(', ')}.` : 'Nothing has landed in your checkout.';
+		const text = `${where} ${waiting ? `${changes(waiting)} still waiting for you.` : 'Every change went through you.'}`;
+		if (count) {
+			count.textContent = waiting === rows.length ? `${changes(waiting)} to review` : waiting ? `${waiting} left to review` : 'All reviewed';
+		}
+		if (status) {
+			status.textContent = text;
+		}
+		if (next) {
+			next.hidden = waiting > 0;
+		}
+		if (reset) {
+			reset.hidden = decisions.size === 0;
+		}
+		return text;
 	};
-	let running = false;
-	let visible = true;
-	let last = 0;
-	const frame = (now: number) => {
-		if (!running) {
+
+	review.addEventListener('click', event => {
+		const button = (event.target as Element).closest<HTMLButtonElement>('button[data-decide]');
+		const row = button?.closest<HTMLElement>('[data-change]');
+		if (!button || !row) {
 			return;
 		}
-		const step = last ? Math.min(0.05, (now - last) / 1000) : 0;
-		last = now;
-		clock += step;
-		rings.forEach((ring, r) => {
-			// About half a second to stop under the pointer, and to get going again.
-			pace[r] += ((held === ring ? 0 : 1) - pace[r]) * Math.min(1, step * 6);
-			ring.turn += ring.speed * pace[r] * step / 360;
-		});
-		place();
-		requestAnimationFrame(frame);
-	};
-	const start = () => {
-		if (!running && released && visible && !document.hidden && !noMotion.matches) {
-			running = true;
-			last = 0;
-			requestAnimationFrame(frame);
+		const decision = button.dataset.decide as Decision;
+		// Pressing the choice already made takes it back, so a change is never stuck.
+		let verb: string;
+		if (decisions.get(row) === decision) {
+			decisions.delete(row);
+			verb = 'is waiting again';
+		} else {
+			decisions.set(row, decision);
+			verb = decision === 'keep' ? 'kept' : 'undone';
 		}
-	};
-	const stop = () => {
-		running = false;
-	};
-	releaseOrbit = () => {
-		if (released) {
-			return;
-		}
-		released = true;
-		burstAt = clock;
-		measure();
-		place();
-		orbit.classList.add('live');
-		start();
-	};
-	rings.forEach(ring => {
-		for (const tile of ring.tiles) {
-			tile.addEventListener('pointerenter', () => { held = ring; });
-			tile.addEventListener('pointerleave', () => { held = undefined; });
-			tile.addEventListener('focus', () => { held = ring; });
-			tile.addEventListener('blur', () => { held = undefined; });
+		const text = render();
+		if (live) {
+			live.textContent = `${label(row)} ${verb}. ${text}`;
 		}
 	});
-	addEventListener('resize', () => { measure(); place(); }, { passive: true });
-	noMotion.addEventListener('change', () => { place(); if (noMotion.matches) { stop(); } else { start(); } });
-	document.addEventListener('visibilitychange', () => { if (document.hidden) { stop(); } else { start(); } });
-	new IntersectionObserver(entries => {
-		visible = entries.some(entry => entry.isIntersecting);
-		if (visible) {
-			start();
-		} else {
-			stop();
+	reset?.addEventListener('click', () => {
+		decisions.clear();
+		const text = render();
+		if (live) {
+			live.textContent = `Started over. ${text}`;
 		}
-	}).observe(hero);
-	// The tiles and the dot field fade, and the tiles tilt a little, as the hero scrolls away.
-	let scrollQueued = false;
-	const fade = () => {
-		scrollQueued = false;
-		away = Math.min(1, Math.max(0, scrollY / (hero.offsetHeight * 0.7)));
-		if (canvas) {
-			canvas.style.opacity = String(1 - away);
-		}
-		if (!running) {
-			place();
-		}
-	};
-	addEventListener('scroll', () => {
-		if (!scrollQueued) {
-			scrollQueued = true;
-			requestAnimationFrame(fade);
-		}
-	}, { passive: true });
-	fade();
-	if (!willType) {
-		releaseOrbit();
-	}
+		review.querySelector<HTMLButtonElement>('button[data-decide]')?.focus();
+	});
+	render();
 }
 
 // ---- Showcase card: the Dark · Light pill swaps just that frame; Play runs the clip ----

@@ -272,7 +272,7 @@ The Pending on you card lists merge requests. It ranks the reviews asked of the 
 
 ### Agents pane
 
-The pane is one list grouped by folder: each workspace (the open folder plus any the user adds) is a row with its agents under it, built by `src/acp/agentList.ts` (pure). A project is an expandable row under its folder with its threads and its Archived row, and forks sit under their parent. Workspace rows show just the folder's name, with its path as the tooltip.
+The pane is one list grouped by folder: each workspace (the open folder plus any the user adds) is a row with its agents under it, built by `src/acp/agentList.ts` (pure). A project in several repositories belongs to no one folder: it is left out of its workspace and listed in a Projects section at the top (`sharedProjects`), which `agentTree.ts` fills from each project's saved repository count (`savedRepoCount`), read again only when a project comes or goes or one's repositories are saved. A project is an expandable row under its folder with its threads and its Archived row, and forks sit under their parent. Workspace rows show just the folder's name, with its path as the tooltip.
 
 Each agent row shows its status as a coloured dot, or a spinner while it works: working, waiting for permission, done but unread, needs attention, idle, or not started in this window. After the title is one short note (`src/acp/agentRow.ts`):
 

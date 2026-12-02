@@ -59,6 +59,8 @@ export interface ThreadSetup {
 /** What Projects needs from the Agents pane. */
 export interface ProjectAgents {
 	record(id: string): AgentRecord | undefined;
+	/** A project's repositories were added to or removed from: the Agents pane lists a project in several apart from the workspaces. */
+	reposChanged?(): void;
 	/** The folder of the agent's workspace: the project's repository. */
 	workspaceFolder(id: string): string | undefined;
 	threadsOf(coordinatorId: string): readonly AgentRecord[];
@@ -751,7 +753,11 @@ export class Projects implements vscode.Disposable {
 	}
 
 	private setConfig(project: LiveProject, config: ProjectConfig): void {
+		const repos = project.config?.repos.length;
 		project.config = config;
+		if (repos !== config.repos.length) {
+			this.agents.reposChanged?.();
+		}
 		project.coordinator.refreshGit();
 		project.loading = Promise.resolve(config);
 		project.hub.memoryChanged();
