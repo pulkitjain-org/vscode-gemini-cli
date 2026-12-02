@@ -11,7 +11,7 @@ import MarkdownIt from 'markdown-it';
 import { basename } from '../src/acp/attachments';
 import type { NoticeAction, OtherAgentChanges, PromptAttachmentLabel, TranscriptItem } from '../src/acp/chatTranscript';
 import type { ReactionRef } from '../src/acp/reactions';
-import type { FromWebview, ViewSession, ViewStall } from '../src/host/chatProtocol';
+import type { ForkAction, FromWebview, ViewSession, ViewStall } from '../src/host/chatProtocol';
 import { attachmentIcon, cardKey, codeLanguage, format, formatDuration, formatTokens, formatSentAt, permissionChoices, planIcon, replyBefore, subagentName, thoughtSeconds, toolKindIcon, waitingPermission, type ItemOf } from './chatLogic';
 import { highlightCode } from './codeHighlight';
 import { applyInlineStyles } from './inlineStyles';
@@ -93,19 +93,22 @@ let threadCards: typeof import('./threadCard') | undefined;
 let loadingThreadCards: Promise<void> | undefined;
 
 /** A thread's card; its code (media/threadCard.js) loads the first time one shows, and fills the card in. */
-function renderThreadCard(item: ItemOf<'thread'>): HTMLElement {
+function renderThreadCard(item: ItemOf<'thread'>, text = strings.project, post: (message: FromWebview) => void = message => vscode.postMessage(message), fork?: (card: HTMLElement) => void): HTMLElement {
 	const card = el('div', `thread-card state-${item.state}`);
-	const deps = () => ({ strings: strings.project!, post: (message: FromWebview) => vscode.postMessage(message), el, button, icon, setTip, onIntent, toneOf, counts, format, formatDuration: (ms: number) => formatDuration(ms), Menu });
-	if (threadCards && strings.project) {
-		threadCards.renderThreadCard(item, deps(), card);
+	const fill = () => {
+		threadCards!.renderThreadCard(item, { strings: text!, post, el, button, icon, setTip, onIntent, toneOf, counts, format, formatDuration: (ms: number) => formatDuration(ms), Menu }, card);
+		fork?.(card);
+	};
+	if (threadCards && text) {
+		fill();
 		return card;
 	}
 	card.append(el('div', 'thread-title', item.title));
 	// eslint-disable-next-line eslint-js/no-restricted-syntax
 	loadingThreadCards ??= threadCardUrl ? import(/* webpackIgnore: true */ threadCardUrl).then(module => { threadCards = module; }, () => undefined) : Promise.resolve();
 	void loadingThreadCards.then(() => {
-		if (threadCards && strings.project) {
-			threadCards.renderThreadCard(item, deps(), card);
+		if (threadCards && text) {
+			fill();
 		}
 	});
 	return card;
@@ -805,6 +808,21 @@ function renderFork(item: ItemOf<'fork'>): HTMLElement {
 		label.append(icon('gemini-fork'), el('span', undefined, text ? `${format(text.from, item.title)} \u00b7 ${text.fromContext[item.context]}` : item.title));
 		line.append(el('span', 'compact-rule'), label, el('span', 'compact-rule'));
 		return line;
+	}
+	// With where it stands and the card's strings: a thread's card, whose buttons go to the fork.
+	const cards = strings.cards ?? strings.project;
+	if (item.card && cards && !item.removed) {
+		return renderThreadCard({ ...item.card, id: item.id, kind: 'thread', thread: item.agent, ...item.branch ? { branch: item.branch } : {} }, cards, message => {
+			if (message.type === 'threadAction') {
+				vscode.postMessage({ type: 'forkAction', agent: item.agent, action: message.action as ForkAction, ...message.choice ? { choice: message.choice } : {} });
+			}
+		}, card => {
+			card.classList.add('fork');
+			card.querySelector('.thread-dot')?.after(icon('gemini-fork'));
+			if (!item.branch && text) {
+				card.querySelector('.thread-meta')?.prepend(el('span', 'thread-branch', text.cardShared));
+			}
+		});
 	}
 	const card = el('div', `fork-card${item.removed ? ' removed' : ''}`);
 	const head = el('div', 'fork-card-head');

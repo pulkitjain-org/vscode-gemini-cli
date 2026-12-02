@@ -31,7 +31,7 @@ import { MoveChoice, moveBranchName, moveChoices, moveNote, MoveRefusal, moveRef
 import { writeSessionCopy } from '../../acp/sessionSnapshot';
 import { AgentWorktree, currentBranch, freeBranchName, mainRepository, removeWorktree, repositoryRoot, unfinishedOperation } from '../../acp/worktrees';
 import type { ForkAction } from '../chatProtocol';
-import type { ForkContext } from '../../acp/chatTranscript';
+import type { ForkCard, ForkContext } from '../../acp/chatTranscript';
 import type { ChatController } from '../chatController';
 import type { AgentService } from '../agentService';
 import type { ChatForker, ForkStart } from '../chat/chatOptions';
@@ -59,6 +59,10 @@ export interface ForksHost {
 	mergeBack(id: string): Promise<boolean>;
 	/** What `mergeBack` does for agent `id`'s forks. */
 	tryChoice(id: string): TryChoice;
+	/** Where fork `record` stands, for its card in its parent's chat. */
+	card(record: AgentRecord): ForkCard;
+	/** A fork card's buttons other than Open and the merge: what a thread's card does with them. */
+	act(id: string, action: Exclude<ForkAction, 'open' | 'merge'>, choice: unknown): void;
 	/** Remove's Archive: the agent leaves the list for Archived, keeping its chat and branch. */
 	archive(id: string): void;
 	/** Links the repository's ignored rules into a thread's new folder, as a new thread gets them. */
@@ -85,7 +89,7 @@ export class AgentForks {
 		return {
 			place: () => this.place(id),
 			start: start => this.start(id, start),
-			action: (agent, action) => this.action(agent, action),
+			action: (agent, action, choice) => this.action(agent, action, choice),
 			tryChoice: () => this.host.tryChoice(id),
 		};
 	}
@@ -315,8 +319,17 @@ export class AgentForks {
 		}
 	}
 
+	/** Brings fork `id`'s card in its parent's chat up to date; nothing for an agent that is no fork, or whose parent has no chat open. */
+	refreshCard(id: string): void {
+		const record = this.model.agent(id);
+		const parent = record?.forkedFrom && this.live.get(record.forkedFrom.agent);
+		if (record && parent) {
+			parent.controller.showFork(id, this.host.card(record));
+		}
+	}
+
 	/** A fork card's button, in its parent's chat. */
-	private action(agent: string, action: ForkAction): void {
+	private action(agent: string, action: ForkAction, choice?: unknown): void {
 		if (!this.model.agent(agent)) {
 			void vscode.window.showInformationMessage(vscode.l10n.t("That fork was removed."));
 			return;
@@ -326,8 +339,10 @@ export class AgentForks {
 				void this.host.open(agent);
 				break;
 			case 'merge':
-				void this.host.mergeBack(agent).catch(err => showError(errorMessage(err)));
+				void this.host.mergeBack(agent).catch(err => showError(errorMessage(err))).then(() => this.refreshCard(agent));
 				break;
+			default:
+				this.host.act(agent, action, choice);
 		}
 	}
 }

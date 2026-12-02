@@ -21,6 +21,11 @@ export function setProjectStrings(load: () => ProjectChatStrings): void {
 	projectStringsOf = load;
 }
 
+/** The strings of a fork's card, which are a thread card's. */
+export function cardStrings(): ProjectChatStrings | undefined {
+	return projectStringsOf?.();
+}
+
 /** The chat view's strings as the script tag carries them, per kind of chat; the window's language never changes while it is open. */
 const stringsCache = new Map<string, string>();
 

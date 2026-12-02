@@ -199,7 +199,7 @@ export interface ChatForker {
 	/** Makes the fork, opens it and sends it its first message; rejects with a reason to show. */
 	start(start: ForkStart): Promise<void>;
 	/** A fork card's button. */
-	action(agent: string, action: ForkAction): void;
+	action(agent: string, action: ForkAction, choice?: unknown): void;
 	/** What a fork card's second button does: the Try choice remembered for the repository, or Merge Back for a thread's forks. */
 	tryChoice(): TryChoice;
 }

@@ -190,6 +190,15 @@ window.addEventListener('message', (event: MessageEvent<ToWebview>) => {
 		case 'capabilities':
 			state.imageInput = message.image;
 			break;
+		case 'cardStrings':
+			strings.cards = message.strings;
+			// The fork cards drawn before their strings came.
+			for (const item of state.items) {
+				if (item.kind === 'fork' && item.card) {
+					applyItem(item, false);
+				}
+			}
+			break;
 		case 'teamTools':
 			state.teamTools = message.state;
 			updatePlusMenu();

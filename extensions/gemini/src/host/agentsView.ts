@@ -10,7 +10,9 @@ import * as vscode from 'vscode';
 import type { DebugEntry } from './debug/debugEntry';
 import type { ChangeTotals } from '../acp/agentChanges';
 import { agentFolder, AgentRecord, AgentsModel, AgentsSnapshot, isArchived, type StoredAgents } from '../acp/agents';
+import { errorMessage } from '../acp/errors';
 import { takenIn } from '../acp/take';
+import { forkCard } from '../acp/workCard';
 import { AgentsStore } from '../acp/agentsStore';
 import type { Attachment } from '../acp/attachments';
 import { startModeList } from '../acp/sessionSettings';
@@ -21,7 +23,8 @@ import { AgentNotifier } from './agentNotifier';
 import { AgentTerminals } from './agentTerminals';
 import { AgentService } from './agentService';
 import { ChangesSource, ChangesView } from './changesView';
-import { TryChoice, TryChoices } from './agents/tryChoices';
+import { isTryChoice, TryChoice, TryChoices } from './agents/tryChoices';
+import { showError } from './errorNotice';
 import type { AgentStateKind, HomeMode, VerifyAction, VerifyView } from './panelProtocol';
 import { ReviewController } from './reviewController';
 import { CommitSettler } from './commitSettler';
@@ -43,7 +46,7 @@ import type { UsageMeter } from './usageMeter';
 import { WorkspaceFileIndex } from './workspaceFiles';
 import { AgentIndicators } from './agents/agentIndicators';
 import { setProjectStrings } from './chat/chatHtml';
-import type { TryAction } from './chatProtocol';
+import type { ForkAction, TryAction } from './chatProtocol';
 import { registerAgentCommands } from './agents/agentCommands';
 import { AgentFeatures } from './agents/agentFeatures';
 import { AgentPersistence, storageKey } from './agents/agentPersistence';
@@ -312,6 +315,22 @@ export class AgentsView implements vscode.Disposable {
 				await this.projects.mergeThread(id);
 				return true;
 			},
+			card: record => {
+				const live = this.live.get(record.id);
+				const state = agentState(record, live).kind;
+				const detail = state === 'waiting' || state === 'working' ? live?.activity.step : undefined;
+				return forkCard(record, {
+					state: state === 'error' || state === 'waiting' || state === 'working' ? state : 'done',
+					...detail ? { detail } : {},
+					edits: this.features.triedEdits.get(record.id),
+					tryChoice: record.project?.role === 'thread' ? 'merge' : this.tryChoiceOf(record.id),
+					// A fork of an agent on its own branch is asked where to merge, so its button names no branch.
+					into: record.worktree && !this.model.parentOf(record)?.worktree ? this.mergeIntoOf(record.id) : undefined,
+					mergeRequests: this.mergeRequests(),
+					guideSeen: !!context.globalState.get<boolean>('gemini.tries.guideSeen'),
+				});
+			},
+			act: (id, action, choice) => void this.forkAct(id, action, choice, context.globalState).catch(err => showError(errorMessage(err))),
 			linkThreadRules: (repository, folder) => this.projectAgents.linkRules(repository, folder, 'thread'),
 			threadForked: (fork, parent, context) => this.projects.threadForked(fork, parent, context),
 		});
@@ -841,7 +860,59 @@ export class AgentsView implements vscode.Disposable {
 		this.indicators.updateBadge();
 		this.indicators.updateTitleBar(this.summaries());
 		this.indicators.updateTabs();
+		// A fork's card in its parent's chat follows the fork, and catches up when the parent's chat starts.
+		for (const record of this.model.agents) {
+			const parent = record.forkedFrom?.agent;
+			if (parent && (!rows || rows.includes(record.id) || rows.includes(parent))) {
+				this.forks.refreshCard(record.id);
+			}
+		}
 		this.onDidChangeAgentsEmitter.fire();
+	}
+
+	/** A fork card's buttons, as a thread's card handles them (projects.ts, `threadAction`). */
+	private async forkAct(id: string, action: Exclude<ForkAction, 'open' | 'merge'>, choice: unknown, state: vscode.Memento): Promise<void> {
+		const record = this.model.agent(id);
+		if (!record) {
+			return;
+		}
+		switch (action) {
+			case 'stop':
+				this.stopTurn(id);
+				break;
+			case 'review':
+				await this.openChanges(id);
+				break;
+			case 'remove':
+				await (record.project?.role === 'thread' ? this.projectAgents.undoThread(id) : this.removal.removeAgent({ kind: 'agent', record, folder: this.model.folderOf(record) ?? '' }));
+				break;
+			case 'tryMenu':
+				if (isTryChoice(choice)) {
+					await this.chooseTry(id, choice);
+				}
+				break;
+			case 'guide':
+			case 'dismissGuide':
+				await state.update('gemini.tries.guideSeen', action === 'dismissGuide' || undefined);
+				break;
+			case 'terminal':
+				await this.sideLinks.openTerminal(id);
+				break;
+			case 'checks':
+				await vscode.commands.executeCommand('gemini.team.runChecks', id);
+				break;
+			case 'retry': {
+				const controller = this.tabs.ensureLive(id)?.controller;
+				const last = controller?.conversation.findLast(item => item.kind === 'user');
+				if (controller && last?.kind === 'user') {
+					await controller.send(last.text, [], last.from);
+				}
+				break;
+			}
+			default:
+				await this.tryAction(id, action);
+		}
+		this.refresh();
 	}
 
 	private setRefreshing(visible: boolean): void {

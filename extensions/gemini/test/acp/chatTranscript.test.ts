@@ -40,6 +40,21 @@ describe('ChatTranscript', () => {
 		expect(summary(transcript.items)).toEqual(['fork:child:Refund UI:removed', 'fork:from:Refunds']);
 	});
 
+	it('brings a fork\'s card up to date, once for each change, and leaves a removed fork\'s alone', () => {
+		const transcript = new ChatTranscript(() => 7000);
+		transcript.addFork({ role: 'child', agent: 'f1', title: 'Refund UI', context: 'whole', branch: 'gemini/ui' });
+		transcript.addFork({ role: 'child', agent: 'f2', title: 'Gone', context: 'whole' });
+		transcript.forkRemoved('f2');
+		let changes = 0;
+		transcript.onDidChangeItem(() => changes++);
+		const card = { title: 'Refund UI', state: 'working', startedAt: 5 } as const;
+		transcript.showFork('f1', card);
+		transcript.showFork('f1', { ...card });
+		transcript.showFork('f1', { ...card, state: 'done' });
+		transcript.showFork('f2', card);
+		expect({ changes, cards: transcript.items.map(item => item.kind === 'fork' ? item.card?.state : undefined) }).toEqual({ changes: 2, cards: ['done', undefined] });
+	});
+
 	it('adds a compact card and changes it in place', () => {
 		const transcript = new ChatTranscript(() => 7000);
 		const id = transcript.addCompact({ state: 'suggested', percent: 42 });

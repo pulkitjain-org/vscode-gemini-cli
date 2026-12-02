@@ -454,7 +454,7 @@ The Agents pane gives the fork a folder in one of two ways:
 
 It has the CLI register the fork's folder with a session it closes again, writes the copy there, and starts the fork with `sessionId` set to the copy, the parent's chat shown, a `fork` line, and a note with its first prompt saying where it works now (`forkNote`).
 
-Forks are listed under their parent (`AgentRecord.forkedFrom`), and the parent's chat gets a card per fork. Merge into Your Branch of a fork whose parent works on a branch of its own asks where to merge (`AgentMerge.mergeTarget`); Preview in Workspace always tries a fork's work in the user's checkout. A fork of a single-repository project thread is described under [Projects](#projects).
+Forks are listed under their parent (`AgentRecord.forkedFrom`), and the parent's chat gets a card per fork. The card is a thread's card (`webview-src/threadCard.ts`, loaded when the first one shows) with where the fork stands (`ForkItem.card`, built by `forkCard` in `src/acp/workCard.ts`): its state, its changes, and the same buttons for them, sent back as `forkAction`. The Agents pane brings it up to date with each refresh of the fork's or its parent's row (`AgentForks.refreshCard`). A chat that is not a project's gets the card's strings in a `cardStrings` message before its first such card, so no other chat loads them. A fork in its parent's folder has no work of its own to take, and one whose work was taken or merged offers it no more. Merge into Your Branch of a fork whose parent works on a branch of its own asks where to merge (`AgentMerge.mergeTarget`); Preview in Workspace always tries a fork's work in the user's checkout. A fork of a single-repository project thread is described under [Projects](#projects).
 
 #### Undo and Rewind
 

@@ -78,7 +78,7 @@ export class ChatFork {
 				void this.fork(message.fork);
 				break;
 			case 'forkAction':
-				this.options.fork?.action(message.agent, message.action);
+				this.options.fork?.action(message.agent, message.action, message.choice);
 				break;
 		}
 	}

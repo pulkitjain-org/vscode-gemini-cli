@@ -255,7 +255,12 @@ export interface ForkItem {
 	readonly branch?: string;
 	/** The fork was removed since. */
 	readonly removed?: boolean;
+	/** Where the fork stands now, for the buttons a thread's card has; unset in a chat saved before fork cards had them. */
+	readonly card?: ForkCard;
 }
+
+/** What a fork's card takes from a thread's: its state, its work and where that work is. */
+export type ForkCard = Pick<ThreadCard, 'title' | 'state' | 'detail' | 'changes' | 'startedAt' | 'merged' | 'tried' | 'discarded' | 'restorable' | 'guide' | 'tryChoice' | 'into' | 'mergeRequests'>;
 
 type TextItem = Extract<TranscriptItem, { kind: 'user' | 'agent' | 'thought' }>;
 export type TurnEndItem = Extract<TranscriptItem, { kind: 'turnEnd' }>;
@@ -554,6 +559,16 @@ export class ChatTranscript {
 		for (const item of this._items) {
 			if (item.kind === 'fork' && item.role === 'child' && item.agent === agent && !item.removed) {
 				this.upsert({ ...item, removed: true });
+			}
+		}
+	}
+
+	/** Fork `agent`'s cards show where it stands now. */
+	showFork(agent: string, card: ForkCard): void {
+		const next = JSON.stringify(card);
+		for (const item of this._items) {
+			if (item.kind === 'fork' && item.role === 'child' && item.agent === agent && !item.removed && JSON.stringify(item.card) !== next) {
+				this.upsert({ ...item, card });
 			}
 		}
 	}

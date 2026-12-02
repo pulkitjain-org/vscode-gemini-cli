@@ -21,7 +21,7 @@ import * as vscode from 'vscode';
 import { branchDefaults, defaultBranchPrefix } from './branchDefaults';
 import type { EditedFile } from '../acp/agentChanges';
 import { isArchived, warmThreads, type AgentProjectRole, type AgentRecord } from '../acp/agents';
-import type { ForkContext, ThreadCard, TranscriptItem, TriedCard } from '../acp/chatTranscript';
+import type { ForkContext, ThreadCard, TranscriptItem } from '../acp/chatTranscript';
 import { attachmentLabel, type Attachment } from '../acp/attachments';
 import { ConductorReader } from '../acp/conductor';
 import type { InstantAnswer } from '../acp/permissions';
@@ -34,6 +34,7 @@ import { errorMessage } from '../acp/errors';
 import { cleanDraft, draftRequest, repoFacts } from '../acp/projectDraft';
 import { ruleEntries, ruleFolders } from '../acp/projectRules';
 import { addMemoryFiles, configFile, maxInstructionsChars, memoryFolder, newMemoryFile, projectMemory, readProjectConfig, removeMemoryFile, repoKey, writeProjectConfig, type ProjectConfig, type ProjectDefaults, type ProjectRepo } from '../acp/projectStore';
+import { discardOffer, triedCard } from '../acp/workCard';
 import { coordinatorHome, repositoryRoot } from '../acp/worktrees';
 import type { ChatActivity, ChatController, ChatProject } from './chatController';
 import type { NewThread, ProjectDefaultsView, ProjectSettingsAction, ProjectSettingsSave, ProjectSettingsView, ThreadAction, TryAction } from './chatProtocol';
@@ -1018,8 +1019,7 @@ export class Projects implements vscode.Disposable {
 			return;
 		}
 		const role = record.project?.role === 'thread' ? record.project : undefined;
-		// Discarded work later turns replaced is offered from the card's ⋯ menu (tryState.ts, discardOffer).
-		const offer = !record.discarded?.length ? undefined : record.discarded.some(repo => repo.superseded) ? 'menu' : 'restore';
+		const offer = discardOffer(record.discarded);
 		// A try still being written shows as trying; it is one in a moment, or taken back on the next start.
 		const workspace = offer === 'restore' ? 'discarded' : record.tried?.state === 'applying' ? 'trying' : record.tried?.state;
 		if (info.workspace !== workspace) {
@@ -1237,24 +1237,6 @@ function repoKeys(config: ProjectConfig | undefined): string[] {
 
 function defaultsView(defaults: ProjectDefaults): ProjectDefaultsView {
 	return { ...(defaults.threadModel ? { threadModel: defaults.threadModel } : {}), planFirst: !!defaults.planFirst, branchPrefix: defaults.branchPrefix ?? 'gemini/' };
-}
-
-/** A card's view of a thread's try: its file count, how often it followed, and what holds it back. */
-function triedCard(record: AgentRecord, edits: readonly string[] | undefined): TriedCard | undefined {
-	const tried = record.tried;
-	if (!tried) {
-		return undefined;
-	}
-	const conflicts = tried.repos.flatMap(repo => repo.conflicts ?? []);
-	const unmerged = tried.state === 'trying' ? tried.repos.flatMap(repo => repo.unmerged ?? []) : [];
-	return {
-		state: tried.state === 'applying' ? 'trying' : tried.state,
-		files: tried.repos.reduce((sum, repo) => sum + repo.files.length, 0),
-		...tried.updates ? { updates: tried.updates } : {},
-		...conflicts.length ? { conflicts } : {},
-		...unmerged.length ? { unmerged } : {},
-		...tried.state === 'trying' && edits?.length ? { edits } : {},
-	};
 }
 
 /** A multi-repository thread's card rows: each repository's changed files, from the edits its agent made there. */

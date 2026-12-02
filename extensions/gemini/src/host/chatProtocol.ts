@@ -18,15 +18,16 @@ import type { TokenColors } from '../acp/tokenColors';
 import type { ContextBreakdown } from '../acp/contextCost';
 import type { PendingPromptView } from '../acp/promptQueue';
 import type { TryChoice } from './panelProtocol';
+import type { ProjectChatStrings } from './chatStrings';
 import type { DebugAction, DebugBarView } from './debug/debugProtocol';
 
 /**
  * Bumped when the messages change, so the host can tell when the webview
  * bundle in media/ is older than the extension (a stale development build).
  */
-export const chatProtocolVersion = 57;
+export const chatProtocolVersion = 58;
 /** The hash of the messages below (sourceHash.ts); test/acp/chatProtocolHash.test.ts fails when they change without a bump, and names the new value. */
-export const chatProtocolHash = 'bda15275fd72';
+export const chatProtocolHash = 'abf7afb6db87';
 
 /** Commands the status line may offer; the host runs only these. */
 export const statusCommands = ['gemini.restartAgent', 'gemini.signIn', 'gemini.completeSetupInTerminal', 'gemini.setProjectId', 'gemini.showLog', 'gemini.agents.openTerminal', 'gemini.designSystem.sync'] as const;
@@ -259,8 +260,8 @@ export interface ForkRequest {
 	readonly before?: string;
 }
 
-/** What a fork card in the parent's chat can do with the fork. */
-export type ForkAction = 'open' | 'merge';
+/** What a fork card in the parent's chat can do with the fork: what a thread's card can, but for a project's own steps. */
+export type ForkAction = Exclude<ThreadAction, 'approve' | 'startAnyway'>;
 
 /** Today's quota for the usage popover. */
 export type ViewQuota =
@@ -448,7 +449,7 @@ export type FromWebview =
 	/** The Fork dialog's Fork. */
 	| { readonly type: 'fork'; readonly fork: ForkRequest }
 	/** A fork card's buttons, in its parent's chat. */
-	| { readonly type: 'forkAction'; readonly agent: string; readonly action: ForkAction }
+	| { readonly type: 'forkAction'; readonly agent: string; readonly action: ForkAction; readonly choice?: TryChoice }
 	| { readonly type: 'openTrace'; readonly file: string }
 	/** Leave Plan mode and carry out the plan; only the latest turn offers it, when it ended in Plan mode. */
 	| { readonly type: 'buildPlan'; readonly itemId: string; readonly mode?: string }
@@ -484,6 +485,8 @@ export type ToWebview =
 	/** Added or changed items, in the order they first changed; streaming updates are batched. */
 	| { readonly type: 'items'; readonly items: readonly ItemUpdate[] }
 	| { readonly type: 'busy'; readonly busy: boolean }
+	/** The strings of a fork's card, sent before the first one in a chat that is not a project's. */
+	| { readonly type: 'cardStrings'; readonly strings: ProjectChatStrings }
 	/** The messages sent while the agent works that have not gone yet, oldest first. */
 	| { readonly type: 'queue'; readonly items: readonly PendingPromptView[] }
 	/** The agent's tried files the user edited and hasn't sent it: the message box offers to include them. */

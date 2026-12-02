@@ -6,7 +6,7 @@
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { AgentRecord, AgentTried, TriedRepo } from '../../src/acp/agents';
-import { afterTakeBack, changedKeys, discardOffer, editsToSend, foldersMoved, keptRepo, paused, settleConflicts, takeBackTree, triedPaths, withProblems } from '../../src/acp/tryState';
+import { afterTakeBack, changedKeys, editsToSend, foldersMoved, keptRepo, paused, settleConflicts, takeBackTree, triedPaths, withProblems } from '../../src/acp/tryState';
 
 const repo: TriedRepo = { key: '', repository: '/work/shop', worktree: '/threads/fix', base: 'base', start: 'c0', tree: 'tree', files: ['src/cart.ts', 'src/tax.ts'] };
 
@@ -66,11 +66,6 @@ describe('tryState', () => {
 			// Unknown either way: nothing to say it moved.
 			foldersMoved([undefined, 'r2'], ['x', undefined]),
 		]).toEqual([false, true, false]);
-	});
-
-	it('offers discarded work as the main button, or from the menu once later turns replaced it', () => {
-		const saved = { key: '', folder: '/threads/fix', commit: 'c1', head: 'c0', reset: 'r' };
-		expect([discardOffer(undefined), discardOffer([saved]), discardOffer([saved, { ...saved, key: 'api', superseded: true }])]).toEqual([undefined, 'restore', 'menu']);
 	});
 
 	it('marks the files being tried, and reports only the ones whose mark changed', () => {
