@@ -220,7 +220,8 @@ export class AgentFeatures {
 			// The checks' last result, in the question before the merge.
 			id => this.verifyState.view(id)?.text,
 			// Take finishes a plain agent: its copy and branch go, and it is archived.
-			id => this.host.finishAgent(id));
+			id => this.host.finishAgent(id),
+			id => void this.host.view.open(id));
 	}
 
 	get verify(): AgentVerify {

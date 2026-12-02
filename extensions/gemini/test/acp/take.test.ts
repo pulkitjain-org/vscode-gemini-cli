@@ -8,6 +8,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AgentsModel, type AgentTried, type TriedRepo } from '../../src/acp/agents';
+import { mergeWouldOverwrite } from '../../src/acp/gitHead';
 import { startOf } from '../../src/acp/worktreeApply';
 import { copySpent, intoDefault, mergedElsewhere, takeNotes, takenIn } from '../../src/acp/take';
 import { branchExists, commitAll, continueFrom, createWorktree, git, mergeBranch, mergeTargetStatus, pathExists, rebuildWorktree, removeWorktree, worktreeStatus } from '../../src/acp/worktrees';
@@ -102,6 +103,38 @@ describe('mergeTargetStatus', () => {
 		await fs.writeFile(path.join(shop, 'notes.txt'), 'mine\n');
 		expect({ fresh, later: await mergeTargetStatus(shop, worktree.branch, 'main'), goneBranch: await mergeTargetStatus(shop, 'no-such-branch', 'main') })
 			.toEqual({ fresh: { behind: 0, dirty: 0 }, later: { behind: 1, dirty: 2 }, goneBranch: { behind: undefined, dirty: 2 } });
+	});
+
+	it('names the files a merge would overwrite: a fork\'s parent still holding the uncommitted change the fork started from', async () => {
+		const home = path.join(root, 'home');
+		const parent = await createWorktree(shop, 'gemini/parent', '', home);
+		await fs.writeFile(path.join(parent.folder, 'src', 'cart.ts'), 'export const total = 2;\n');
+		// The fork starts from the parent's branch with the parent's uncommitted change copied in, and adds a file.
+		const fork = path.join(home, 'fork');
+		await git(shop, ['worktree', 'add', '--quiet', '-b', 'gemini/fork', fork, 'gemini/parent']);
+		await fs.writeFile(path.join(fork, 'src', 'cart.ts'), 'export const total = 2;\n');
+		await fs.writeFile(path.join(fork, 'src', 'tax.ts'), 'export const tax = 1;\n');
+		const uncommittedFork = await mergeWouldOverwrite(parent.folder, 'gemini/fork', fork);
+		await commitAll(fork, 'Fork work');
+		const committedFork = await mergeWouldOverwrite(parent.folder, 'gemini/fork', fork);
+		// An untracked file in the way counts too.
+		await fs.writeFile(path.join(parent.folder, 'src', 'tax.ts'), 'mine\n');
+		const withUntracked = await mergeWouldOverwrite(parent.folder, 'gemini/fork', fork);
+		await fs.rm(path.join(parent.folder, 'src', 'tax.ts'));
+		// Git refuses as things are, and merges once the parent's change is a commit, as the fix makes it.
+		const refused = await mergeBranch(parent.folder, 'gemini/fork').then(() => 'merged', err => /would be overwritten/.test(String(err)) ? 'refused' : String(err));
+		await commitAll(parent.folder, 'Parent work');
+		const after = await mergeWouldOverwrite(parent.folder, 'gemini/fork', fork);
+		const merged = await mergeBranch(parent.folder, 'gemini/fork');
+		expect({ uncommittedFork, committedFork, withUntracked, refused, after, merged, tax: await fs.readFile(path.join(parent.folder, 'src', 'tax.ts'), 'utf8'), left: (await git(parent.folder, ['status', '--porcelain'])).trim() })
+			.toEqual({ uncommittedFork: ['src/cart.ts'], committedFork: ['src/cart.ts'], withUntracked: ['src/cart.ts', 'src/tax.ts'], refused: 'refused', after: [], merged: { kind: 'merged' }, tax: 'export const tax = 1;\n', left: '' });
+	});
+
+	it('finds nothing to overwrite when the target\'s uncommitted files are not ones the merge touches', async () => {
+		const worktree = await createWorktree(shop, 'gemini/fix', '', path.join(root, 'home'));
+		await fs.writeFile(path.join(worktree.folder, 'src', 'cart.ts'), 'export const total = 2;\n');
+		await fs.writeFile(path.join(shop, 'notes.txt'), 'mine\n');
+		expect(await mergeWouldOverwrite(shop, worktree.branch, worktree.folder)).toEqual([]);
 	});
 
 	it('lets an agent kept after a merge carry on from the merged result, so its start is the target and not where its branch began', async () => {

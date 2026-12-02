@@ -694,7 +694,8 @@ function forkStrings(choice: TryChoice): ForkStrings {
 		cardShared: vscode.l10n.t("in this folder"),
 		cardRemoved: vscode.l10n.t("removed"),
 		open: vscode.l10n.t("Open"),
-		merge: choice === 'merge' ? vscode.l10n.t("Merge into Your Branch") : choice === 'mr' ? vscode.l10n.t("Open Merge Request...") : vscode.l10n.t("Preview in Workspace"),
+		// A fork's merge asks which of two branches it goes into, so its card names neither.
+		merge: choice === 'merge' ? vscode.l10n.t("Merge...") : choice === 'mr' ? vscode.l10n.t("Open Merge Request...") : vscode.l10n.t("Preview in Workspace"),
 		from: vscode.l10n.t("Forked from \"{0}\""),
 		fromContext: {
 			whole: vscode.l10n.t("with the whole session"),

@@ -162,6 +162,8 @@ Taking finishes the agent, so nothing piles up:
 
 A project's threads are cleaned up from their project, with **Clean Up Folders...**.
 
+A merge never fails on files it would overwrite without saying which. When your folder has uncommitted changes to files the merge touches, it is not started: the notice names the files, and you commit them or put them aside first. Preview in Workspace still works then, since it merges file by file.
+
 Work is never taken twice. Once you took an agent's changes with **Take Changes**, merging its branch is refused with the reason, since the branch holds the same work as commits. For what the agent does afterwards, preview and take again.
 
 The chevron beside the button lists **Preview in Workspace** under one heading and the ways to take under another. It remembers your pick for the repository, and the button then does that and says so.
@@ -213,7 +215,7 @@ In the Fork dialog, **Context** is what the fork takes with it. Each choice show
 
 The dialog also asks for a name, a model (the agent's own unless you pick another) and an optional first message.
 
-A fork is listed under the agent it came from, and the agent's chat gets a card for it with **Open** and, for a fork on its own branch, **Preview in Workspace**. That button does what the button in the Changes panel does for the repository: it previews the fork's work in your checkout, or merges it when you picked **Merge into Your Branch**. When the agent itself works on its own branch, Merge into Your Branch asks whether to merge the fork into the agent's branch or into the branch your folder has checked out. Removing an agent that has forks asks whether to remove them too; forks you keep stay as agents of their own.
+A fork is listed under the agent it came from, and the agent's chat gets a card for it with **Open** and, for a fork on its own branch, **Preview in Workspace**. That button does what the button in the Changes panel does for the repository: it previews the fork's work in your checkout, or merges it when you picked **Merge into Your Branch**. When the agent itself works on its own branch, the fork's card says **Merge...**, and the merge asks whether it goes into the agent's branch or into the branch your folder has checked out. A fork starts from the agent's uncommitted changes, so when the agent still has them uncommitted, merging into its branch commits them there first; the question says so and names the files. If such a merge stops on conflicts, it is left in the agent's copy, and the notice offers to open that agent to finish it. Removing an agent that has forks asks whether to remove them too; forks you keep stay as agents of their own.
 
 ![A fork listed under its agent in the Agents pane, and the fork's card in the agent's chat with Open and Try in Workspace](../../site/media/fork-list-dark.webp)
 

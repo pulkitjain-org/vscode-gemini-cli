@@ -326,7 +326,7 @@ export class ChangesPanel implements vscode.WebviewViewProvider, vscode.Disposab
 			openAll: vscode.l10n.t("Open all changes in the editor"),
 			commit: vscode.l10n.t("Commit"),
 			tryIn: vscode.l10n.t("Preview in Workspace"),
-			tryInTip: vscode.l10n.t("Copy the agent's changes into your workspace as unstaged files, so your local server and tests use them. They update each time the agent finishes a turn. Stop Preview removes them."),
+			tryInTip: vscode.l10n.t("Copy the agent's changes into your workspace as uncommitted files, so your local server and tests use them. They update each time the agent finishes a turn. Stop Preview removes them."),
 			mergeBack: vscode.l10n.t("Merge into Your Branch"),
 			mergeInto: vscode.l10n.t("Merge into {0}"),
 			mergeIntoTip: vscode.l10n.t("Merge into {0}: take the agent's work by committing it on its branch and merging that branch into {0}, which your folder has checked out."),
