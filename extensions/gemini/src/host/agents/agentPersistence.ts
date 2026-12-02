@@ -10,7 +10,7 @@
 
 import * as vscode from 'vscode';
 import type { AgentChanges } from '../../acp/agentChanges';
-import { AgentsModel, mergedThreads } from '../../acp/agents';
+import { AgentsModel, mergedThreads, type AgentRecord } from '../../acp/agents';
 import type { AgentsStore } from '../../acp/agentsStore';
 import { errorMessage } from '../../acp/errors';
 import { TranscriptStore } from '../../acp/transcriptStore';
@@ -43,8 +43,12 @@ export interface SavedLiveAgent {
 /** What saving and Clean Up ask of the Agents pane. */
 export interface AgentPersistenceHost {
 	log(message: string): void;
-	/** Whether agent `id` runs in this window or is being merged, so Clean Up leaves its worktree. */
+	/** Whether agent `id` is in use in this window (at work, previewed, being merged or set up; a plain agent, also when only open), so Clean Up leaves its copy. */
 	running(id: string): boolean;
+	/** Ends an idle agent's session, with its chat saved: it runs in the copy Clean Up removes. */
+	stop(id: string): void;
+	/** A thread whose work was taken, with nothing more in its copy. */
+	keptClean(record: AgentRecord): Promise<boolean>;
 	/** Whether agent `id` is a reviewer with a merge request review. */
 	reviewing(id: string): boolean;
 	/** Removes the agent, its worktree folder and, with `deleteBranch`, its branch. */
@@ -173,22 +177,37 @@ export class AgentPersistence implements vscode.Disposable {
 			},
 			running: id => this.host.running(id),
 			reviewing: id => this.host.reviewing(id),
+			keptClean: record => this.host.keptClean(record),
+		});
+	}
+
+	/** Clean Up, as Project Settings' button runs it: the same one as Settings' Storage section. */
+	cleanUp(): Promise<void> {
+		return extensionChunk<typeof import('../../onDemand')>('onDemand')().cleanUp({
+			globalStorage: this.context.globalStorageUri.fsPath,
+			agents: () => this.storageAgents(),
+			worktrees: () => this.storageWorktrees(),
+			removeWorktree: (repository, worktree, item) => this.removeStorageWorktree(repository, worktree, item),
 		});
 	}
 
 	/**
-	 * Removes a worktree Clean Up listed, keeping its branch: an ended
-	 * review's goes with its reviewer agent (Remove Reviewer and Checkout);
-	 * a merged thread's comes back from its branch when the thread is opened.
+	 * Removes a copy Clean Up listed, with its branch: an ended review's goes
+	 * with its reviewer agent (Remove Reviewer and Checkout); a merged thread
+	 * opened again starts a new copy (`AgentWorktrees.restoreFolder`).
 	 */
 	async removeStorageWorktree(repository: string, worktree: AgentWorktree, item: CleanupItem): Promise<void> {
 		if (item.reason === 'reviewWorktree' && item.agent && this.model.agent(item.agent)) {
 			return this.host.removeAgent(item.agent, true);
 		}
 		if (item.agent && this.live.has(item.agent)) {
-			throw new Error(vscode.l10n.t("Its agent is running."));
+			// A turn may have started while the question was open.
+			if (this.host.running(item.agent)) {
+				throw new Error(vscode.l10n.t("Its agent is running."));
+			}
+			this.host.stop(item.agent);
 		}
-		await inRepository(repository, () => removeWorktree(repository, worktree, false));
+		await inRepository(repository, () => removeWorktree(repository, worktree, true));
 	}
 
 	/** A save still pending when the window closes is written now; the stores themselves are disposed with the pane. */

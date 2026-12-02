@@ -20,13 +20,12 @@ import { threadMemoryContext, threadPrompt, type ThreadRequest } from '../../acp
 import { linkCoordinatorRules, linkThreadRules, ruleEntries, ruleFolders } from '../../acp/projectRules';
 import { savedRepoCount, type ProjectRepo } from '../../acp/projectStore';
 import { foldersTrusted } from '../../acp/trustedFolders';
-import { AgentWorktree, branchExists, coordinatorHome, createWorktreeAt, currentBranch, folderSize, freeBranchName, freeFolder, inBatches, inRepository, pathExists, projectFolders, removeThreadFolder, removeWorktree, repositoryRoot, threadGuide, threadsHome, worktreeStatus, writeThreadGuide } from '../../acp/worktrees';
+import { AgentWorktree, branchExists, coordinatorHome, createWorktreeAt, freeBranchName, freeFolder, inRepository, pathExists, projectFolders, removeThreadFolder, removeWorktree, repositoryRoot, threadGuide, threadsHome, writeThreadGuide } from '../../acp/worktrees';
 import type { AgentService } from '../agentService';
 import type { ChatActivity, ChatController } from '../chatController';
 import { configSection } from '../configuration';
-import { formatBytes, tildify } from '../displayText';
+import { tildify } from '../displayText';
 import { projectsEnabled, type Projects, type ThreadSetup } from '../projects';
-import type { AgentMerge } from './agentMerge';
 import { chooseFolder } from './agentStarts';
 import type { AgentTree, AgentTreeNode } from './agentTree';
 import type { AgentWorktrees } from './agentWorktrees';
@@ -48,8 +47,6 @@ export interface AgentProjectsHost {
 	pickModel(id: string, model: string): void;
 	/** Removes the agent, its folder and, with `deleteBranch`, its branch. */
 	removeAgent(id: string, deleteBranch: boolean): Promise<void>;
-	/** Whether a thread whose work the user kept has nothing in its folder beyond that, so Clean Up may remove the folder. */
-	keptClean(record: AgentRecord): Promise<boolean>;
 }
 
 export class AgentProjects {
@@ -62,7 +59,6 @@ export class AgentProjects {
 		private readonly service: Pick<AgentService, 'writeLog' | 'restartWhenIdle' | 'trust' | 'runtime'>,
 		private readonly projects: Pick<Projects, 'ready' | 'sendBrief'>,
 		private readonly worktrees: AgentWorktrees,
-		private readonly merge: Pick<AgentMerge, 'isMerging'>,
 		/** The agents running in this window. */
 		private readonly live: ReadonlyMap<string, { readonly activity: ChatActivity }>,
 		private readonly tree: Pick<AgentTree, 'workspaceNodes'>,
@@ -123,6 +119,9 @@ export class AgentProjects {
 		const repository = await repositoryRoot(workspace.folder);
 		if (!repository) {
 			throw new Error(vscode.l10n.t("{0} is not in a Git repository, so a thread can't have its own branch.", path.basename(workspace.folder)));
+		}
+		if (!await this.ensureProjectTrust(workspace.folder)) {
+			throw new Error(vscode.l10n.t("A thread needs its repository trusted."));
 		}
 		const worktree = await this.worktrees.addThreadWorktree(repository, named, workspace.folder);
 		let agentId: string | undefined;
@@ -247,79 +246,6 @@ export class AgentProjects {
 		const pending = record.project?.role === 'thread' ? record.project.pending : undefined;
 		if (pending?.brief && !this.settingUp.has(id) && this.live.has(id)) {
 			this.briefAfterSetup(id, pending.brief, pending.from, this.setUpAgain(record));
-		}
-	}
-
-	/**
-	 * Project Settings' Clean Up: removes merged threads' worktree folders
-	 * (with their node_modules and builds) that hold nothing unmerged. Their
-	 * branches, chats and records stay, so each thread can still be opened,
-	 * and its folder comes back from its branch when it is.
-	 */
-	async cleanUpMerged(coordinatorId: string): Promise<void> {
-		const threads = this.model.threadsOf(coordinatorId).filter(thread => thread.project?.role === 'thread' && thread.project.resolved && thread.worktree
-			&& thread.tried?.state !== 'trying' && !this.live.get(thread.id)?.activity.busy && !this.merge.isMerging(thread.id) && !this.settingUp.has(thread.id));
-		type Folder = { readonly thread: AgentRecord; readonly repository: string; readonly worktree: AgentWorktree; readonly size: number };
-		const { found, kept } = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t("Looking at merged threads' folders...") }, async () => {
-			// Several threads at a time: each asks git two or three questions, and a project may have hundreds.
-			const looked = await inBatches(threads, 8, async thread => {
-				const found: Folder[] = [];
-				let kept = 0;
-				// Kept in the user's checkout rather than merged: clean when the folder has nothing beyond what was kept.
-				const keptOnly = thread.tried?.state === 'kept' && await this.host.keptClean(thread).catch(() => false);
-				for (const { repository, worktree } of await this.worktrees.threadWorktrees(thread)) {
-					if (!await pathExists(worktree.folder)) {
-						continue;
-					}
-					// Only a folder whose every change is merged into what its repository has checked out; a count git couldn't give keeps the folder.
-					const into = await currentBranch(repository).catch(() => undefined);
-					const status = into ? await worktreeStatus(worktree, into).catch(() => undefined) : undefined;
-					if (keptOnly || (status && !status.uncommitted && status.commits === 0)) {
-						// Its size is read only once it qualifies: a folder's node_modules can take a while to walk.
-						found.push({ thread, repository, worktree, size: await folderSize(worktree.folder) });
-					} else {
-						kept++;
-					}
-				}
-				return { found, kept };
-			});
-			return { found: looked.flatMap(each => each.found), kept: looked.reduce((sum, each) => sum + each.kept, 0) };
-		});
-		const keptNote = kept === 1 ? vscode.l10n.t("1 folder has work that isn't merged yet, so it stays.") : kept ? vscode.l10n.t("{0} folders have work that isn't merged yet, so they stay.", kept) : '';
-		if (!found.length) {
-			void vscode.window.showInformationMessage([vscode.l10n.t("No merged thread's folder to clean up."), keptNote].filter(Boolean).join(' '));
-			return;
-		}
-		const size = formatBytes(found.reduce((sum, folder) => sum + folder.size, 0));
-		const remove = vscode.l10n.t("Remove Folders");
-		const detail = [vscode.l10n.t("Each thread keeps its branch and chat. Its folder comes back from the branch when you open the thread again."), keptNote].filter(Boolean).join('\n\n');
-		const question = found.length === 1 ? vscode.l10n.t("Remove 1 merged thread's folder, freeing {0}?", size) : vscode.l10n.t("Remove {0} merged threads' folders, freeing {1}?", found.length, size);
-		if (await vscode.window.showWarningMessage(question, { modal: true, detail }, remove) !== remove) {
-			return;
-		}
-		let removed = 0;
-		let freed = 0;
-		const failed: string[] = [];
-		for (const folder of found) {
-			// A turn may have started while the question was open.
-			if (this.live.get(folder.thread.id)?.activity.busy) {
-				continue;
-			}
-			// An idle thread's session runs in the folder: it ends, with its chat saved, and reopens with the folder.
-			this.host.stop(folder.thread.id, true);
-			try {
-				await removeWorktree(folder.repository, folder.worktree, false);
-				removed++;
-				freed += folder.size;
-			} catch (err) {
-				failed.push(`${tildify(folder.worktree.folder)}: ${errorMessage(err)}`);
-			}
-		}
-		this.host.refresh();
-		if (failed.length) {
-			void vscode.window.showWarningMessage(vscode.l10n.t("Removed {0} folders. Could not remove {1}", removed, failed.join('; ')));
-		} else {
-			void vscode.window.showInformationMessage(removed === 1 ? vscode.l10n.t("Removed 1 folder, freeing {0}.", formatBytes(freed)) : vscode.l10n.t("Removed {0} folders, freeing {1}.", removed, formatBytes(freed)));
 		}
 	}
 

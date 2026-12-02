@@ -57,9 +57,11 @@ export interface AgentRecord {
 	/** Its work in the user's checkout (Try in Workspace), until taken back; kept across restarts. */
 	readonly tried?: AgentTried;
 	/** A plain agent on a branch whose work was kept or merged: it reads "kept" or "merged", leaves Needs you, and is archived a week on (`isArchived`); its next turn clears it. */
-	readonly resolved?: { readonly kind: 'kept' | 'merged'; readonly at: number };
+	readonly resolved?: { readonly kind: 'kept' | 'merged'; readonly at: number; /** The commit of its branch that GitLab merged, when the merge was made there: the local target may never hold it (a squash merge, or not pulled yet). */ readonly sha?: string };
 	/** Its folder's work, saved by Discard Changes so Restore can bring it back. */
 	readonly discarded?: readonly DiscardedRepo[];
+	/** When the user chose Keep for its idle copy on Home: it is listed there again only after as long unused (`idleCopy`). */
+	readonly keptIdleAt?: number;
 }
 
 /** An agent's work applied to the user's checkout, without a commit: tried, or kept as the user's own. */
@@ -443,10 +445,29 @@ export class AgentsModel {
 		this.update(id, a => ({ ...a, worktree, resolved: undefined, tried: undefined, discarded: undefined, archivedAt: undefined }));
 	}
 
+	/**
+	 * A thread's copy that Clean Up removed with its branch was made again
+	 * (`rebuildWorktree`), for the repository whose copy is at `worktree.folder`:
+	 * nothing of the old copy is taken any more.
+	 */
+	rebuiltThreadCopy(id: string, worktree: AgentWorktree): void {
+		this.update(id, a => ({
+			...a,
+			...a.worktree?.folder === worktree.folder ? { worktree } : {},
+			...a.repos ? { repos: a.repos.map(repo => repo.folder === worktree.folder ? { ...repo, base: worktree.base } : repo) } : {},
+			tried: undefined,
+		}));
+	}
+
 	/** Keeps what of the agent's work is in the user's checkout, or forgets it. */
 	setTried(id: string, tried: AgentTried | undefined): void {
 		// Undefined fields are left out when the record is saved.
 		this.update(id, a => ({ ...a, tried }));
+	}
+
+	/** Home's Keep on an idle copy: its untaken work stays, and it is not listed again until as long unused. */
+	keepIdle(id: string): void {
+		this.update(id, a => ({ ...a, keptIdleAt: this.now() }));
 	}
 
 	/** Keeps the work Discard Changes saved, or forgets it once restored. */
@@ -468,12 +489,12 @@ export class AgentsModel {
 	}
 
 	/** Marks a plain agent's work kept or merged, or clears it once the agent works again. */
-	setResolved(id: string, kind: 'kept' | 'merged' | undefined): void {
+	setResolved(id: string, kind: 'kept' | 'merged' | undefined, sha?: string): void {
 		const record = this.agent(id);
-		if (!record || record.project || record.resolved?.kind === kind) {
+		if (!record || record.project || (record.resolved?.kind === kind && record.resolved?.sha === sha)) {
 			return;
 		}
-		this.update(id, a => ({ ...a, resolved: kind ? { kind, at: this.now() } : undefined }));
+		this.update(id, a => ({ ...a, resolved: kind ? { kind, at: this.now(), ...sha ? { sha } : {} } : undefined }));
 	}
 
 	/** Marks a project's thread resolved (merged back) or open again. */

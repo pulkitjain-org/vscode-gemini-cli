@@ -3,13 +3,15 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-// The worktrees Settings' Clean Up may offer, with what git says of each
+// The worktrees Clean Up may offer (Settings' and Project Settings' button are
+// the same one), with what git says of each
 // (storageUsage.ts offers only those with nothing uncommitted and nothing
 // unmerged): merged threads', plain agents' whose work was merged or taken,
 // reviewers' whose review is over, and folders
 // in ~/.geminicode/worktrees, ~/.geminicode/reviews or ~/.geminicode/threads
-// that no agent has any more. Agents running in this window are never
-// offered. A removal that could not finish leaves a folder that is no
+// that no agent has any more. An agent at work in this window is never
+// offered. Each copy goes with its branch: what is offered has nothing its
+// repository lacks. A removal that could not finish leaves a folder that is no
 // worktree any more, only files: those are offered as left-over folders, and
 // the ones a removal remembered (`rememberLeftover`) are tried again at the
 // next start (`retryLeftovers`).
@@ -20,6 +22,7 @@ import * as path from 'node:path';
 import type { AgentRecord } from './agents';
 import { samePath, writeFileAtomic } from './fsUtil';
 import { foldersTwoDown, type WorktreeCandidate } from './storageUsage';
+import { mergedElsewhere } from './take';
 import { allReviewsHome, allThreadsHome, type AgentWorktree, currentBranch, git, inBatches, isAgentFolder, mainRepository, pathExists, worktreeStatus, type WorktreeStatus } from './worktrees';
 
 /** How many agents' worktrees are asked of git at once. */
@@ -33,6 +36,8 @@ export interface CleanupAgents {
 	running(id: string): boolean;
 	/** A reviewer whose review is still in progress. */
 	reviewing(id: string): boolean;
+	/** A thread whose work was taken rather than merged, and whose copy holds nothing beyond what was taken. */
+	keptClean?(record: AgentRecord): Promise<boolean>;
 }
 
 /** What Clean Up may offer of the agents' worktrees; `home` holds ~/.geminicode. */
@@ -43,20 +48,25 @@ export async function cleanupWorktrees(agents: CleanupAgents, home: string = os.
 		const found: WorktreeCandidate[] = [];
 		const project = record.project;
 		if (project?.role === 'thread' && project.resolved) {
+			// Taken into the user's checkout rather than merged: nothing is left over when the copy holds only what was taken.
+			const taken = record.tried?.state === 'kept' && !!await agents.keptClean?.(record).catch(() => false);
 			const parts = record.repos?.length
 				? record.repos.filter(repo => !repo.merged).map(repo => ({ repository: repo.repository as string | undefined, worktree: repo as AgentWorktree }))
 				: record.worktree ? [{ repository: await agents.repositoryOf(record), worktree: record.worktree }] : [];
 			for (const { repository, worktree } of parts) {
 				if (repository && await pathExists(worktree.folder)) {
 					// Merged into what its repository has checked out, with nothing left over.
-					found.push({ agent: record.id, kind: 'merged', repository, worktree, status: await statusOf(worktree, await currentBranch(repository).catch(() => undefined)) });
+					found.push({ agent: record.id, kind: 'merged', repository, worktree, status: taken ? { uncommitted: 0, commits: 0 } : await statusOf(worktree, await currentBranch(repository).catch(() => undefined)) });
 				}
 			}
 		} else if (!project && record.resolved && record.worktree && !record.repos?.length && !record.worktree.branch.startsWith('review/')) {
 			// A plain agent whose work was merged or taken, kept after it: offered once its copy holds nothing its repository's checkout lacks.
 			const repository = await agents.repositoryOf(record);
 			if (repository && await pathExists(record.worktree.folder)) {
-				found.push({ agent: record.id, kind: 'merged', repository, worktree: record.worktree, status: await statusOf(record.worktree, await currentBranch(repository).catch(() => undefined)) });
+				// Merged in GitLab at the commit the copy is still on: nothing is left over, though the local target may lack the merge (not pulled yet, or squashed).
+				const sha = record.resolved.sha;
+				const there = sha ? await Promise.all([git(record.worktree.folder, ['rev-parse', 'HEAD']), git(record.worktree.folder, ['status', '--porcelain'])]).then(([tip, changes]) => mergedElsewhere(sha, tip.trim(), changes.split('\n').filter(Boolean).length), () => false) : false;
+				found.push({ agent: record.id, kind: 'merged', repository, worktree: record.worktree, status: there ? { uncommitted: 0, commits: 0 } : await statusOf(record.worktree, await currentBranch(repository).catch(() => undefined)) });
 			}
 		} else if (record.worktree?.branch.startsWith('review/') && !agents.reviewing(record.id)) {
 			const repository = await agents.repositoryOf(record);

@@ -85,7 +85,7 @@ export class StorageSection {
 				entriesIn(path.join(geminicode, 'index', 'code')),
 				entriesIn(path.join(this.host.globalStorage, 'checkpoints'), '.json'),
 			]);
-			this.plan = await this.cleanupPlan(worktrees);
+			this.plan = await planFor(this.host, worktrees);
 			const bytes = new Map(storageGroups(sizes).map(group => [group.group, group.bytes]));
 			const offered = this.plan.filter(item => item.area === 'worktrees').length;
 			const where = tildify(path.join(geminicode, 'worktrees'));
@@ -112,28 +112,7 @@ export class StorageSection {
 
 	/** Clean Up: lists what it removes, asks, removes it, then measures again. */
 	async cleanUp(): Promise<void> {
-		const plan = await this.cleanupPlan(await this.host.worktrees());
-		if (!plan.length) {
-			void vscode.window.showInformationMessage(vscode.l10n.t("Nothing to clean up."));
-			return this.measure();
-		}
-		const freed = formatBytes(plan.reduce((sum, item) => sum + item.bytes, 0));
-		const clean = vscode.l10n.t("Clean Up");
-		const detail = [
-			...cleanupLines(plan),
-			'',
-			vscode.l10n.t("An agent's copy with uncommitted changes or commits no other branch has is never removed. Branches stay."),
-		].join('\n');
-		if (await vscode.window.showWarningMessage(vscode.l10n.t("Remove {0} items, freeing {1}?", plan.length, freed), { modal: true, detail }, clean) !== clean) {
-			return;
-		}
-		const failed = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t("Cleaning up...") },
-			() => runCleanup(plan, (repository, worktree, item) => this.host.removeWorktree(repository, worktree, item)));
-		if (failed.length) {
-			void vscode.window.showWarningMessage(vscode.l10n.t("Couldn't remove {0} of {1} items: {2}", failed.length, plan.length, failed[0].error));
-		} else {
-			void vscode.window.showInformationMessage(vscode.l10n.t("Freed {0}.", freed));
-		}
+		await cleanUp(this.host);
 		await this.measure();
 	}
 
@@ -157,18 +136,6 @@ export class StorageSection {
 		}
 	}
 
-	private cleanupPlan(worktrees: readonly WorktreeCandidate[]): Promise<CleanupItem[]> {
-		const agents = this.host.agents();
-		return cleanupPlan({
-			globalStorage: this.host.globalStorage,
-			agents: agents.all,
-			merged: agents.merged,
-			keepLogsDays: keepDaysSetting(),
-			now: new Date(),
-			worktrees,
-		});
-	}
-
 	/** The rows before they are measured. */
 	private placeholderRows(): StorageRowView[] {
 		return [
@@ -179,6 +146,49 @@ export class StorageSection {
 			{ id: 'chats', label: vscode.l10n.t("Chats and reviews"), detail: '', size: '' },
 			{ id: 'logs', label: vscode.l10n.t("Logs and audit records"), detail: '', size: '', action: { kind: 'openFolder', label: vscode.l10n.t("Open Folder") } },
 		];
+	}
+}
+
+function planFor(host: Pick<StorageHost, 'globalStorage' | 'agents'>, worktrees: readonly WorktreeCandidate[]): Promise<CleanupItem[]> {
+	const agents = host.agents();
+	return cleanupPlan({
+		globalStorage: host.globalStorage,
+		agents: agents.all,
+		merged: agents.merged,
+		keepLogsDays: keepDaysSetting(),
+		now: new Date(),
+		worktrees,
+	});
+}
+
+/**
+ * The one Clean Up, from Settings' Storage section and from Project Settings:
+ * lists what it removes, asks, and removes it. An agent's copy goes with its
+ * branch; only copies with nothing uncommitted and nothing their repository
+ * lacks are ever listed.
+ */
+export async function cleanUp(host: Pick<StorageHost, 'globalStorage' | 'agents' | 'worktrees' | 'removeWorktree'>): Promise<void> {
+	const plan = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t("Looking for what can be cleaned up...") }, async () => planFor(host, await host.worktrees()));
+	if (!plan.length) {
+		void vscode.window.showInformationMessage(vscode.l10n.t("Nothing to clean up."));
+		return;
+	}
+	const freed = formatBytes(plan.reduce((sum, item) => sum + item.bytes, 0));
+	const clean = vscode.l10n.t("Clean Up");
+	const detail = [
+		...cleanupLines(plan),
+		'',
+		vscode.l10n.t("An agent's copy goes with its branch. One with uncommitted changes, or commits its repository does not have, is never removed. A thread you open again starts a new copy from what its repository has checked out."),
+	].join('\n');
+	if (await vscode.window.showWarningMessage(plan.length === 1 ? vscode.l10n.t("Remove 1 item, freeing {0}?", freed) : vscode.l10n.t("Remove {0} items, freeing {1}?", plan.length, freed), { modal: true, detail }, clean) !== clean) {
+		return;
+	}
+	const failed = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t("Cleaning up...") },
+		() => runCleanup(plan, (repository, worktree, item) => host.removeWorktree(repository, worktree, item)));
+	if (failed.length) {
+		void vscode.window.showWarningMessage(vscode.l10n.t("Couldn't remove {0} of {1} items: {2}", failed.length, plan.length, failed[0].error));
+	} else {
+		void vscode.window.showInformationMessage(vscode.l10n.t("Freed {0}.", freed));
 	}
 }
 

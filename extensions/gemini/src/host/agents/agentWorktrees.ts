@@ -217,8 +217,9 @@ export class AgentWorktrees implements vscode.Disposable {
 	}
 
 	/**
-	 * Puts back the worktree folders Clean Up removed from a merged thread,
-	 * from its branches; resolves whether the thread has a folder to run in.
+	 * Puts back the copies Clean Up removed from a merged thread: from its
+	 * branch where that is still there, else as a new copy on a new branch of
+	 * the same name; resolves whether the thread has a folder to run in.
 	 */
 	restoreFolder(id: string): Promise<boolean> {
 		const pending = this.restoringFolders.get(id);
@@ -235,7 +236,19 @@ export class AgentWorktrees implements vscode.Disposable {
 				return true;
 			}
 			const trees = await this.threadWorktrees(record);
-			const back = await Promise.all(trees.map(({ repository, worktree }) => restoreWorktree(repository, worktree).catch(() => false)));
+			const back = await Promise.all(trees.map(async ({ repository, worktree }) => {
+				if (await restoreWorktree(repository, worktree).catch(() => false)) {
+					return true;
+				}
+				// Clean Up removed the branch with the copy, all of it merged or taken: a new copy, on a new branch of the same name, from what the repository has checked out.
+				if (record.project?.role !== 'thread' || await branchExists(repository, worktree.branch).catch(() => true)) {
+					return false;
+				}
+				return inRepository(repository, () => rebuildWorktree(repository, worktree)).then(rebuilt => {
+					this.model.rebuiltThreadCopy(id, rebuilt);
+					return true;
+				}, () => false);
+			}));
 			// A thread in several repositories runs in its own folder, which Clean Up keeps; any repository that came back is enough to work in.
 			return record.repos?.length ? back.some(Boolean) && await pathExists(record.worktree.folder) : back.every(Boolean);
 		})().finally(() => this.restoringFolders.delete(id));

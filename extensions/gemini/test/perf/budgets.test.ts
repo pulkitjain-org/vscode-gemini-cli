@@ -121,6 +121,7 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// once the CLI installer moved to dist/onDemand.js.
 	// The team flows (teamFlows.ts with checksBranch.ts and what only they use of teamFlowLogic.ts and releaseMerge.ts), about 45 KB,
 	// moved to dist/onDemand.js, loaded with their first command: about 974 KB. The reviews in progress stay here.
+	// Phase 1 of 2.0 brought it to 999 KB; Make It Yours (appearance.ts) moved to dist/pages.js, about 9 KB: about 991 KB.
 	'dist/extension.js': 1_000_000,
 	// The agent's connection with the ACP SDK and zod (English messages only), and the benchmark's own ACP client,
 	// about 254 KB (src/connection.ts), loaded when the first agent process starts, seconds after activation.
@@ -139,8 +140,9 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// The Storage section's host (storageSection.ts) moved to dist/onDemand.js with the audit page, about 10 KB.
 	// 1.8's Settings page, every contributed setting with its control and the model that reads them (settingsModel.ts),
 	// took it to about 160.3 KB. The team tools' table (teamTools.ts), about 9 KB, which only its server's name was
-	// needed from, is left out: about 153 KB.
-	'dist/pages.js': 162_000,
+	// needed from, is left out: about 153 KB. Make It Yours (appearance.ts), about 10 KB, moved here from
+	// dist/extension.js, which was at its budget: about 165 KB.
+	'dist/pages.js': 172_000,
 	// Confluence, about 27 KB, loaded the first time an agent or a page uses it (src/confluence.ts): its client, the
 	// agents' calls, the drafts and the Review Page's host, with publishing only the changes kept (draftReview.ts,
 	// blockMerge.ts) and the page's localized strings.

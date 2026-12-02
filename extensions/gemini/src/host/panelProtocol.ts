@@ -144,7 +144,7 @@ export type HomeCardId = 'unfinished' | 'startup' | 'agents' | 'tickets' | 'merg
 export type HomeAction =
 	| { readonly kind: 'command'; readonly command: string; readonly args?: readonly unknown[] }
 	| { readonly kind: 'link'; readonly url: string }
-	| { readonly kind: 'agent'; readonly id: string; readonly do: 'open' | 'stop' | 'review' | 'mergeBack' }
+	| { readonly kind: 'agent'; readonly id: string; readonly do: 'open' | 'stop' | 'review' | 'mergeBack' | 'keepIdle' | 'remove' }
 	/** Opens Home's comment box for Jira ticket `key`; `visibility` is the project role the team's comments are limited to. */
 	| { readonly kind: 'comment'; readonly key: string; readonly title: string; readonly visibility?: string; /** The ticket's link, which says its Jira site when several are connected. */ readonly url?: string }
 	/** Checks `tool`'s server again now, as a banner's Retry does, and reads its data. */
@@ -306,7 +306,7 @@ export type FromHome =
 	| { readonly type: 'typing'; readonly folder: string; readonly ownBranch: boolean }
 	| { readonly type: 'addFolder' | 'pickFiles' }
 	/** An Agents card row's title or Review button (a `HomeAction` of kind 'agent'). */
-	| { readonly type: 'open' | 'stop' | 'review' | 'mergeBack'; readonly id: string }
+	| { readonly type: 'open' | 'stop' | 'review' | 'mergeBack' | 'keepIdle' | 'remove'; readonly id: string }
 	| { readonly type: 'action'; readonly action: HomeAction }
 	| { readonly type: 'refresh' }
 	| { readonly type: 'layout'; readonly card: HomeCardId; readonly visible?: boolean; readonly move?: number }

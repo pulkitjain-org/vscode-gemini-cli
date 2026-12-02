@@ -106,7 +106,7 @@ Open the project's settings with the gear in the project chat's side panel, or w
 - **Name**, shown in the Projects list and on the project chat's tab.
 - **Repositories**, to add or remove one.
 - **Defaults for new threads**: the thread model, **Plan first**, and a **Branch prefix** put before each thread's branch name.
-- **Clean Up Folders...**, which removes the folders of threads whose work is all merged. A merged thread otherwise keeps its folder, with its dependencies and builds, so it can carry on. Each thread keeps its branch and chat, and its folder comes back when you open it.
+- **Clean Up...**, the same Clean Up as in Settings. A merged thread keeps its copy of the repository, with its dependencies and builds, so it can carry on. Clean Up lists the copies whose work is all merged or taken and removes them with their branches once you agree. Each thread keeps its chat, and starts a new copy from what the repository has checked out when you open it again.
 
 ![Project settings, General, with two repositories and defaults for new threads](../../site/media/docs/project-settings-dark.webp)
 

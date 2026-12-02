@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { formatSearch, formatSymbol, partialNote, searchFooter, snippet } from '../../src/acp/index/format';
 import type { EditorBackend } from '../../src/acp/editorTools';
-import { IndexMcpServer, indexHint, IndexToolBackend } from '../../src/acp/indexMcp';
+import { IndexMcpServer, indexHint, indexInstantAnswer, IndexToolBackend } from '../../src/acp/indexMcp';
 import type { McpHttpConfig } from '../../src/acp/localMcpServer';
 import { indexToolTitle } from '../../src/acp/toolLinks';
 
@@ -244,5 +244,23 @@ describe('index tool results', () => {
 			indexToolTitle('related_files ({"path":"src/cart.ts"})'),
 			indexToolTitle('read_file ({"path":"a"})'),
 		]).toEqual(['Search code for "discount code"', 'Look up CartService.checkout', 'Outline the folder', 'Find files related to src/cart.ts', undefined]);
+	});
+});
+
+describe('the index server\'s reading tools', () => {
+	const options = [{ optionId: 'proceed_always_server', kind: 'allow_always' }, { optionId: 'proceed_once', kind: 'allow_once' }, { optionId: 'cancel', kind: 'reject_once' }];
+	const request = (id: string, title: string, opts = options) => ({ toolCall: { toolCallId: id, title }, options: opts });
+
+	it('run without a card, and nothing else is answered for the user', () => {
+		expect([
+			indexInstantAnswer(request('mcp_geminicode-index_code_diagnostics-17-1', 'code_diagnostics')),
+			indexInstantAnswer(request('mcp_geminicode-index_code_search__call_3', 'code_search(cart total)')),
+			// Spends model calls.
+			indexInstantAnswer(request('mcp_geminicode-index_research-17-2', 'research')),
+			// A tool of the same name on a server of the user's.
+			indexInstantAnswer(request('mcp_other_code_search-17-3', 'code_search')),
+			// No option names the server: not an MCP tool's card as the CLI sends it.
+			indexInstantAnswer(request('mcp_geminicode-index_code_search-17-4', 'code_search', options.slice(1))),
+		]).toEqual([{ optionId: 'proceed_once', quiet: true }, { optionId: 'proceed_once', quiet: true }, undefined, undefined, undefined]);
 	});
 });

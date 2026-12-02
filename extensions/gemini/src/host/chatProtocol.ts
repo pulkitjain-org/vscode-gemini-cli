@@ -25,7 +25,7 @@ import type { DebugAction, DebugBarView } from './debug/debugProtocol';
  * Bumped when the messages change, so the host can tell when the webview
  * bundle in media/ is older than the extension (a stale development build).
  */
-export const chatProtocolVersion = 58;
+export const chatProtocolVersion = 59;
 /** The hash of the messages below (sourceHash.ts); test/acp/chatProtocolHash.test.ts fails when they change without a bump, and names the new value. */
 export const chatProtocolHash = 'abf7afb6db87';
 
@@ -261,7 +261,8 @@ export interface ForkRequest {
 }
 
 /** What a fork card in the parent's chat can do with the fork: what a thread's card can, but for a project's own steps. */
-export type ForkAction = Exclude<ThreadAction, 'approve' | 'startAnyway'>;
+/** `prepare`: the pointer rests on the card's title, so the fork's session starts ahead of the click, as a thread's does. */
+export type ForkAction = Exclude<ThreadAction, 'approve' | 'startAnyway'> | 'prepare';
 
 /** Today's quota for the usage popover. */
 export type ViewQuota =

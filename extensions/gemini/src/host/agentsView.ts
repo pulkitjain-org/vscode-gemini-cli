@@ -58,6 +58,7 @@ import { AgentStarter, type LiveAgent } from './agents/agentStart';
 import { AgentStarts } from './agents/agentStarts';
 import { AgentTabs } from './agents/agentTabs';
 import { agentState, AgentTree, WorkspaceSummary } from './agents/agentTree';
+import { idleCopy, workingIn } from '../acp/agentCopies';
 import { AgentWorktrees } from './agents/agentWorktrees';
 import { spareDelayMs, SpareSession } from './agents/spareSession';
 import type { FolderTrust } from './folderTrust';
@@ -107,6 +108,8 @@ export interface AgentSummary {
 	readonly trying?: boolean;
 	/** What its Try button does, when not Try in Workspace (`tryChoices.ts`). */
 	readonly tryChoice?: 'merge' | 'mr';
+	/** Its copy holds work nobody took and has sat unused for `gemini.agents.idleCopyDays`: Home lists it (`idleCopy`). */
+	readonly idle?: boolean;
 }
 
 /**
@@ -217,10 +220,18 @@ export class AgentsView implements vscode.Disposable {
 		saved: SavedAgents,
 	) {
 		this.model = new AgentsModel(saved.snapshot);
-		setProjectStrings(() => this.features.onDemand().projectStrings());
+		setProjectStrings(() => this.features.onDemand().projectStrings(), () => this.features.onDemand().forkCardStrings());
 		this.persistence = new AgentPersistence(context, this.model, saved.store, this.live, {
 			log: message => this.service.writeLog(message),
-			running: id => this.live.has(id) || !!this.features.loadedMerge?.isMerging(id),
+			running: id => {
+				const record = this.model.agent(id);
+				const live = this.live.get(id);
+				// A thread has a session whenever its project is open: only one at work is in use.
+				const inUse = record?.project?.role === 'thread' ? !!live?.activity.busy || record.tried?.state === 'trying' || this.projectAgents.isSettingUp(id) : !!live;
+				return inUse || !!this.features.loadedMerge?.isMerging(id);
+			},
+			stop: id => this.removal.stop(id, true),
+			keptClean: record => this.features.tries.keptClean(record),
 			reviewing: id => !!this.reviewChip?.(id),
 			removeAgent: (id, deleteBranch) => this.removal.removeAgentAndWorktree(id, deleteBranch),
 		});
@@ -272,7 +283,7 @@ export class AgentsView implements vscode.Disposable {
 			prepare: id => this.projectAgents.prepareThread(id),
 			restoreFolder: id => this.worktrees.restoreFolder(id),
 			savedConversation: async id => this.live.get(id)?.controller.conversation ?? (await this.persistence.transcripts.load(id)).items,
-			cleanUpMerged: id => this.projectAgents.cleanUpMerged(id),
+			cleanUp: () => this.persistence.cleanUp(),
 			settingUp: id => this.projectAgents.isSettingUp(id),
 			setResolved: (id, resolved) => this.model.setThreadResolved(id, resolved),
 			setPendingNotes: (id, notes) => {
@@ -298,8 +309,15 @@ export class AgentsView implements vscode.Disposable {
 			removeAgent: (id: string, deleteBranch: boolean) => this.removal.removeAgentAndWorktree(id, deleteBranch),
 			trust: this.service.trust,
 		};
-		this.projectAgents = new AgentProjects(this.model, this.service, this.projects, this.worktrees, { isMerging: id => this.features.loadedMerge?.isMerging(id) ?? false }, this.live, this.tree, { ...host, keptClean: record => this.features.tries.keptClean(record) });
-		this.starts = new AgentStarts(this.model, this.worktrees, this.tree, this.live, { ...host, startModes: () => this.startModes() });
+		this.projectAgents = new AgentProjects(this.model, this.service, this.projects, this.worktrees, this.live, this.tree, host);
+		this.starts = new AgentStarts(this.model, this.worktrees, this.tree, this.live, {
+			...host,
+			startModes: () => this.startModes(),
+			workingIn: folder => workingIn(folder, this.model.agents, id => this.model.workspace(id)?.folder, id => {
+				const state = agentState(this.model.agent(id)!, this.live.get(id)).kind;
+				return state === 'working' || state === 'waiting';
+			}),
+		});
 		this.forks = new AgentForks(this.model, this.service, this.worktrees, this.live, {
 			start: (record, folder) => this.starter.start(record, folder),
 			open: id => this.open(id),
@@ -522,6 +540,8 @@ export class AgentsView implements vscode.Disposable {
 	summaries(): AgentSummary[] {
 		const summaries: AgentSummary[] = [];
 		const projects = projectsEnabled();
+		const idleDays = vscode.workspace.getConfiguration(configSection).get<number>('agents.idleCopyDays', 7);
+		const now = Date.now();
 		for (const workspace of this.model.workspaces) {
 			for (const record of this.model.agentsIn(workspace.id)) {
 				const live = this.live.get(record.id);
@@ -532,6 +552,7 @@ export class AgentsView implements vscode.Disposable {
 					...(changes?.files ? { changes } : {}), ...(record.worktree ? { worktree: record.worktree } : {}), updatedAt: record.updatedAt,
 					...(record.archivedAt !== undefined && !live && isArchived(record, Date.now()) ? { archived: true } : {}),
 					...(record.tried?.state === 'trying' ? { trying: true } : {}),
+					...(state.kind !== 'working' && state.kind !== 'waiting' && idleCopy({ ...record, changes }, now, idleDays) ? { idle: true } : {}),
 					...(record.worktree && this.tryChoiceOf(record.id) !== 'try' ? { tryChoice: this.tryChoiceOf(record.id) as 'merge' | 'mr' } : {}),
 					...(projects && record.project?.role === 'coordinator' ? { project: { role: 'coordinator', threads: this.model.threadsOf(record.id).length } } : {}),
 					...(projects && record.project?.role === 'thread' && this.model.coordinatorOf(record) ? { project: { role: 'thread' } } : {}),
@@ -597,13 +618,14 @@ export class AgentsView implements vscode.Disposable {
 	 * "merged", and the user is offered, once, to remove its copy and branch
 	 * and archive it. Not done by itself: its tab is the one in front.
 	 */
-	mergedInGitLab(id: string, mr: { readonly iid: number; readonly target: string }): void {
+	mergedInGitLab(id: string, mr: { readonly iid: number; readonly target: string; readonly sha?: string }): void {
 		const record = this.model.agent(id);
 		if (!record?.worktree || record.project || record.repos?.length || record.tried || this.mergedOffered.has(id) || this.live.get(id)?.activity.busy) {
 			return;
 		}
 		this.mergedOffered.add(id);
-		this.model.setResolved(id, 'merged');
+		// With the commit GitLab merged: Clean Up goes by it, since the local target may not have the merge.
+		this.model.setResolved(id, 'merged', mr.sha);
 		const branch = record.worktree.branch;
 		const remove = vscode.l10n.t("Remove the Agent's Copy");
 		const keep = vscode.l10n.t("Keep the Agent");
@@ -830,6 +852,20 @@ export class AgentsView implements vscode.Disposable {
 		}
 	}
 
+	/** Home's Keep on an idle copy: it leaves the list until it has sat as long again. */
+	keepIdle(id: string): void {
+		this.model.keepIdle(id);
+		this.refresh();
+	}
+
+	/** Home's Remove on an idle copy: Remove Agent, which asks first and names what goes. */
+	async removeFromHome(id: string): Promise<void> {
+		const record = this.model.agent(id);
+		if (record && !record.project) {
+			await this.removal.removeAgent({ kind: 'agent', record, folder: this.model.folderOf(record) ?? '' });
+		}
+	}
+
 	/** Stops the agent's current turn, as its Stop button does, even while its session still opens. */
 	stopTurn(id: string): void {
 		this.live.get(id)?.controller.stop();
@@ -878,6 +914,12 @@ export class AgentsView implements vscode.Disposable {
 			return;
 		}
 		switch (action) {
+			case 'prepare':
+				// Its session starts ahead of the click; nothing on the card changes.
+				if (!this.live.has(id) && !isArchived(record, Date.now())) {
+					this.tabs.ensureLive(id);
+				}
+				return;
 			case 'stop':
 				this.stopTurn(id);
 				break;

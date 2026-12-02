@@ -271,7 +271,21 @@ function startupCard(input: DashboardInput, title: string): HomeCard | undefined
 }
 
 function agentsCard(input: DashboardInput, title: string): ListedCard {
-	const own = input.agents.filter(a => !a.project);
+	const now = input.now.getTime();
+	// Copies holding work nobody took, unused for the days set: first, so each is taken, kept or removed.
+	const idle = input.agents.filter(a => a.idle).map((agent, i): HomeRow => ({
+		...i === 0 ? { group: vscode.l10n.t("Untaken work"), groupQuery: vscode.l10n.t("Agents' copies with changes nobody took, unused for the days set in gemini.agents.idleCopyDays") } : {},
+		icon: 'git-branch',
+		title: agent.title,
+		detail: [agent.changes?.files === 1 ? vscode.l10n.t("1 file") : vscode.l10n.t("{0} files", agent.changes?.files ?? 0), relativeTime(agent.updatedAt, now)].join(' \u00b7 '),
+		open: { kind: 'agent', id: agent.id, do: 'open' },
+		button: { label: vscode.l10n.t("Take..."), title: vscode.l10n.t("Look at its changes, then preview, merge or take them"), action: { kind: 'agent', id: agent.id, do: 'review' } },
+		menu: [
+			{ label: vscode.l10n.t("Keep"), title: vscode.l10n.t("Leave the copy and its work as they are, and list it again only after as long unused"), action: { kind: 'agent', id: agent.id, do: 'keepIdle' } },
+			{ label: vscode.l10n.t("Remove..."), title: vscode.l10n.t("Remove the agent with its copy and branch; asks first"), action: { kind: 'agent', id: agent.id, do: 'remove' } },
+		],
+	}));
+	const own = input.agents.filter(a => !a.project && !a.idle);
 	const isLive = (a: AgentSummary) => a.state !== 'stopped' && a.state !== 'idle' && a.state !== 'kept' || !!a.changes?.files && a.state !== 'kept';
 	const live = own.filter(isLive).map((agent): HomeRow => {
 		const tone: HomeTone = agent.state === 'working' ? 'info' : agent.state === 'waiting' ? 'warn' : agent.state === 'error' ? 'error' : 'ok';
@@ -285,7 +299,6 @@ function agentsCard(input: DashboardInput, title: string): ListedCard {
 			...agent.changes?.files && agent.state !== 'working' ? { button: { label: vscode.l10n.t("Review"), action: { kind: 'agent', id: agent.id, do: 'review' } } } : {},
 		};
 	});
-	const now = input.now.getTime();
 	const earlier = own.filter(a => !isLive(a)).sort((a, b) => b.updatedAt - a.updatedAt).map((agent, i): HomeRow => ({
 		...i === 0 ? { group: vscode.l10n.t("Earlier") } : {},
 		icon: 'circle-outline', title: agent.title, detail: relativeTime(agent.updatedAt, now), open: { kind: 'agent', id: agent.id, do: 'open' },
@@ -297,12 +310,12 @@ function agentsCard(input: DashboardInput, title: string): ListedCard {
 			icon: 'project', title: project.title, detail: threads === 1 ? vscode.l10n.t("1 thread") : vscode.l10n.t("{0} threads", threads), open: { kind: 'agent', id: project.id, do: 'open' },
 		};
 	});
-	const shown = [...live.slice(0, 5), ...projects.slice(0, 2)];
+	const shown = [...idle.slice(0, 3), ...live.slice(0, 5), ...projects.slice(0, 2)];
 	return listed({
 		id: 'agents', title, tool: 'gemini',
 		link: { label: vscode.l10n.t("All agents"), action: command('gemini.agents.focus') },
 		...shown.length ? {} : { note: vscode.l10n.t("No agents at work. Describe a task above to start one.") },
-	}, [...live, ...earlier, ...projects], shown);
+	}, [...idle, ...live, ...earlier, ...projects], shown);
 }
 
 function statusTone(issue: JiraIssueSummary): HomeTone {

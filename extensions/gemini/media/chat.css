@@ -4383,9 +4383,8 @@ textarea.new-thread-input {
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
-	max-width: 720px;
-	margin: 12px 0;
-	padding: 8px 12px;
+	margin: 8px 0;
+	padding: 12px 16px;
 	border: 1px solid var(--gemini-border-strong);
 	border-radius: var(--gc-radius-lg);
 	background: var(--gemini-card);

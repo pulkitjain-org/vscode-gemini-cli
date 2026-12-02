@@ -283,7 +283,7 @@ export class AgentHome implements vscode.Disposable {
 			return { folder: w.folder, name: path.basename(w.folder) || w.folder, description: tildify(path.dirname(w.folder)), git: w.git, ...trusted ? { trust: trusted } : {} };
 		}));
 		// Archived agents are only under the pane's Archived row.
-		const all = this.agents.summaries().filter(a => !a.archived);
+		const all = this.agents.summaries().filter(a => !a.archived || a.idle);
 		return {
 			workspaces,
 			// The projects are for On a branch's chevron; the Agents card lists the agents.
@@ -609,6 +609,12 @@ export class AgentHome implements vscode.Disposable {
 				return;
 			case 'mergeBack':
 				await this.agents.mergeBack(message.id);
+				return;
+			case 'keepIdle':
+				this.agents.keepIdle(message.id);
+				return;
+			case 'remove':
+				await this.agents.removeFromHome(message.id);
 				return;
 			case 'action':
 				await this.runAction(message.action);

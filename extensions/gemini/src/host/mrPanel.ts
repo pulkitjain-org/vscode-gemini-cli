@@ -216,7 +216,7 @@ export class MrPanel implements vscode.Disposable {
 		}
 		const [tip, status] = await Promise.all([git(source.folder, ['rev-parse', 'HEAD']), git(source.folder, ['status', '--porcelain'])]);
 		if (mergedElsewhere(merged.sha, tip.trim(), status.split('\n').filter(Boolean).length)) {
-			this.agents.mergedInGitLab(source.agentId, { iid: merged.iid, target: merged.targetBranch });
+			this.agents.mergedInGitLab(source.agentId, { iid: merged.iid, target: merged.targetBranch, sha: merged.sha });
 		}
 	}
 

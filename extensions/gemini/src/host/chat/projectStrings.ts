@@ -62,9 +62,9 @@ export function projectStrings(): ProjectChatStrings {
 			statMerged: vscode.l10n.t("merged"),
 			statLines: vscode.l10n.t("lines changed"),
 			statRepos: vscode.l10n.t("repositories"),
-			cleanUpLabel: vscode.l10n.t("Merged threads' folders"),
-			cleanUpHint: vscode.l10n.t("A merged thread keeps its folder, with its dependencies and builds, so it can carry on. Clean up removes the folders whose work is all merged. Each thread keeps its branch and chat, and its folder comes back when you open it."),
-			cleanUp: vscode.l10n.t("Clean Up Folders..."),
+			cleanUpLabel: vscode.l10n.t("Finished threads' copies"),
+			cleanUpHint: vscode.l10n.t("A merged thread keeps its copy of the repository, with its dependencies and builds, so it can carry on. Clean Up lists the copies whose work is all merged or taken, with everything else GeminiCode no longer needs, and removes them with their branches once you agree. A thread keeps its chat, and starts a new copy when you open it again."),
+			cleanUp: vscode.l10n.t("Clean Up..."),
 			connectLabel: vscode.l10n.t("How the repositories connect"),
 			connectHint: vscode.l10n.t("Every thread and the coordinator read this. Say what each repository owns and where they meet: APIs, queries, data models, URLs, release order."),
 			instructionsLabel: vscode.l10n.t("Project instructions"),
@@ -192,5 +192,47 @@ export function projectStrings(): ProjectChatStrings {
 		mergedCount: vscode.l10n.t("{0} of {1} merged"),
 		undone: vscode.l10n.t("Removed: its branch and folder are gone"),
 		track: vscode.l10n.t("From Conductor track {0}"),
+	};
+}
+
+/** A fork's card in its parent's chat: a thread card's strings, saying "fork" where those say "thread". */
+export function forkCardStrings(): ProjectChatStrings {
+	const base = projectStrings();
+	return {
+		...base,
+		actions: {
+			...base.actions,
+			remove: vscode.l10n.t("Remove Fork..."),
+			send: vscode.l10n.t("Send My Edits to the Fork"),
+			terminal: vscode.l10n.t("Open Terminal in the Fork's Copy"),
+		},
+		tips: {
+			...base.tips,
+			try: vscode.l10n.t("Copy this fork's changes into your workspace as uncommitted files, so your local server and tests use them. They update each time the fork finishes a turn. Stop Preview removes them."),
+			keep: vscode.l10n.t("Take these changes: they stay in your workspace as yours, uncommitted, and the fork is finished. Commit them when you're ready."),
+			takeBack: vscode.l10n.t("Remove this fork's changes from your workspace. Edits you made yourself stay."),
+			send: vscode.l10n.t("Copy the edits you made to these files into the fork's copy, so its next turn builds on them."),
+			review: vscode.l10n.t("See the fork's changes as a diff. Your workspace doesn't change."),
+			open: vscode.l10n.t("Open the fork's chat to ask for changes. Your workspace updates when it finishes."),
+			stop: vscode.l10n.t("Stop the fork's turn. What it changed so far stays in its copy."),
+			discard: vscode.l10n.t("Reset the fork's copy to where it started. The work is saved, so Restore brings it back."),
+			restore: vscode.l10n.t("Put the discarded work back in the fork's copy."),
+			remove: vscode.l10n.t("Delete the fork with its copy and branch."),
+			merge: vscode.l10n.t("Take the fork's work: commit it on its branch and merge that branch into the one named."),
+		},
+		steps: { ...base.steps, thread: vscode.l10n.t("In the fork") },
+		tryLines: {
+			...base.tryLines,
+			kept: vscode.l10n.t("Taken: {0} files, uncommitted in your workspace. The fork is finished."),
+			keptOne: vscode.l10n.t("Taken: 1 file, uncommitted in your workspace. The fork is finished."),
+		},
+		guide: {
+			...base.guide,
+			steps: [
+				vscode.l10n.t("The fork's changes are in your workspace now, uncommitted. Run your app and tests."),
+				vscode.l10n.t("Ask the fork for fixes. When it finishes, your workspace updates by itself."),
+				base.guide.steps[2],
+			],
+		},
 	};
 }

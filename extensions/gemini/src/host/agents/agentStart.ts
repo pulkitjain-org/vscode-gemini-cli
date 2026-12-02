@@ -10,6 +10,7 @@
 // session state wired back to the list. The pane keeps the agents started
 // here in its `live` map.
 
+import { indexInstantAnswer } from '../../acp/indexMcp';
 import { planApprovalAnswer } from '../../acp/planExit';
 import { errorsNotice } from '../../acp/editorTools';
 import * as fs from 'node:fs';
@@ -171,7 +172,7 @@ export class AgentStarter {
 		session.permissions.confirmOnly = request => !!host.view.teamTools?.isConfirmCall(request);
 		// The CLI's own plan approval is declined without a card: Approve Plan under the reply approves plans (planExit.ts).
 		session.permissions.answerAtOnce = request => planApprovalAnswer(request) ?? (project ? host.projects.instantAnswer(host.model.agent(record.id) ?? record, request) : undefined)
-			?? host.view.teamTools?.instantAnswer(request) ?? (host.view.reviewChip?.(record.id) ? reviewerGitAnswer(request) : undefined);
+			?? host.view.teamTools?.instantAnswer(request) ?? indexInstantAnswer(request) ?? (host.view.reviewChip?.(record.id) ? reviewerGitAnswer(request) : undefined);
 		// A folder of the window lists the window's files it may reach: its own, and the others with `gemini.agents.allWorkspaceFolders`.
 		// A folder outside the window lists its files from its index once that is built, else from git.
 		const files: FileSearch = isOpenFolder(folder) ? host.workspaceFiles.scopedTo(() => [folder, ...includedFolderPaths()]) : new FolderFileIndex(folder, undefined, () => host.view.index?.files(folder) ?? Promise.resolve(undefined));

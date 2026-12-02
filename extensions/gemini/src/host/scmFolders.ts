@@ -8,9 +8,9 @@
 // panel. The built-in git extension opens a repository for any file shown in
 // an editor, and takes a worktree of an open repository without asking, so
 // every agent on its own branch became a repository in Source Control as soon
-// as one of its files opened. Each such repository is closed as it opens; the
-// git extension remembers a closed repository for the workspace and leaves it
-// closed when its files open again.
+// as one of its files opened. The fork's git extension now ignores those
+// folders (`shouldRepositoryBeIgnored`, extensions/git/src/model.ts); this
+// closes any that is open all the same, such as one a window had open before.
 
 import * as vscode from 'vscode';
 import { isAgentFolder } from '../acp/worktrees';
