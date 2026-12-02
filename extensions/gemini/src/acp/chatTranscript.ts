@@ -190,6 +190,8 @@ export interface ThreadCard {
 	readonly guide?: boolean;
 	/** What the card's Try button does when not Try in Workspace: the choice remembered for the repository (`tryChoices.ts`). */
 	readonly tryChoice?: 'merge' | 'mr';
+	/** The branch a merge of the thread's work goes into: what the user's folder has checked out. Unset when unknown, or when the thread works in several repositories. */
+	readonly into?: string;
 	/** GitLab is connected: the Try chevron's menu offers Open Merge Request. */
 	readonly mergeRequests?: boolean;
 }

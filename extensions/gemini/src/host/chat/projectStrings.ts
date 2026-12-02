@@ -154,6 +154,7 @@ export function projectStrings(): ProjectChatStrings {
 			tryMenu: vscode.l10n.t("Preview in Workspace, Merge into Your Branch or Open Merge Request; your pick is remembered for this repository."),
 		},
 		openMr: vscode.l10n.t("Open Merge Request"),
+		mergeInto: vscode.l10n.t("Merge into {0}"),
 		tryChoices: tryChoiceStrings(),
 		openToAnswer: vscode.l10n.t("Open to Answer"),
 		steps: {

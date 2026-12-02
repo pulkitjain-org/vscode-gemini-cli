@@ -123,6 +123,8 @@ export interface ProjectChatStrings {
 	readonly actions: { readonly [action in ThreadAction]: string };
 	/** The Try button's label when the repository's remembered choice is a merge request. */
 	readonly openMr: string;
+	/** The merge button's label once the branch it goes into is known: `{0}` is that branch. */
+	readonly mergeInto: string;
 	/** The Try button's chevron menu. */
 	readonly tryChoices: TryChoiceStrings;
 	/** Each action's tooltip, for the buttons that have one. */
