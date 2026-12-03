@@ -15,6 +15,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { writeFileAtomic } from './fsUtil';
 import { stopProcessGroup } from './processStop';
+import { testFirstRef } from './testFirst';
 
 /** An agent's own branch and folder. Plain data, kept with the agent. */
 export interface AgentWorktree {
@@ -499,6 +500,10 @@ export async function removeWorktree(repository: string, worktree: AgentWorktree
 	}
 	if (deleteBranch && await branchExists(repository, worktree.branch).catch(() => false)) {
 		await git(repository, ['branch', '-D', worktree.branch]);
+	}
+	if (deleteBranch) {
+		// What Test First kept for the branch's approved tests goes with it; most branches have none.
+		await git(repository, ['update-ref', '-d', testFirstRef(worktree.branch)]).catch(() => undefined);
 	}
 }
 

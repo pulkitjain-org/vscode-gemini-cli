@@ -168,7 +168,7 @@ export class AgentStarts {
 	 * `text` unless it is empty. Resolves with its id; undefined when its
 	 * branch could not be made (the user has been told).
 	 */
-	async startTeamAgent(options: { readonly folder: string; readonly title: string; readonly text: string; readonly branch?: string; readonly worktree?: AgentWorktree; readonly mode?: string }): Promise<string | undefined> {
+	async startTeamAgent(options: { readonly folder: string; readonly title: string; readonly text: string; readonly branch?: string; readonly worktree?: AgentWorktree; readonly mode?: string; readonly testFirst?: string }): Promise<string | undefined> {
 		let worktree = options.worktree;
 		// A checkout made for the flow (a review, a release merge) is GeminiCode's own, never trusted for the repository: no question.
 		const trusted = !!worktree || await this.host.trust.ask(options.folder);
@@ -185,6 +185,10 @@ export class AgentStarts {
 		const agent = this.model.addAgent(workspace.id, options.title, worktree);
 		// Named by the flow, so the first prompt doesn't rename it.
 		this.model.rename(agent.id, options.title);
+		if (options.testFirst) {
+			// Test First on ticket `testFirst`: its Verify row asks for the tests' approval from the first turn's end.
+			this.model.setTestFirst(agent.id, { key: options.testFirst, stage: 'tests' });
+		}
 		const live = this.host.start(agent, worktree?.cwd ?? options.folder);
 		if (options.mode) {
 			live.session.client.setModeOnNextSession(options.mode);

@@ -48,8 +48,8 @@ export interface ChangedFileView {
 /** What the Try button does with the work of an agent on its own branch (`agents/tryChoices.ts`). */
 export type TryChoice = 'try' | 'merge' | 'mr';
 
-/** What the Verify row's buttons ask for: run the checks, stop them, send their failures to the agent, show their output, or flip "Keep going until checks pass". */
-export type VerifyAction = 'run' | 'stop' | 'send' | 'output' | 'goal';
+/** What the Verify row's buttons ask for: run the checks, stop them, send their failures to the agent, show their output, flip "Keep going until checks pass", or approve the tests of an agent started with Test First. */
+export type VerifyAction = 'run' | 'stop' | 'send' | 'output' | 'goal' | 'approve';
 
 /** The repository's checks on the agent's work (src/host/agents/agentVerifyState.ts): every word comes from the host. */
 export interface VerifyView {
@@ -57,8 +57,8 @@ export interface VerifyView {
 	readonly text: string;
 	readonly detail?: string;
 	readonly actions: readonly { readonly id: VerifyAction; readonly label: string; readonly tip?: string }[];
-	/** "Keep going until checks pass", and whether it is on. */
-	readonly goal: { readonly label: string; readonly tip: string; readonly on: boolean };
+	/** "Keep going until checks pass", and whether it is on. Left out while Test First's tests wait for approval: they are meant to fail. */
+	readonly goal?: { readonly label: string; readonly tip: string; readonly on: boolean };
 }
 
 export interface ChangesPanelView {

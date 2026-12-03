@@ -222,7 +222,7 @@ export class AgentFeatures {
 			// Take Back and Merge: tried work leaves the checkout quietly before the merge.
 			id => this.tries.takeBack(id, true),
 			// The checks' last result, in the question before the merge.
-			id => this.verifyState.view(id)?.text,
+			id => this.verifyState.view(id, this.host.model.agent(id)?.testFirst)?.text,
 			// Take finishes a plain agent: its copy and branch go, and it is archived.
 			id => this.host.finishAgent(id),
 			id => void this.host.view.open(id));
@@ -243,6 +243,8 @@ export class AgentFeatures {
 					} : undefined;
 				},
 				busy: id => !!host.live.get(id)?.activity.busy,
+				testFirst: id => host.model.agent(id)?.testFirst,
+				setTestFirst: (id, testFirst) => host.model.setTestFirst(id, testFirst),
 				send: (id, text) => {
 					const live = host.tabs.ensureLive(id);
 					// After a running turn, as a queued message goes.
@@ -306,7 +308,7 @@ export class AgentFeatures {
 		if (this.verifyState.peek(id)?.folder === undefined) {
 			void this.primeVerify(id);
 		}
-		return this.verifyState.view(id);
+		return this.verifyState.view(id, this.host.model.agent(id)?.testFirst);
 	}
 
 	verifyAct(id: string, action: VerifyAction): Promise<void> {
@@ -336,7 +338,9 @@ export class AgentFeatures {
 		const edited = !!entry.editedThisTurn;
 		// The agent may have changed the checks themselves this turn.
 		await this.primeVerify(id, edited);
-		if (entry.config && (entry.goal || (edited && entry.config.afterTurn === 'always'))) {
+		// Test First is asked for with the ticket: its tests, and then the work against them, are run without asking each time.
+		const testsWritten = edited && !!this.host.model.agent(id)?.testFirst;
+		if (entry.config && (entry.goal || testsWritten || (edited && entry.config.afterTurn === 'always'))) {
 			await this.verify.turnEnded(id, edited);
 		}
 	}

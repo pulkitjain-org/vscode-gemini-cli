@@ -8,7 +8,12 @@
 // writes one task file per ticket into gemini/bench/tasks. See README.md.
 //
 //   node --experimental-transform-types gemini/bench/select.mts --jira <site> --jira-email <email> --jira-token <token>
-//     --gitlab <url> --gitlab-token <token> --jql '<jql>' --grader '<command>' [--max 30] [--min-lines 20] [--max-lines 400]
+//     --gitlab <url> --gitlab-token <token> --jql '<jql>' --grader '<command>' [--project <group/path>]
+//     [--max 30] [--min-lines 20] [--max-lines 400]
+//
+// --project names the GitLab project the tickets' merge requests are in. With
+// it a merge request is also found by its branch, which GitLab's search does
+// not read; without it the whole server is searched by title and description.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
@@ -18,7 +23,7 @@ const { values: args } = parseArgs({
 	options: {
 		jira: { type: 'string' }, 'jira-email': { type: 'string' }, 'jira-token': { type: 'string' },
 		gitlab: { type: 'string' }, 'gitlab-token': { type: 'string' },
-		jql: { type: 'string' }, grader: { type: 'string' },
+		jql: { type: 'string' }, grader: { type: 'string' }, project: { type: 'string' },
 		max: { type: 'string', default: '30' }, 'min-lines': { type: 'string', default: '20' }, 'max-lines': { type: 'string', default: '400' },
 		out: { type: 'string', default: path.join(import.meta.dirname, 'tasks') },
 	},
@@ -63,9 +68,29 @@ function adfToText(node: unknown): string {
 }
 
 interface Issue { key: string; fields: { summary: string; description?: unknown } }
-interface Mr { iid: number; project_id: number; state: string; title: string; source_branch: string; web_url: string; diff_refs?: { base_sha: string }; sha: string }
+interface Mr { iid: number; project_id: number; state: string; title: string; description?: string; source_branch: string; web_url: string; diff_refs?: { base_sha: string }; sha: string }
 interface Diff { new_path: string; diff: string }
 
+/** The merged merge requests of --project, read once: each is matched to its ticket by title, branch or description. */
+async function projectMrs(): Promise<Mr[]> {
+	const all: Mr[] = [];
+	for (let page = 1; page <= 10; page++) {
+		const some = await get<Mr[]>(`${mrsUrl}?state=merged&per_page=100&page=${page}`, gitlabHeaders);
+		all.push(...some);
+		if (some.length < 100) {
+			break;
+		}
+	}
+	return all;
+}
+
+/** Whether `text` names ticket `key`, and not a longer one: ABC-2 is not in ABC-20. */
+function names(text: string | undefined, key: string): boolean {
+	return new RegExp(`(^|[^A-Za-z0-9])${key}(?![0-9])`, 'i').test(text ?? '');
+}
+
+const mrsUrl = args.project ? `${gitlab}/api/v4/projects/${encodeURIComponent(args.project.replace(/^\/+|\/+$/g, ''))}/merge_requests` : `${gitlab}/api/v4/merge_requests`;
+const inProject = args.project ? await projectMrs() : undefined;
 const search = await get<{ issues: Issue[] }>(`${jira}/rest/api/3/search/jql`, jiraHeaders, { method: 'POST', body: JSON.stringify({ jql: args.jql, fields: ['summary', 'description'], maxResults: 200 }) });
 mkdirSync(args.out!, { recursive: true });
 let kept = 0;
@@ -73,11 +98,23 @@ for (const issue of search.issues) {
 	if (kept >= Number(args.max)) {
 		break;
 	}
-	// The merged merge request that names the ticket in its branch or title.
-	const mrs = await get<Mr[]>(`${gitlab}/api/v4/merge_requests?scope=all&state=merged&search=${encodeURIComponent(issue.key)}&in=title&per_page=5`, gitlabHeaders).catch(() => []);
-	const mr = mrs.find(m => m.title.includes(issue.key) || m.source_branch.toUpperCase().includes(issue.key)) ?? mrs[0];
-	if (!mr?.diff_refs?.base_sha) {
-		console.log(`${issue.key}: no merged merge request, skipped`);
+	// The merged merge request that names the ticket in its title, branch or description.
+	let found: Mr | undefined;
+	try {
+		const mrs = inProject ?? await get<Mr[]>(`${mrsUrl}?scope=all&state=merged&search=${encodeURIComponent(issue.key)}&in=title,description&per_page=20`, gitlabHeaders);
+		found = mrs.find(m => names(m.title, issue.key) || names(m.source_branch, issue.key)) ?? mrs.find(m => names(m.description, issue.key));
+	} catch (err) {
+		console.log(`${issue.key}: GitLab's search failed (${err instanceof Error ? err.message : String(err)}), skipped`);
+		continue;
+	}
+	if (!found) {
+		console.log(`${issue.key}: no merged merge request names it, skipped`);
+		continue;
+	}
+	// A list leaves out diff_refs: the merge request itself has the commit it started from.
+	const mr = await get<Mr>(`${gitlab}/api/v4/projects/${found.project_id}/merge_requests/${found.iid}`, gitlabHeaders);
+	if (!mr.diff_refs?.base_sha) {
+		console.log(`${issue.key}: !${mr.iid} has no base commit, skipped`);
 		continue;
 	}
 	const diffs = await get<Diff[]>(`${gitlab}/api/v4/projects/${mr.project_id}/merge_requests/${mr.iid}/diffs?per_page=100`, gitlabHeaders);

@@ -21,6 +21,8 @@ import * as path from 'node:path';
 import { protectedAmong } from './checksConfig';
 import { stopProcessGroup } from './processStop';
 import { OutputTail } from './runCommands';
+import { testFirstRef, type TestFirstState } from './testFirst';
+import { maxReportBytes, parseJUnit, summarizeTests, type TestCase } from './testReport';
 import { allPassed, verifyStatus, type CheckRun, type VerifyResult } from './verify';
 import { changedFiles, snapshotTree } from './worktreeApply';
 
@@ -103,7 +105,7 @@ function copy(args: readonly string[]): Promise<void> {
  * its own, so nothing a check does there can reach the agent's branch.
  * Returns the folder; the caller removes it.
  */
-export async function scratchWithOriginals(top: string, base: string, files: readonly string[]): Promise<string> {
+export async function scratchWithOriginals(top: string, base: string, files: readonly string[], also?: { readonly base: string; readonly files: readonly string[] }): Promise<string> {
 	const parent = await fs.mkdtemp(path.join(os.tmpdir(), 'geminicode-verify-'));
 	const scratch = path.join(parent, path.basename(top));
 	try {
@@ -113,14 +115,16 @@ export async function scratchWithOriginals(top: string, base: string, files: rea
 			await copy(['-R', top, scratch]);
 		});
 		await fs.rm(path.join(scratch, '.git'), { recursive: true, force: true });
-		for (const file of files) {
-			const target = path.join(scratch, file);
-			const original = await git(top, ['show', `${base}:${file}`]).catch(() => undefined);
-			if (original === undefined) {
-				await fs.rm(target, { force: true });
-			} else {
-				await fs.mkdir(path.dirname(target), { recursive: true });
-				await fs.writeFile(target, original);
+		for (const from of [{ base, files }, ...also ? [also] : []]) {
+			for (const file of from.files) {
+				const target = path.join(scratch, file);
+				const original = await git(top, ['show', `${from.base}:${file}`]).catch(() => undefined);
+				if (original === undefined) {
+					await fs.rm(target, { force: true });
+				} else {
+					await fs.mkdir(path.dirname(target), { recursive: true });
+					await fs.writeFile(target, original);
+				}
 			}
 		}
 		return scratch;
@@ -138,42 +142,133 @@ export interface VerifyOptions {
 	readonly protected: readonly string[];
 	/** The commit the agent started from; without one there is no second pass. */
 	readonly base?: string;
+	/** Where the commands write JUnit XML (checksConfig.ts), relative to the top folder. */
+	readonly report?: readonly string[];
+	/** The agent was started with Test First: before approval there is one pass, which should fail; after it, the approved tests are the originals of their files. */
+	readonly testFirst?: TestFirstState;
 	readonly signal?: AbortSignal;
 	readonly onOutput?: (text: string) => void;
 	readonly timeoutMs?: number;
 	readonly now?: () => number;
 }
 
-/** Runs the checks on the folder as it is and, when they pass and the agent changed protected files, again with those files put back. */
+/**
+ * The test cases in the reports under `top` that were written since `since`:
+ * an older file is another run's. Undefined when no report is named or none
+ * is fresh, so a result never shows another run's names.
+ */
+export async function readReports(top: string, report: readonly string[] | undefined, since: number): Promise<TestCase[] | undefined> {
+	let cases: TestCase[] | undefined;
+	for (const named of report ?? []) {
+		const target = path.join(top, named);
+		const stat = await fs.stat(target).catch(() => undefined);
+		const files = !stat ? [] : stat.isDirectory()
+			? (await fs.readdir(target).catch(() => [])).filter(each => each.endsWith('.xml')).sort().map(each => path.join(target, each))
+			: [target];
+		for (const file of files) {
+			const info = await fs.stat(file).catch(() => undefined);
+			if (!info?.isFile() || info.mtimeMs < since || info.size > maxReportBytes) {
+				continue;
+			}
+			const xml = await fs.readFile(file, 'utf8').catch(() => undefined);
+			if (xml !== undefined) {
+				(cases ??= []).push(...parseJUnit(xml));
+			}
+		}
+	}
+	return cases;
+}
+
+/**
+ * Runs the checks on the folder as it is and, when they pass and the agent
+ * changed protected files, again with those files put back. For an agent
+ * started with Test First: before its tests are approved there is one pass,
+ * and the result names the test files it wrote; after, the approved tests
+ * are put back as approved, not as the base has them (it has none).
+ */
 export async function verifyFolder(options: VerifyOptions): Promise<VerifyResult> {
-	const { folder, commands, signal, onOutput } = options;
+	const { folder, commands, signal, onOutput, testFirst } = options;
+	const now = options.now ?? Date.now;
 	const top = String(await git(folder, ['rev-parse', '--show-toplevel'])).trim();
 	const tree = await snapshotTree(top);
+	// A file system's clock is coarser than ours.
+	let since = Date.now() - 1000;
 	const runs = await runChecks(commands, top, signal, onOutput, options.timeoutMs);
-	let protectedChanged: string[] = [];
-	let originalRuns: CheckRun[] | undefined;
+	const cases = await readReports(top, options.report, since);
+	const baseTree = options.base && !signal?.aborted ? String(await git(top, ['rev-parse', `${options.base}^{tree}`])).trim() : undefined;
+	const changed = baseTree ? await changedFiles(top, baseTree, tree) : [];
+	if (testFirst?.stage === 'tests') {
+		const testFiles = protectedAmong(changed, options.protected);
+		const stopped = Boolean(signal?.aborted) || runs.length === 0;
+		return {
+			status: verifyStatus(runs, undefined, stopped), tree, at: now(), runs, protectedChanged: [],
+			testFiles, outsideTests: changed.filter(file => !testFiles.includes(file)),
+			...cases ? { tests: summarizeTests(cases, { newFiles: testFiles }) } : {},
+		};
+	}
+	const approved = testFirst?.stage === 'approved' && testFirst.tree ? { base: testFirst.tree, files: testFirst.files ?? [] } : undefined;
+	let approvedTouched: string[] = [];
 	let overlaySkipped: string | undefined;
-	if (allPassed(runs) && options.base && !signal?.aborted) {
-		const baseTree = String(await git(top, ['rev-parse', `${options.base}^{tree}`])).trim();
-		protectedChanged = protectedAmong(await changedFiles(top, baseTree, tree), options.protected);
-		if (protectedChanged.length) {
-			let scratch: string | undefined;
-			try {
-				onOutput?.(`\n# Again with the original version of ${protectedChanged.length} protected file${protectedChanged.length === 1 ? '' : 's'}\n`);
-				scratch = await scratchWithOriginals(top, options.base, protectedChanged);
-				originalRuns = await runChecks(commands, scratch, signal, onOutput, options.timeoutMs);
-			} catch (err) {
-				overlaySkipped = err instanceof Error ? err.message : String(err);
-			} finally {
-				if (scratch) {
-					await fs.rm(path.dirname(scratch), { recursive: true, force: true }).catch(() => undefined);
-				}
+	if (approved && !signal?.aborted) {
+		try {
+			const touched = await changedFiles(top, approved.base, tree);
+			approvedTouched = approved.files.filter(file => touched.includes(file));
+		} catch (err) {
+			overlaySkipped = err instanceof Error ? err.message : String(err);
+		}
+	}
+	// The approved tests are new since the base: put back as the base has them, they would be deleted.
+	const fromBase = protectedAmong(changed, options.protected).filter(file => !approved?.files.includes(file));
+	// As before Test First: a run that failed says nothing of the protected files, but always which approved tests were touched.
+	const protectedChanged = allPassed(runs) ? [...fromBase, ...approvedTouched] : approvedTouched;
+	let originalRuns: CheckRun[] | undefined;
+	let originalCases: TestCase[] | undefined;
+	if (allPassed(runs) && options.base && !signal?.aborted && protectedChanged.length) {
+		let scratch: string | undefined;
+		try {
+			onOutput?.(`\n# Again with the original version of ${protectedChanged.length} protected file${protectedChanged.length === 1 ? '' : 's'}\n`);
+			scratch = await scratchWithOriginals(top, options.base, fromBase, approved && { base: approved.base, files: approvedTouched });
+			since = Date.now() - 1000;
+			// The copy carries the first pass's reports: they must not be read as this pass's.
+			for (const named of options.report ?? []) {
+				await fs.rm(path.join(scratch, named), { recursive: true, force: true });
+			}
+			originalRuns = await runChecks(commands, scratch, signal, onOutput, options.timeoutMs);
+			originalCases = await readReports(scratch, options.report, since);
+		} catch (err) {
+			overlaySkipped = err instanceof Error ? err.message : String(err);
+		} finally {
+			if (scratch) {
+				await fs.rm(path.dirname(scratch), { recursive: true, force: true }).catch(() => undefined);
 			}
 		}
 	}
 	const stopped = Boolean(signal?.aborted) || runs.length === 0;
+	const named = approved && testFirst?.named ? { named: testFirst.named } : {};
 	return {
-		status: verifyStatus(runs, originalRuns, stopped), tree, at: (options.now ?? Date.now)(), runs, protectedChanged,
+		status: verifyStatus(runs, originalRuns, stopped), tree, at: now(), runs, protectedChanged,
 		...originalRuns ? { originalRuns } : {}, ...overlaySkipped ? { overlaySkipped } : {},
+		...cases ? { tests: summarizeTests(cases, named) } : {},
+		...originalCases ? { originalTests: summarizeTests(originalCases, named) } : {},
+		...approved ? { approvedTouched } : {},
 	};
+}
+
+/**
+ * Approves the tests an agent started with Test First wrote: the protected
+ * files it changed since `base`, as they are in its folder now. The tree
+ * that holds them is kept by a ref named after the agent's `branch`
+ * (`testFirstRef`), so a later run can put them back however long the work
+ * takes; removing the branch removes it. `files` is empty when it wrote
+ * none, and then nothing is kept.
+ */
+export async function approveTests(folder: string, base: string, patterns: readonly string[], branch?: string): Promise<{ readonly files: string[]; readonly tree: string }> {
+	const top = String(await git(folder, ['rev-parse', '--show-toplevel'])).trim();
+	const tree = await snapshotTree(top);
+	const baseTree = String(await git(top, ['rev-parse', `${base}^{tree}`])).trim();
+	const files = protectedAmong(await changedFiles(top, baseTree, tree), patterns);
+	if (files.length && branch) {
+		await git(top, ['update-ref', testFirstRef(branch), tree]);
+	}
+	return { files, tree };
 }

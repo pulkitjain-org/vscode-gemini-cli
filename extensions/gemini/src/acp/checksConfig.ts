@@ -27,6 +27,8 @@ export interface ChecksConfig {
 	/** Globs, relative to the repository's top folder, of the files whose original version counts. */
 	readonly protected: readonly string[];
 	readonly afterTurn: AfterTurn;
+	/** Where the commands write JUnit XML, relative to the repository's top folder: files, or folders whose .xml files are read. Without it a result has no test names. */
+	readonly report?: readonly string[];
 }
 
 /** How many commands a repository may name, and how long one may be: what a consent dialog can show whole. */
@@ -63,7 +65,9 @@ export function checksConfig(raw: unknown): ChecksConfig | undefined {
 	}
 	const named = strings(o.protected, 200).slice(0, 100);
 	const afterTurn = o.afterTurn === 'always' || o.afterTurn === 'never' ? o.afterTurn : 'ask';
-	return { commands, protected: named.length ? named : defaultProtected(), afterTurn };
+	// Inside the repository only: a report is read, and one path here must not name a file elsewhere.
+	const report = strings(o.report, 200).filter(each => !each.startsWith('/') && !each.split(/[\\/]/).includes('..')).slice(0, 8);
+	return { commands, protected: named.length ? named : defaultProtected(), afterTurn, ...report.length ? { report } : {} };
 }
 
 /** A glob as a pattern: `**` crosses folders, `*` and `?` stay in one, `{a,b}` is either. */

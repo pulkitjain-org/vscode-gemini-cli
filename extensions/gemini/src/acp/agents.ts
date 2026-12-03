@@ -8,6 +8,7 @@
 // can move onto it later. Plain data, so the host can persist it as JSON.
 
 import { randomUUID } from 'node:crypto';
+import { isTestFirstState, type TestFirstState } from './testFirst';
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import type { ChangeTotals } from './agentChanges';
@@ -45,6 +46,8 @@ export interface AgentRecord {
 	readonly project?: AgentProjectRole;
 	/** The last checks run on the agent's branch, in a line, for Open Merge Request's attachment; kept across restarts. */
 	readonly checks?: { readonly summary: string; readonly at: number };
+	/** Started on a ticket with Test First: where it stands (testFirst.ts). */
+	readonly testFirst?: TestFirstState;
 	/** The agent this one was forked from (Fork Agent), which it is listed under. */
 	readonly forkedFrom?: AgentFork;
 	/**
@@ -525,6 +528,11 @@ export class AgentsModel {
 		this.update(id, a => ({ ...a, checks: { summary, at: this.now() } }));
 	}
 
+	/** Where an agent started with Test First stands; undefined ends it. */
+	setTestFirst(id: string, testFirst: TestFirstState | undefined): void {
+		this.update(id, a => ({ ...a, testFirst }));
+	}
+
 	/** Keeps the model the user picked in a project's chat, so the coordinator reopens on it. */
 	setCoordinatorModel(id: string, model: string): void {
 		const project = this.agent(id)?.project;
@@ -714,5 +722,6 @@ function isAgentRecord(value: unknown): value is AgentRecord {
 		&& (a.worktree === undefined || (typeof a.worktree.folder === 'string' && typeof a.worktree.cwd === 'string' && typeof a.worktree.branch === 'string' && typeof a.worktree.base === 'string'))
 		&& (a.repos === undefined || (Array.isArray(a.repos) && a.repos.every(r => typeof r?.key === 'string' && typeof r.folder === 'string' && typeof r.repository === 'string' && typeof r.branch === 'string')))
 		&& (a.forkedFrom === undefined || (typeof a.forkedFrom.agent === 'string' && typeof a.forkedFrom.at === 'number' && (a.forkedFrom.sharedFolder === undefined || (typeof a.forkedFrom.sharedFolder === 'string' && path.isAbsolute(a.forkedFrom.sharedFolder)))))
+		&& (a.testFirst === undefined || isTestFirstState(a.testFirst))
 		&& (a.project === undefined || (a.project.role === 'coordinator' && (a.project.model === undefined || typeof a.project.model === 'string')) || (a.project.role === 'thread' && typeof a.project.coordinator === 'string'));
 }

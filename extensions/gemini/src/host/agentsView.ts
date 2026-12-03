@@ -588,7 +588,7 @@ export class AgentsView implements vscode.Disposable {
 	}
 
 	/** Starts an agent for the team flows, named `title`; resolves with its id, or undefined when its branch could not be made. */
-	startTeamAgent(options: { readonly folder: string; readonly title: string; readonly text: string; readonly branch?: string; readonly worktree?: AgentWorktree; readonly mode?: string }): Promise<string | undefined> {
+	startTeamAgent(options: { readonly folder: string; readonly title: string; readonly text: string; readonly branch?: string; readonly worktree?: AgentWorktree; readonly mode?: string; readonly testFirst?: string }): Promise<string | undefined> {
 		return this.starts.startTeamAgent(options);
 	}
 

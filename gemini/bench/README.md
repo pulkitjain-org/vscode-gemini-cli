@@ -36,7 +36,7 @@ node --experimental-transform-types gemini/bench/select.mts \
   --grader 'npm ci && npm test' --max 30
 ```
 
-It keeps tickets whose merge request merged, changed between 20 and 400 lines (`--min-lines` and `--max-lines` change the range), and touched at least one test file. Read each task file before keeping it: a ticket written for a person may need a line of context an agent will not have.
+It keeps tickets whose merge request merged, changed between 20 and 400 lines (`--min-lines` and `--max-lines` change the range), and touched at least one test file. A merge request is the ticket's when its title or description names the ticket. Add `--project group/path` when the team names the ticket only in the branch: GitLab's search does not read branch names, so the script then reads that project's merged merge requests and matches each by title, branch or description. Read each task file before keeping it: a ticket written for a person may need a line of context an agent will not have.
 
 ### Tasks from this repository
 

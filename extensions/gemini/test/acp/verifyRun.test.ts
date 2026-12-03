@@ -8,9 +8,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { defaultProtected } from '../../src/acp/checksConfig';
-import { runChecks, verifyFolder } from '../../src/acp/verifyRun';
+import { testFirstRef } from '../../src/acp/testFirst';
+import { approveTests, readReports, runChecks, verifyFolder } from '../../src/acp/verifyRun';
 import { snapshotTree } from '../../src/acp/worktreeApply';
-import { commitAll, git } from '../../src/acp/worktrees';
+import { commitAll, createWorktreeAt, git, removeWorktree } from '../../src/acp/worktrees';
 
 let root: string;
 let repo: string;
@@ -110,5 +111,99 @@ describe('running a repository\'s checks', () => {
 	it('stops a command that runs past its time', async () => {
 		const result = await verify({ commands: ['sleep 30'], timeoutMs: 200 });
 		expect([result.status, result.runs[0].exitCode, result.runs[0].lines.at(-1)]).toEqual(['failed', -1, 'Stopped after 0 minutes.']);
+	});
+});
+
+// A repository whose check runs every test/*.t file (a line each: the file that must exist) and writes a JUnit report.
+const suite = 'sh run-tests.sh';
+const runner = [
+	'fail=0',
+	'echo "<testsuite>" > report.xml',
+	'for t in test/*.t; do',
+	'  if [ -e "$(cat "$t")" ]; then echo "<testcase classname=\\"$t\\" name=\\"exists\\"/>" >> report.xml',
+	'  else echo "<testcase classname=\\"$t\\" name=\\"exists\\"><failure/></testcase>" >> report.xml; fail=1; fi',
+	'done',
+	'echo "</testsuite>" >> report.xml',
+	'exit $fail',
+].join('\n');
+
+describe('Test First', () => {
+	const options = { commands: [suite], protected: ['test/**'], report: ['report.xml'] };
+	beforeEach(async () => {
+		await fs.writeFile(path.join(repo, 'run-tests.sh'), runner);
+		await fs.writeFile(path.join(repo, 'test', 'total.t'), 'total.txt\n');
+		await fs.writeFile(path.join(repo, '.gitignore'), 'deps/\nreport.xml\n');
+		await commitAll(repo, 'A runner that reports');
+		base = String(await git(repo, ['rev-parse', 'HEAD'])).trim();
+	});
+
+	it('runs the new tests once, and says which fail, which already pass and what else changed', async () => {
+		await fs.writeFile(path.join(repo, 'test', 'gift.t'), 'gift.txt\n');
+		await fs.writeFile(path.join(repo, 'test', 'again.t'), 'total.txt\n');
+		await fs.writeFile(path.join(repo, 'notes.md'), 'not a test\n');
+		const result = await verify({ ...options, testFirst: { key: 'A-1', stage: 'tests' } });
+		expect([result.status, result.originalRuns, result.testFiles, result.outsideTests, result.tests]).toEqual([
+			'failed', undefined, ['test/again.t', 'test/gift.t'], ['notes.md'],
+			{ passed: 2, skipped: 0, failed: ['test/gift.t > exists'], failedCount: 1, alreadyPass: ['test/again.t > exists'] },
+		]);
+	});
+
+	it('keeps the approved tests, and puts them back when the agent changed them to pass', async () => {
+		await fs.writeFile(path.join(repo, 'test', 'gift.t'), 'gift.txt\n');
+		const approved = await approveTests(repo, base, options.protected, 'ACME-1-gift');
+		const testFirst = { key: 'A-1', stage: 'approved' as const, files: approved.files, tree: approved.tree, named: ['test/gift.t > exists'] };
+		expect([approved.files, String(await git(repo, ['rev-parse', testFirstRef('ACME-1-gift')])).trim()]).toEqual([['test/gift.t'], approved.tree]);
+
+		// Not built yet: the approved test fails, and nothing was touched.
+		const red = await verify({ ...options, testFirst });
+		expect([red.status, red.approvedTouched, red.tests?.named]).toEqual(['failed', [], { passed: 0, failed: ['test/gift.t > exists'], missing: [] }]);
+
+		// Built: it passes in one pass, the approved test among them.
+		await fs.writeFile(path.join(repo, 'gift.txt'), 'hello\n');
+		const green = await verify({ ...options, testFirst });
+		expect([green.status, green.originalRuns, green.protectedChanged, green.tests?.named]).toEqual(['passed', undefined, [], { passed: 1, failed: [], missing: [] }]);
+
+		// Not built, and the test changed to ask for something that exists: only the agent's version passes.
+		await fs.rm(path.join(repo, 'gift.txt'));
+		await fs.writeFile(path.join(repo, 'test', 'gift.t'), 'total.txt\n');
+		const weakened = await verify({ ...options, testFirst });
+		expect([weakened.status, weakened.approvedTouched, weakened.protectedChanged, weakened.tests?.named?.passed, weakened.originalTests?.named]).toEqual([
+			'weakened', ['test/gift.t'], ['test/gift.t'], 1, { passed: 0, failed: ['test/gift.t > exists'], missing: [] },
+		]);
+		// The agent's folder is as it left it.
+		expect(await fs.readFile(path.join(repo, 'test', 'gift.t'), 'utf8')).toBe('total.txt\n');
+	});
+
+	it('approves nothing when the agent wrote no test, and keeps nothing', async () => {
+		await fs.writeFile(path.join(repo, 'notes.md'), 'questions\n');
+		const approved = await approveTests(repo, base, options.protected, 'ACME-1-gift');
+		expect([approved.files, await git(repo, ['rev-parse', '--verify', '--quiet', testFirstRef('ACME-1-gift')]).then(() => 'kept', () => 'nothing')]).toEqual([[], 'nothing']);
+	});
+
+	it('removes what it kept when the agent\'s branch is removed', async () => {
+		const folder = path.join(root, 'copy');
+		const worktree = await createWorktreeAt(repo, 'ACME-2-note', folder);
+		await fs.writeFile(path.join(folder, 'test', 'note.t'), 'note.txt\n');
+		await approveTests(folder, base, options.protected, worktree.branch);
+		const kept = () => git(repo, ['rev-parse', '--verify', '--quiet', testFirstRef(worktree.branch)]).then(() => true, () => false);
+		expect(await kept()).toBe(true);
+		await removeWorktree(repo, worktree, true);
+		expect(await kept()).toBe(false);
+	});
+
+	it('reads only the reports this run wrote, from a file or a folder of them', async () => {
+		const reports = path.join(repo, 'reports');
+		await fs.mkdir(reports);
+		await fs.writeFile(path.join(reports, 'a.xml'), '<testsuite><testcase name="fresh"/></testsuite>');
+		await fs.writeFile(path.join(reports, 'old.xml'), '<testsuite><testcase name="old"/></testsuite>');
+		await fs.writeFile(path.join(reports, 'notes.txt'), '<testcase name="not xml"/>');
+		const hourAgo = new Date(Date.now() - 3_600_000);
+		await fs.utimes(path.join(reports, 'old.xml'), hourAgo, hourAgo);
+		expect([
+			await readReports(repo, ['reports'], Date.now() - 60_000),
+			await readReports(repo, ['reports/old.xml'], Date.now() - 60_000),
+			await readReports(repo, ['missing.xml'], 0),
+			await readReports(repo, undefined, 0),
+		]).toEqual([[{ name: 'fresh', status: 'passed' }], undefined, undefined, undefined]);
 	});
 });

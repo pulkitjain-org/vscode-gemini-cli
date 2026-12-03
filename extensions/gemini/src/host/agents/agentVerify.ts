@@ -19,7 +19,8 @@ import { defaultProtected } from '../../acp/checksConfig';
 import { rememberSetupScript, setupScriptConsent } from '../../acp/setupConsent';
 import { teamDefaultsFile } from '../../acp/teamDefaults';
 import { failedRun, failurePrompt, nextRound, roundLimit, type VerifyResult } from '../../acp/verify';
-import { verifyFolder } from '../../acp/verifyRun';
+import { testFirstBuildPrompt, type TestFirstState } from '../../acp/testFirst';
+import { approveTests, verifyFolder } from '../../acp/verifyRun';
 import { startOf } from '../../acp/worktreeApply';
 import type { VerifyAction } from '../panelProtocol';
 import type { AgentVerifyState, VerifyEntry } from './agentVerifyState';
@@ -40,6 +41,9 @@ export interface AgentVerifyHost {
 	readonly globalState: vscode.Memento;
 	place(id: string): VerifyPlace | undefined;
 	busy(id: string): boolean;
+	/** Where agent `id`, started with Test First, stands; and keeping where it stands now. */
+	testFirst(id: string): TestFirstState | undefined;
+	setTestFirst(id: string, testFirst: TestFirstState): void;
 	/** Sends `text` to the agent as a turn of its own, after a running one; false when it has no chat here. */
 	send(id: string, text: string): boolean;
 	/** The editor's errors in the files changed in `folder`, in a few lines, when it has any. */
@@ -86,6 +90,8 @@ export class AgentVerify implements vscode.Disposable {
 					void vscode.window.showInformationMessage(vscode.l10n.t("Open the agent's chat to send it the failures."));
 				}
 				return;
+			case 'approve':
+				return this.approve(id);
 			case 'goal':
 				entry.goal = entry.goal ? undefined : { rounds: 0 };
 				entry.note = undefined;
@@ -167,15 +173,63 @@ export class AgentVerify implements vscode.Disposable {
 		if (!entry?.config || entry.stop) {
 			return;
 		}
-		if (entry.goal) {
+		if (this.host.testFirst(id)?.stage === 'tests') {
+			// The tests it just wrote: run them now, so the row says whether they fail before it asks for approval.
+			if (edited) {
+				await this.run(id, true);
+			}
+		} else if (entry.goal) {
 			if (edited || !entry.result || entry.stale) {
 				await this.run(id, true);
 			} else if (entry.result.status !== 'passed') {
 				entry.note = vscode.l10n.t("Stopped: the last round changed no file.");
 				this.host.changed(id);
 			}
-		} else if (edited && entry.config.afterTurn === 'always') {
+		} else if (edited && (entry.config.afterTurn === 'always' || this.host.testFirst(id))) {
 			await this.run(id, true);
+		}
+	}
+
+	/** Where the agent's branch started: what its tests are new since, and what the second pass compares with. An agent in the workspace folder: what is committed. */
+	private async base(place: VerifyPlace): Promise<string | undefined> {
+		return place.worktree ? startOf(place.worktree.repository, place.worktree.branch, place.worktree.base) : 'HEAD';
+	}
+
+	/** Approve Tests: the test files the agent wrote become the ones its work must pass, and it is told to build. */
+	private async approve(id: string): Promise<void> {
+		const entry = this.host.state.of(id);
+		const place = this.host.place(id);
+		const testFirst = this.host.testFirst(id);
+		if (!place || testFirst?.stage !== 'tests' || entry.stop) {
+			return;
+		}
+		if (this.host.busy(id)) {
+			void vscode.window.showInformationMessage(vscode.l10n.t("The agent is still working. Approve its tests when the turn ends."));
+			return;
+		}
+		let approved;
+		try {
+			const base = await this.base(place);
+			if (!base) {
+				throw new Error(vscode.l10n.t("where the agent's branch started is not known"));
+			}
+			approved = await approveTests(place.folder, base, entry.config?.protected ?? defaultProtected(), place.worktree?.branch);
+		} catch (err) {
+			void vscode.window.showErrorMessage(vscode.l10n.t("The tests could not be approved: {0}", err instanceof Error ? err.message : String(err)));
+			return;
+		}
+		if (!approved.files.length) {
+			void vscode.window.showInformationMessage(vscode.l10n.t("The agent changed no test file, so there is nothing to approve. Ask it in its chat to write the tests."));
+			return;
+		}
+		// The names come from a run of exactly these files; an older run's would be another version's.
+		const named = entry.result && entry.result.tree === approved.tree ? entry.result.tests?.failed : undefined;
+		this.host.setTestFirst(id, { key: testFirst.key, stage: 'approved', files: approved.files, tree: approved.tree, ...named?.length ? { named } : {} });
+		entry.result = undefined;
+		entry.note = undefined;
+		this.host.changed(id);
+		if (!this.host.send(id, testFirstBuildPrompt(testFirst.key, approved.files))) {
+			void vscode.window.showInformationMessage(vscode.l10n.t("The tests are approved. Open the agent's chat and tell it to build."));
 		}
 	}
 
@@ -190,6 +244,7 @@ export class AgentVerify implements vscode.Disposable {
 		if (!config || !place || entry.stop) {
 			return;
 		}
+		const testFirst = this.host.testFirst(id);
 		if (!vscode.workspace.isTrusted) {
 			entry.note = vscode.l10n.t("Checks run only in a trusted workspace.");
 			this.host.changed(id);
@@ -207,8 +262,11 @@ export class AgentVerify implements vscode.Disposable {
 		let result: VerifyResult | undefined;
 		try {
 			// The second pass compares with where the agent's branch started; an agent in the workspace folder, with what is committed.
-			const base = place.worktree ? await startOf(place.worktree.repository, place.worktree.branch, place.worktree.base) : 'HEAD';
-			result = await verifyFolder({ folder: place.folder, commands: config.commands, protected: config.protected, base, signal: abort.signal, onOutput: text => channel.append(text) });
+			const base = await this.base(place);
+			result = await verifyFolder({
+				folder: place.folder, commands: config.commands, protected: config.protected, base, signal: abort.signal, onOutput: text => channel.append(text),
+				...config.report ? { report: config.report } : {}, ...testFirst ? { testFirst } : {},
+			});
 		} catch (err) {
 			entry.note = vscode.l10n.t("The checks could not run: {0}", err instanceof Error ? err.message : String(err));
 			this.host.log(`Verify: ${entry.note}`);
@@ -221,7 +279,8 @@ export class AgentVerify implements vscode.Disposable {
 			channel.appendLine(`# ${result.status}`);
 		}
 		this.host.changed(id);
-		if (!result || result.status === 'stopped') {
+		// Tests that wait for approval are meant to fail: nothing to report to a coordinator, and no failures to send back.
+		if (!result || result.status === 'stopped' || testFirst?.stage === 'tests') {
 			return;
 		}
 		const failed = failedRun(result);
