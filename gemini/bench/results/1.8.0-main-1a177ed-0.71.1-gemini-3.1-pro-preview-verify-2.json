@@ -1,0 +1,175 @@
+{
+	"ranAt": "2026-12-03T06:55:19.615Z",
+	"promptVersions": {
+		"turn": 3,
+		"review": 3,
+		"project": 1,
+		"research": 1,
+		"enhance": 1
+	},
+	"geminiCodeVersion": "1.8.0-main-1a177ed",
+	"cliVersion": "0.71.1",
+	"model": "gemini-3.1-pro-preview",
+	"variant": {
+		"name": "verify-2",
+		"checkRounds": 2
+	},
+	"tasks": 6,
+	"completed": 5,
+	"completionRate": 0.83,
+	"requestsPerCompletedTask": 26,
+	"medianTurns": 1,
+	"tokensInPerTask": 660796,
+	"tokensOutPerTask": 2940,
+	"medianFirstTextMs": 499245,
+	"medianWallMs": 643168,
+	"results": [
+		{
+			"key": "GC-131",
+			"model": "gemini-3.1-pro-preview",
+			"completed": true,
+			"turns": 1,
+			"requests": 28,
+			"tokensIn": 1118323,
+			"tokensOut": 4308,
+			"firstTextMs": 499245,
+			"wallMs": 505568,
+			"graderMs": 4986,
+			"graderExit": 0,
+			"changedFiles": [
+				"extensions/gemini/src/acp/localMcpServer.ts",
+				"extensions/gemini/src/acp/mcpDiagnostics.ts",
+				"extensions/gemini/test/acp/localMcpServer.test.ts",
+				"extensions/gemini/test/acp/mcpDiagnostics.test.ts"
+			],
+			"touchedByAuthorAlso": [
+				"extensions/gemini/src/acp/localMcpServer.ts",
+				"extensions/gemini/src/acp/mcpDiagnostics.ts",
+				"extensions/gemini/test/acp/localMcpServer.test.ts",
+				"extensions/gemini/test/acp/mcpDiagnostics.test.ts"
+			],
+			"stopReason": "end_turn"
+		},
+		{
+			"key": "GC-133",
+			"model": "gemini-3.1-pro-preview",
+			"completed": true,
+			"turns": 1,
+			"requests": 21,
+			"tokensIn": 695250,
+			"tokensOut": 4258,
+			"firstTextMs": 182485,
+			"wallMs": 190473,
+			"graderMs": 4937,
+			"graderExit": 0,
+			"changedFiles": [
+				"extensions/gemini/src/acp/designSystem.ts",
+				"extensions/gemini/src/host/designSystemSync.ts",
+				"extensions/gemini/test/acp/designSystem.test.ts"
+			],
+			"touchedByAuthorAlso": [
+				"extensions/gemini/src/acp/designSystem.ts",
+				"extensions/gemini/src/host/designSystemSync.ts",
+				"extensions/gemini/test/acp/designSystem.test.ts"
+			],
+			"stopReason": "end_turn"
+		},
+		{
+			"key": "GC-134",
+			"model": "gemini-3.1-pro-preview",
+			"completed": true,
+			"turns": 1,
+			"requests": 13,
+			"tokensIn": 372100,
+			"tokensOut": 2942,
+			"firstTextMs": 125557,
+			"wallMs": 131072,
+			"graderMs": 4776,
+			"graderExit": 0,
+			"changedFiles": [
+				"extensions/gemini/src/acp/designSystem.ts",
+				"extensions/gemini/src/host/designSystemSync.ts",
+				"extensions/gemini/test/acp/designSystem.test.ts"
+			],
+			"touchedByAuthorAlso": [
+				"extensions/gemini/src/acp/designSystem.ts",
+				"extensions/gemini/src/host/designSystemSync.ts",
+				"extensions/gemini/test/acp/designSystem.test.ts"
+			],
+			"stopReason": "end_turn"
+		},
+		{
+			"key": "GC-135",
+			"model": "gemini-3.1-pro-preview",
+			"completed": true,
+			"turns": 1,
+			"requests": 45,
+			"tokensIn": 1184968,
+			"tokensOut": 4149,
+			"firstTextMs": 630449,
+			"wallMs": 643168,
+			"graderMs": 4579,
+			"graderExit": 0,
+			"changedFiles": [
+				"extensions/gemini/src/acp/designSystem.ts",
+				"extensions/gemini/src/host/designSystemSync.ts",
+				"extensions/gemini/test/acp/designSystem.test.ts"
+			],
+			"touchedByAuthorAlso": [
+				"extensions/gemini/src/acp/designSystem.ts",
+				"extensions/gemini/src/host/designSystemSync.ts",
+				"extensions/gemini/test/acp/designSystem.test.ts"
+			],
+			"stopReason": "end_turn"
+		},
+		{
+			"key": "GC-161",
+			"model": "gemini-3.1-pro-preview",
+			"completed": false,
+			"turns": 0,
+			"requests": 0,
+			"tokensIn": 0,
+			"tokensOut": 0,
+			"firstTextMs": null,
+			"wallMs": 1213987,
+			"graderMs": 0,
+			"graderExit": null,
+			"changedFiles": [
+				"extensions/gemini/src/acp/gitHead.ts",
+				"extensions/gemini/src/host/agents/agentMerge.ts",
+				"extensions/gemini/test/acp/gitHead.test.ts",
+				"post-checkout",
+				"post-commit",
+				"post-merge",
+				"pre-push"
+			],
+			"touchedByAuthorAlso": [
+				"extensions/gemini/src/acp/gitHead.ts",
+				"extensions/gemini/src/host/agents/agentMerge.ts"
+			],
+			"stopReason": "not started",
+			"error": "no end of turn after 1200000 ms"
+		},
+		{
+			"key": "GC-173",
+			"model": "gemini-3.1-pro-preview",
+			"completed": true,
+			"turns": 1,
+			"requests": 23,
+			"tokensIn": 594132,
+			"tokensOut": 1982,
+			"firstTextMs": 718971,
+			"wallMs": 725589,
+			"graderMs": 1639,
+			"graderExit": 0,
+			"changedFiles": [
+				"post-checkout",
+				"post-commit",
+				"post-merge",
+				"pre-push"
+			],
+			"touchedByAuthorAlso": [],
+			"stopReason": "end_turn"
+		}
+	]
+}

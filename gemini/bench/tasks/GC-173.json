@@ -1,0 +1,18 @@
+{
+	"key": "GC-173",
+	"repo": "https://github.com/pulkitjain-org/vscode-gemini-cli.git",
+	"baseSha": "5d8fe33f24aebd6a38b5c398f347efa0e0d7a046",
+	"prompt": "Clean Up offers to delete the change lists of agents that still exist\n\nEach agent's chat is saved as <id>.json in the agents folder of GeminiCode's global storage, and the list of files it changed beside it as <id>.changes.json. Clean Up (Settings, Storage) lists the files of agents that no longer exist as orphaned, to be removed.\n\nIt counts every <id>.changes.json as the file of a removed agent, because it takes the whole name before \".json\" as the agent's id. So it offers to delete the change list of every agent that still exists, and deleting them loses those agents' change counts.\n\nWanted: a change list belongs to its agent. It is orphaned only when that agent is gone, and kept when the agent is. The plan is built in extensions/gemini/src/acp/storageUsage.ts (cleanupPlan).\n\nThe code is in extensions/gemini (see AGENTS.md at the top of the repository). Fix it there, with a unit test beside the module's other tests in extensions/gemini/test/acp.",
+	"grader": {
+		"command": "git checkout -q 1a177ed7f09f21e1892acca86958da0f8b1bd3db -- extensions/gemini/test/acp/storageUsage.test.ts && cd extensions/gemini && pnpm install --frozen-lockfile --prefer-offline --silent && npx vitest run test/acp/storageUsage.test.ts",
+		"timeoutMs": 900000
+	},
+	"check": {
+		"command": "cd extensions/gemini && pnpm install --frozen-lockfile --prefer-offline --silent && npx tsc -p tsconfig.json --noEmit && npx vitest run test/acp/storageUsage.test.ts",
+		"timeoutMs": 900000
+	},
+	"touchedFiles": [
+		"extensions/gemini/src/acp/storageUsage.ts",
+		"extensions/gemini/test/acp/storageUsage.test.ts"
+	]
+}

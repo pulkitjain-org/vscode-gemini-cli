@@ -1,0 +1,19 @@
+{
+	"key": "GC-134",
+	"repo": "https://github.com/pulkitjain-org/vscode-gemini-cli.git",
+	"baseSha": "a18a888001f6831c0f35a11288de27c52f70680b",
+	"prompt": "Read design-system tokens frame by frame and stop on pages Figma hasn't loaded\n\nSync Design System reads each page's variables with get_variable_defs on the page itself, which leaves out the styles used inside instances: on a real design system it finds a fraction of the tokens. It should read the variables of each visible top-level frame of the page instead, up to 40 frames in all.\n\nThe Figma desktop app also gives a page it has not loaded since the file opened as an empty canvas, without an error, so pages synced that way lose all their components. The sync should stop and name those pages, so the user opens them in Figma and syncs again.\n\nAdd to extensions/gemini/src/acp/designSystem.ts and use from the sync (src/host/designSystemSync.ts):\n\n    export function pageParts(outline: string): { readonly empty: boolean; readonly frames: readonly string[] }\n\n- outline is a page's outline as Figma gives it (the XML that pageComponents already reads): a canvas node with its children.\n- empty is true when the page has nothing under its canvas node.\n- frames is the ids, in order, of the page's visible top-level containers: nodes of type frame, section, group or instance, directly under the canvas, without hidden=\"true\". Components (symbol), text and loose shapes are not containers.\n\nThe code is in extensions/gemini (see AGENTS.md at the top of the repository). Put the logic in the pure module named above, with a unit test beside the module's other tests in extensions/gemini/test/acp.",
+	"grader": {
+		"command": "git checkout -q 28ba5ccca1c390e783bd80cc1484ff30d4ff10f8 -- extensions/gemini/test/acp/designSystem.test.ts && cd extensions/gemini && npm ci --no-audit --no-fund --silent && npx vitest run test/acp/designSystem.test.ts",
+		"timeoutMs": 900000
+	},
+	"check": {
+		"command": "cd extensions/gemini && npm ci --no-audit --no-fund --silent && npx vitest run test/acp/designSystem.test.ts",
+		"timeoutMs": 900000
+	},
+	"touchedFiles": [
+		"extensions/gemini/src/acp/designSystem.ts",
+		"extensions/gemini/src/host/designSystemSync.ts",
+		"extensions/gemini/test/acp/designSystem.test.ts"
+	]
+}

@@ -1,0 +1,19 @@
+{
+	"key": "GC-133",
+	"repo": "https://github.com/pulkitjain-org/vscode-gemini-cli.git",
+	"baseSha": "34f3169611a26bf4f5aa23e4190632f19097d1e1",
+	"prompt": "Sync design-system pages whose Figma names end in a space\n\nSync Design System compares the page names in figma.designSystem.pages with Figma's page names exactly. The team file's names are trimmed, so a page whose name in Figma ends in a space, or has two spaces after its tree prefix, never matches and is left out without a word.\n\nWanted: names match regardless of case and of the spacing around and between their words. A named page the file does not have is reported to the user, and the other pages still sync.\n\nAdd to extensions/gemini/src/acp/designSystem.ts and use from the sync (src/host/designSystemSync.ts):\n\n    export function syncPages<P extends { readonly name: string; readonly hidden: boolean }>(pages: readonly P[], names: readonly string[] | undefined): { readonly wanted: P[]; readonly missing: string[] }\n\n- Without names (undefined or empty): wanted is every page that is not hidden, missing is empty.\n- With names: wanted is the pages whose name matches one of them, in the pages' order, hidden or not; missing is the names no page matches, as they were given.\n\nThe code is in extensions/gemini (see AGENTS.md at the top of the repository). Put the logic in the pure module named above, with a unit test beside the module's other tests in extensions/gemini/test/acp.",
+	"grader": {
+		"command": "git checkout -q a18a888001f6831c0f35a11288de27c52f70680b -- extensions/gemini/test/acp/designSystem.test.ts && cd extensions/gemini && npm ci --no-audit --no-fund --silent && npx vitest run test/acp/designSystem.test.ts",
+		"timeoutMs": 900000
+	},
+	"check": {
+		"command": "cd extensions/gemini && npm ci --no-audit --no-fund --silent && npx vitest run test/acp/designSystem.test.ts",
+		"timeoutMs": 900000
+	},
+	"touchedFiles": [
+		"extensions/gemini/src/acp/designSystem.ts",
+		"extensions/gemini/src/host/designSystemSync.ts",
+		"extensions/gemini/test/acp/designSystem.test.ts"
+	]
+}

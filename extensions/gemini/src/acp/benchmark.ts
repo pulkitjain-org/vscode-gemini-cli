@@ -371,6 +371,8 @@ async function runTask(task: BenchTask, repo: string, options: BenchOptions, env
 	} catch (err) {
 		error = err instanceof Error ? err.message : String(err);
 		promptMs = Date.now() - started;
+		// A turn that never ended still made its calls: keep the ones counted so far.
+		requests = Math.max(requests, agent?.requests() ?? 0);
 	} finally {
 		options.signal?.removeEventListener('abort', stop);
 		agent?.child.kill();

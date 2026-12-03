@@ -1,0 +1,9 @@
+[
+	{
+		"name": "base"
+	},
+	{
+		"name": "verify-2",
+		"checkRounds": 2
+	}
+]

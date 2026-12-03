@@ -38,6 +38,8 @@ extensions/gemini/
                     build-emoji-data.mts (the emoji picker's data), bench-run.mts (the benchmark outside
                     the app), and the measurements FINDINGS.md quotes: perf-real.mts (a real account),
                     perf-first-reply.mts and perf-threads.mts and probe-enhance.mts,
+                    probe-sandbox.mts (the CLI's sandboxes on macOS),
+                    bench-review.mts (what a reviewer costs on the benchmark's tasks),
                     and startup-log.mts, which reads the app's own startup lines across launches.
   test/             Vitest unit tests, a scripted fake ACP agent and MCP server, real-CLI tests,
                     performance budgets, and theme and webview tests.
@@ -937,7 +939,7 @@ Full auto-update would need a small update server. See [RELEASING.md](RELEASING.
 
 ## Security model
 
-ACP does **not** sandbox the agent. The CLI routes only its `read_file`, `write_file` and `edit` tools through the client's file requests. Its shell, `grep`, `glob` and `ls` tools run inside the CLI process with the user's permissions. Real containment needs the CLI's own `--sandbox` (Docker or Podman). It is not the default, because it would require a container runtime on every machine.
+ACP does **not** sandbox the agent. The CLI routes only its `read_file`, `write_file` and `edit` tools through the client's file requests. Its shell, `grep`, `glob` and `ls` tools run inside the CLI process with the user's permissions. The CLI has two sandboxes of its own, both Seatbelt on macOS. `--sandbox` wraps the whole process and does not work as GeminiCode runs the CLI. `security.toolSandboxing` wraps each shell command and does, with limits: it bounds what a command writes, not what it reads ([FINDINGS.md](FINDINGS.md#the-clis-sandboxes-on-macos)). Neither is on today.
 
 What keeps the user in control:
 
@@ -1159,7 +1161,9 @@ What upstream's AI needs only to run is left out of the app. Release builds dele
   - `perf-real.mts`: an agent's start, sessions and first reply on a real account;
   - `startup-log.mts`: the app's own "Startup:" and "Turn:" lines across launches, from the installed app's logs;
   - `perf-first-reply.mts`: the same against a stand-in API;
-  - `probe-enhance.mts`: Enhance prompt's routes.
+  - `probe-enhance.mts`: Enhance prompt's routes;
+  - `probe-sandbox.mts`: what the CLI's two sandboxes allow and refuse on macOS, against a stand-in API;
+  - `bench-review.mts`: the model calls and tokens of one review of each benchmark task's own change, on a real account.
 - **Time limits in tests** go through `test/timing.ts`: `medianMs` takes the middle of a few runs and `limitMs` widens a limit four times under CI, where a hosted runner is slower and shares its cores. A limit is there to catch work that became many times slower, never to measure a machine. A test that waits for work to finish waits for that work (a promise the test resolves, `waitFor`), never for a fixed time.
 - **Site checks** (`gemini/site/check-a11y.mts`, `check-lighthouse.mts`) run axe-core on every built page and Lighthouse on the landing and docs pages, in Gemini CI on the sample build and in the Pages workflow before a deploy.
 - **Theme tests** (`test/themes`) check that every text colour pair in GeminiCode Dark and Light reads at 4.5:1, and that nothing blurs.
