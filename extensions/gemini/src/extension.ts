@@ -262,6 +262,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		},
 		cloneOf: (project, gitlab, askFor) => teamFlows.get().cloneOf(project, gitlab, askFor === undefined ? undefined : { iid: askFor, purpose: 'review' }),
 		side: (mr, ticket, folder) => teamFlows.get().reviewSide(mr, ticket, folder),
+		inRepository, pages,
 	});
 	// A reviewer only reads, after a restart too: its writes would go out before the user chose what to post.
 	teamTools.readOnlyBy(agent => !!reviews.forAgent(agent));

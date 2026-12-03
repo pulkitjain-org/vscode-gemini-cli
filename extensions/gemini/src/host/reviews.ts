@@ -4,11 +4,12 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as vscode from 'vscode';
-import type { SavedReview } from '../acp/reviewStore';
+import { newReview, reviewKey, type SavedReview } from '../acp/reviewStore';
 import { draftCounts } from '../acp/reviewDraft';
 import { ReviewComments } from './reviewComments';
 import { ReviewDiffs } from './reviewDiffs';
-import { newReview, ReviewDeps, reviewKey, ReviewSession } from './reviewSession';
+import { extensionChunk } from './lazyFeature';
+import type { ReviewDeps, ReviewSession } from './reviewSession';
 
 /** How long after a review changes Home and the chat hear of it. */
 const changedDelayMs = 400;
@@ -48,6 +49,8 @@ export class Reviews implements vscode.Disposable {
 	private changedTimer: ReturnType<typeof setTimeout> | undefined;
 	private readonly disposables: vscode.Disposable[] = [this.diffs, this.comments, this.onDidChangeEmitter];
 	private readonly deps: ReviewDeps;
+	/** A review's page, threads and reviewer (reviewSession.ts), from dist/review.js the first time a review opens. */
+	private readonly chunk = extensionChunk<typeof import('../review')>('review');
 
 	constructor(deps: Omit<ReviewDeps, 'diffs' | 'comments' | 'changed' | 'ended' | 'removeReviewer' | 'removeReviewerNow'>) {
 		this.deps = {
@@ -164,7 +167,7 @@ export class Reviews implements vscode.Disposable {
 			await store.remove(project, iid);
 		}
 		if (saved) {
-			const session = this.add(new ReviewSession(saved, this.deps));
+			const session = this.add(new (this.chunk().ReviewSession)(saved, this.deps));
 			await session.show();
 			try {
 				await session.load();
@@ -181,7 +184,7 @@ export class Reviews implements vscode.Disposable {
 			// The user cancelled the question where their clone is: no review, and nothing to report.
 			return;
 		}
-		const session = this.add(new ReviewSession(await store.save(newReview(mr, clone)), this.deps));
+		const session = this.add(new (this.chunk().ReviewSession)(await store.save(newReview(mr, clone)), this.deps));
 		this.changed();
 		await session.show();
 		try {
