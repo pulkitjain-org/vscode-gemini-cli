@@ -78,11 +78,9 @@ async function repositoryFor(folder: string): Promise<GitRepository | undefined>
 		void showError(vscode.l10n.t("Git is not available. Enable the Git extension (git.enabled) and try again."));
 		return undefined;
 	}
-	const repository = await exports.getAPI(1).openRepository(vscode.Uri.file(folder));
-	if (!repository) {
-		void showError(vscode.l10n.t("{0} is not in a Git repository.", folder));
-	}
-	return repository ?? undefined;
+	// The git extension can decline a folder that is a repository (one it was told to ignore, or reached by a
+	// linked path such as /tmp): plain git answers then, and only a folder with no repository at all gets the notice.
+	return await exports.getAPI(1).openRepository(vscode.Uri.file(folder)) ?? agentFolderRepository(folder);
 }
 
 /** A local branch for the chat's branch menu. */

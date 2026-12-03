@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { describe, expect, it } from 'vitest';
-import { failedRun, failurePrompt, nextRound, roundLimit, runSeconds, verifyForReview, verifyStatus, type CheckRun, type VerifyResult } from '../../src/acp/verify';
+import { failedRun, failurePrompt, nextRound, roundLimit, runSeconds, verifyForReader, verifyForReview, verifyStatus, type CheckRun, type VerifyResult } from '../../src/acp/verify';
 
 const run = (command: string, exitCode: number, lines: string[] = [], ms = 1000): CheckRun => ({ command, exitCode, ms, lines, dropped: 0 });
 const result = (change: Partial<VerifyResult>): VerifyResult => ({ status: 'failed', tree: 't1', at: 1, runs: [], protectedChanged: [], ...change });
@@ -119,5 +119,10 @@ describe('what a second reader is told of the checks', () => {
 			'Weakened: the checks pass with the agent\'s changes to protected files and fail with the originals (`test`, exit 2).\nProtected files it changed: test/a.test.ts.\nThe end of its output:\nx',
 			undefined,
 		]);
+	});
+
+	it('tells a reader the result only when the checks ran on the files it reads', () => {
+		const passed = result({ status: 'passed', tree: 't1', runs: [run('test', 0)] });
+		expect([verifyForReader(passed, 't1'), verifyForReader(passed, 't2'), verifyForReader(undefined, 't1')]).toEqual(['Passed: `test`.', undefined, undefined]);
 	});
 });

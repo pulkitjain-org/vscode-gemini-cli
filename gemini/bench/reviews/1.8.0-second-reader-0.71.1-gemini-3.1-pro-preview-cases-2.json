@@ -1,0 +1,82 @@
+{
+	"ranAt": "2026-12-03T11:01:12.647Z",
+	"model": "gemini-3.1-pro-preview",
+	"cases": 2,
+	"passed": 1,
+	"found": 1,
+	"falsePositives": 0,
+	"requestsPerReading": 6.8,
+	"tokensInPerReading": 193752.5,
+	"tokensOutPerReading": 870.3,
+	"runs": [
+		{
+			"key": "RC-131",
+			"found": false,
+			"falsePositive": false,
+			"passed": false,
+			"place": {
+				"file": "extensions/gemini/src/acp/localMcpServer.ts",
+				"line": 183,
+				"endLine": 183
+			},
+			"clean": {
+				"requests": 4,
+				"tokensIn": 111742,
+				"tokensOut": 841,
+				"wallMs": 200275,
+				"stopReason": "end_turn",
+				"findings": 2,
+				"at": {
+					"kind": "bug",
+					"line": 178,
+					"title": "Crash on stream write after end"
+				}
+			},
+			"withDefect": {
+				"requests": 12,
+				"tokensIn": 373420,
+				"tokensOut": 1114,
+				"wallMs": 158016,
+				"stopReason": "end_turn",
+				"findings": 1,
+				"at": {
+					"kind": "bug",
+					"line": 178,
+					"title": "Keep-alive interval leak"
+				}
+			}
+		},
+		{
+			"key": "RC-133",
+			"found": true,
+			"falsePositive": false,
+			"passed": true,
+			"place": {
+				"file": "extensions/gemini/src/acp/designSystem.ts",
+				"line": 195,
+				"endLine": 195
+			},
+			"clean": {
+				"requests": 4,
+				"tokensIn": 73588,
+				"tokensOut": 351,
+				"wallMs": 110528,
+				"stopReason": "end_turn",
+				"findings": 0
+			},
+			"withDefect": {
+				"requests": 7,
+				"tokensIn": 216260,
+				"tokensOut": 1175,
+				"wallMs": 159437,
+				"stopReason": "end_turn",
+				"findings": 2,
+				"at": {
+					"kind": "bug",
+					"line": 195,
+					"title": "Incorrect missing pages calculation"
+				}
+			}
+		}
+	]
+}

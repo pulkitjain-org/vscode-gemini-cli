@@ -108,6 +108,7 @@ describe('team flow logic', () => {
 		]);
 		expect(prompt).toContain('[discussion d1] tom.k on a.ts:3: Trim it?');
 		expect(prompt).toContain('Don\'t push');
+		expect(prompt).toContain('Make the smallest change that does it, in the files and lines named');
 		expect(mrFixRepliesPrompt({ branch: 'feature/gift', head: 'abcdef1234', commits: 2 }, [{ id: 'd1' }])).toBe('GeminiCode pushed your 2 commits to feature/gift (now at abcdef12).\nNow draft a one-line reply to the review thread (discussion d1) saying what you changed, with the commit, and post each with gitlab_reply and resolve: true. I approve each reply first.');
 	});
 
@@ -189,9 +190,11 @@ describe('a second reader of local changes', () => {
 			task: prompt.includes('<external source="agent" ref="task">\nAdd a rate limit\n</external>'),
 			verify: prompt.includes('<external source="checks" ref="verify">\nFailed: `npm test` exited 1.\n</external>'),
 			plan: prompt.includes('You are in Plan mode'),
+			// Left to itself a reader hands a two-line change to the CLI's investigator subagent, minutes at a time.
+			itself: prompt.includes('Don\'t delegate to a subagent such as codebase_investigator'),
 			fields: prompt.includes('"trigger"') && prompt.includes('"evidence"') && prompt.includes('Not reviewed:'),
 			mine: localReviewPrompt({ base: 'abc', files: [] }).startsWith('Review the changes in this folder.'),
-		}).toEqual({ range: true, newFiles: true, list: true, task: true, verify: true, plan: true, fields: true, mine: true });
+		}).toEqual({ range: true, newFiles: true, list: true, task: true, verify: true, plan: true, itself: true, fields: true, mine: true });
 	});
 
 	it('reads the trigger, the evidence and the files left unread from the reply', () => {
@@ -220,6 +223,8 @@ describe('a second reader of local changes', () => {
 			'2. [Comment]',
 			'   Add a test.',
 			'</external>',
+			// What keeps the fix small: an agent given two one-line comments once ran a formatter over the whole repository.
+			'Make the smallest change that does it, in the files and lines named: no reformatting, no formatter or linter run over the whole repository, no dependency changes. Do it yourself, without handing any of it to a subagent. Run only the tests or checks that cover what you changed, and if they need an install that is not there, say so instead of installing.',
 		].join('\n'));
 	});
 });

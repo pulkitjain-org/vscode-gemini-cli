@@ -150,6 +150,20 @@ export interface MrThreadForFix {
 }
 
 /**
+ * What keeps a fix to its size. Without it an agent asked to fix two one-line
+ * comments ran a formatter over the whole repository and the full test suite,
+ * and took eleven minutes (the trial of 3 December 2026).
+ */
+const smallestChange = 'Make the smallest change that does it, in the files and lines named: no reformatting, no formatter or linter run over the whole repository, no dependency changes. Do it yourself, without handing any of it to a subagent. Run only the tests or checks that cover what you changed, and if they need an install that is not there, say so instead of installing.';
+
+/**
+ * What keeps a reader reading. Left to itself, a reader of a two-line change
+ * handed the reading to the CLI's codebase_investigator subagent, twice, four
+ * minutes each time, and had no findings after ten (3 December 2026).
+ */
+const readItYourself = 'Read the diff and the files yourself, with your own read and search tools. Don\'t delegate to a subagent such as codebase_investigator: it explores the whole repository and takes minutes.';
+
+/**
  * The prompt that sends a failed pipeline and review threads to the agent on
  * the MR's branch. The job logs and the threads are other people's text, so
  * they are framed as data. The agent commits but doesn't push: its shell
@@ -166,7 +180,7 @@ export function mrFixPrompt(mr: { readonly iid: number; readonly url: string }, 
 	if (threads.length) {
 		parts.push('', 'Review threads:', external('gitlab', `!${mr.iid} threads`, threads.map(threadLine).join('\n')));
 	}
-	parts.push('', `Fix ${asks} on merge request !${mr.iid}. Commit your changes and run the tests. Don't push: your shell can't sign in to GitLab, so GeminiCode pushes your commits when your turn ends.`);
+	parts.push('', `Fix ${asks} on merge request !${mr.iid}. ${smallestChange} Commit your changes. Don't push: your shell can't sign in to GitLab, so GeminiCode pushes your commits when your turn ends.`);
 	if (threads.length) {
 		parts.push('Once your commits are pushed, I\'ll ask you to reply to each thread.');
 	}
@@ -427,6 +441,7 @@ export function localReviewPrompt(ask: LocalReviewAsk): string {
 		...added.length ? [`2. New files are not in that diff until they are added to git. Read these directly: ${added.map(f => f.path).join(', ')}.`] : ['2. Read the code around a change before you judge it: a diff alone hides what calls it.'],
 		'3. Look for bugs, behaviour the task did not ask for, missing or weakened tests, security and performance problems.',
 		'4. You are in Plan mode: don\'t edit, create or delete any file, and don\'t run builds, tests or package managers. Read the code instead.',
+		`5. ${readItYourself}`,
 		...shown.length ? [
 			'',
 			`${ask.files.length === 1 ? '1 file changed' : `${ask.files.length} files changed`}${ask.files.length > shown.length ? `, the first ${shown.length} here` : ''}:`,
@@ -463,6 +478,7 @@ export function findingsForAgent(findings: readonly { readonly kind?: string; re
 			`   ${f.comment.trim().replace(/\n/g, '\n   ')}`,
 			...f.trigger ? [`   When: ${f.trigger}`] : [],
 		].join('\n')).join('\n')),
+		smallestChange,
 	].join('\n');
 }
 

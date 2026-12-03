@@ -97,13 +97,15 @@ describe('Address Comments: the Review page for the author of a merge request', 
 		const cards = [...document.querySelectorAll('.flow-thread')] as HTMLElement[];
 		const labels = (card: HTMLElement) => [...card.querySelectorAll('button')].map(button => button.textContent?.trim()).filter(text => !!text && text !== 'Open in Diff');
 		(cards[0].querySelectorAll('button')[1] as HTMLElement).click();
-		buttonNamed('Post 1 Comment')?.click();
+		buttonNamed('Post 1 Reply')?.click();
 		const text = document.body.textContent ?? '';
 		expect({
 			open: labels(cards[0]),
 			fixing: [labels(cards[1]), cards[1].textContent?.includes('Gemini is fixing this.')],
 			note: cards[3].textContent?.includes('it made no commit'),
 			heading: text.includes('Your replies'),
+			// A thread with a reply drafted is still open in GitLab: it is counted apart, not as closed.
+			counts: text.includes('Open: 3 \u00b7 Reply drafted: 1 \u00b7 Resolved: 0'),
 			reviewer: { approve: text.includes('Approve'), request: text.includes('Request Changes'), add: text.includes('Add comment'), nothing: text.includes('Nothing to raise.') },
 			actions: posted.filter(message => message.type === 'act').map(message => [message.action, message.value]),
 		}).toEqual({
@@ -111,6 +113,7 @@ describe('Address Comments: the Review page for the author of a merge request', 
 			fixing: [[], true],
 			note: true,
 			heading: true,
+			counts: true,
 			reviewer: { approve: false, request: false, add: false, nothing: false },
 			actions: [['fix', 'd1'], ['post', 'comments']],
 		});
@@ -123,6 +126,11 @@ describe('Address Comments: the Review page for the author of a merge request', 
 		const all = posted.filter(message => message.type === 'act').map(message => message.action);
 		sendToPage({ type: 'state', state: { view: { ...mine, threads: mine.threads.slice(0, 3) } } });
 		expect({ all, oneLeft: !!buttonNamed('Fix All with Gemini') }).toEqual({ all: ['fixAll'], oneLeft: false });
+	});
+
+	it('says so when the agent fixes in the user\'s own checkout, not in a copy', () => {
+		sendToPage({ type: 'state', state: { view: { ...mine, threads: [thread('d2', { fixing: true, fixingIn: '~/code/api' })] } } });
+		expect(document.querySelector('.flow-thread')?.textContent).toContain('Gemini is fixing this in your own checkout, ~/code/api, which already has the branch.');
 	});
 
 	it('keeps Fix with Gemini off a reviewer\'s page', () => {

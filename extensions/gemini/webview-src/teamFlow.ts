@@ -555,7 +555,7 @@ function threadCard(t: ReviewThreadView, view: ReviewView, sync: () => void): HT
 		box.append(head, text);
 		card.append(box);
 	} else if (t.fixing) {
-		card.append(spinner(strings.fixingThread));
+		card.append(spinner(t.fixingIn ? format(strings.fixingThreadYours, t.fixingIn) : strings.fixingThread));
 	} else {
 		const actions = el('div', 'flow-finding-actions');
 		if (view.author) {
@@ -613,7 +613,7 @@ function review(view: ReviewView): ReturnType<typeof dialog> {
 		send.replaceChildren(icon('send'), el('span', undefined, view.local?.sendTo ? format(strings.sendToNamed, view.local.sendTo) : strings.sendToAgent));
 		send.disabled = !n || view.state === 'preparing';
 		postRequest.replaceChildren(el('span', undefined, n === 1 ? strings.postAndRequestOne : format(strings.postAndRequestMany, n)));
-		postOnly.replaceChildren(el('span', undefined, n === 1 ? strings.postOne : format(strings.postMany, n)));
+		postOnly.replaceChildren(el('span', undefined, view.author ? n === 1 ? strings.postReplyOne : format(strings.postReplyMany, n) : n === 1 ? strings.postOne : format(strings.postMany, n)));
 		approve.replaceChildren(icon('check'), el('span', undefined, view.approvedByMe && !n ? strings.approved : !n ? strings.approve : n === 1 ? strings.postAndApproveOne : format(strings.postAndApproveMany, n)));
 		postRequest.disabled = postOnly.disabled = !n || view.state === 'preparing';
 		approve.disabled = view.state === 'preparing' || (view.approvedByMe && !n);
@@ -646,7 +646,10 @@ function review(view: ReviewView): ReturnType<typeof dialog> {
 		main.append(button('flow-add', strings.addReviewComment, () => act('addComment'), 'add'));
 	}
 	if (view.threads.length || view.resolvedThreads) {
-		const threadsHead = heading(strings.threads, el('span', 'hint', format(strings.threadCounts, view.threads.filter(t => !t.reply).length, view.resolvedThreads)));
+		// A drafted reply resolves nothing until it is posted, so its thread is counted apart, not as closed.
+		const drafted = view.threads.filter(t => t.reply).length;
+		const open = view.threads.length - drafted;
+		const threadsHead = heading(strings.threads, el('span', 'hint', drafted ? format(strings.threadCountsDrafted, open, drafted, view.resolvedThreads) : format(strings.threadCounts, open, view.resolvedThreads)));
 		// One turn for all of them: comments about linked code are fixed together.
 		if (view.author && view.threads.filter(t => !t.reply && !t.fixing).length > 1) {
 			threadsHead.append(el('span', 'grow'), button('link', strings.fixAllWithGemini, () => act('fixAll'), 'sparkle'));

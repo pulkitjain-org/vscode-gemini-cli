@@ -88,6 +88,15 @@ export function verifyForReview(result: VerifyResult, maxLines = 20): string | u
 	].join('\n');
 }
 
+/**
+ * The same for a reader of the files as they are at `tree`: nothing when the
+ * checks ran on other files, since a result for an earlier state would tell
+ * the reader that code it never saw passed.
+ */
+export function verifyForReader(result: VerifyResult | undefined, tree: string, maxLines?: number): string | undefined {
+	return result && result.tree === tree ? verifyForReview(result, maxLines) : undefined;
+}
+
 /** The command that failed, in the pass that decided the result. */
 export function failedRun(result: VerifyResult): CheckRun | undefined {
 	return (result.status === 'weakened' ? result.originalRuns : result.runs)?.find(run => run.exitCode !== 0);

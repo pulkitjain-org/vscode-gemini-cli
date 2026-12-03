@@ -9,15 +9,13 @@ import { samePath } from '../acp/fsUtil';
 import type { GitLabClient, GitLabDiffFile, GitLabDiscussion, GitLabMr } from '../acp/gitlab';
 import { jiraKeyIn } from '../acp/jira';
 import { diffFiles, fetchBranches, reviewWorktree } from '../acp/releaseMerge';
-import {
-	addFixReplies, threadsToFix, commentableRanges, draftFieldPattern, editableText, fileLabels, foldFields, Hunk, inOneHunk, lineInDiff, mergeFindings, moveDraft, parseHunks,
-	postItems, ReviewDraft, shortPath, splitSuggestion, threadPlace, withoutPosted,
-} from '../acp/reviewDraft';
+import { addFixReplies, commentableRanges, draftFieldPattern, editableText, fileLabels, findingsToSend, foldFields, Hunk, inOneHunk, lineInDiff, mergeFindings, moveDraft, parseHunks, postItems, ReviewDraft, shortPath, splitSuggestion, threadPlace, threadsToFix, withoutPosted } from '../acp/reviewDraft';
 import { type LocalChanges, newLocalReview, reviewKey, type SavedReview } from '../acp/reviewStore';
-import { verifyForReview } from '../acp/verify';
+import { verifyForReader } from '../acp/verify';
 import { snapshotTree, startOf } from '../acp/worktreeApply';
 import { findingsForAgent, localReviewPrompt, type MrThreadForFix, notReviewed, parseReviewFindings, parseSuggestion, reviewPrompt, reviewSummary, suggestPrompt } from '../acp/teamFlowLogic';
 import { git, type inRepository } from '../acp/worktrees';
+import { tildify } from './displayText';
 import type { AgentsView } from './agentsView';
 import type { ChatController } from './chatController';
 import { agentColumn } from './editorPlacement';
@@ -43,6 +41,8 @@ export interface ReviewDeps {
 	side(mr: GitLabMr, ticket: string | undefined, folder: string): Promise<ReviewView['side']>;
 	/** The review changed: its draft, or it was posted or discarded. */
 	changed(): void;
+	/** Something was posted to GitLab: what the app shows of the merge request elsewhere is out of date. */
+	posted(): void;
 	/** The review is over: posted or discarded, with its page closed. */
 	ended(session: ReviewSession): void;
 	/** Remove Reviewer and Checkout after Post: ends the review, then removes its reviewer agent with its worktree and branch. */
@@ -54,7 +54,7 @@ export interface ReviewDeps {
 	 * agent drafts its replies. `started` hears the agent's id as soon as it works. Resolves with the prompt the agent's last reply
 	 * answers; with no prompt when nothing was pushed; undefined when the user cancelled.
 	 */
-	fixThreads(project: string, iid: number, threads: readonly MrThreadForFix[], started: (agentId: string) => void): Promise<{ readonly agentId: string; readonly prompt?: string } | undefined>;
+	fixThreads(project: string, iid: number, threads: readonly MrThreadForFix[], started: (agentId: string, yours?: string) => void): Promise<{ readonly agentId: string; readonly prompt?: string } | undefined>;
 	/** The extension bundle's repository lock: this class loads from dist/review.js, which has its own copy of the module. */
 	readonly inRepository: typeof inRepository;
 	/** The pages' bundle, as the extension bundle loads it. */
@@ -146,6 +146,8 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 	private readonly suggestNotes = new Map<string, string>();
 	/** Address Comments: the threads an agent is fixing or is about to, those already sent to it, and what came of a fix that left no reply. */
 	private readonly fixing = new Set<string>();
+	/** The user's own checkout, while the fixing agent works in it and not in a copy. */
+	private fixingIn: string | undefined;
 	private readonly fixSent = new Set<string>();
 	private readonly fixNotes = new Map<string, string>();
 	/** The reviewer's requests run one after another. */
@@ -190,6 +192,10 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 	async show(): Promise<void> {
 		if (this.flow && !this.flow.isDisposed) {
 			this.flow.panel.reveal(this.flow.panel.viewColumn);
+			// Opened again from the picker: a local review's files may have changed while its page stood open.
+			if (this.local && await this.checkMoved()) {
+				this.render();
+			}
 			return;
 		}
 		this.openPanel();
@@ -237,7 +243,6 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 	 */
 	private async loadLocal(): Promise<void> {
 		const { repository, refs } = this.saved;
-		const local = this.local!;
 		if (!refs) {
 			return;
 		}
@@ -246,10 +251,22 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 			draft: false, url: '', updatedAt: '', reviewers: [], description: '', state: 'opened', diffRefs: refs,
 		};
 		this.setFiles(await diffFiles(repository, refs.baseSha, refs.headSha));
-		const now = await snapshotTree(local.folder).catch(() => refs.headSha);
-		this.moved = now === refs.headSha ? undefined : { head: now, text: vscode.l10n.t("The files changed since this review started. Your draft stays; Refresh reads them as they are now.") };
+		await this.checkMoved();
 		this.side = this.localSide();
 		this.render();
+	}
+
+	/** Whether a local review's files are still the ones it read; sets the banner that offers Refresh, and resolves whether that changed. */
+	private async checkMoved(): Promise<boolean> {
+		const refs = this.saved.refs;
+		const local = this.local;
+		if (!refs || !local || this.posted) {
+			return false;
+		}
+		const now = await snapshotTree(local.folder).catch(() => refs.headSha);
+		const was = this.moved?.head;
+		this.moved = now === refs.headSha ? undefined : { head: now, text: vscode.l10n.t("The files changed since this review started. Your draft stays; Refresh reads them as they are now.") };
+		return this.moved?.head !== was;
 	}
 
 	/** The Verify row beside a second reader's review of an agent's changes. */
@@ -288,7 +305,7 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		await this.place();
 		const files = this.files.map(f => ({ path: f.newPath, ...f.newFile ? { added: true } : {}, ...f.deletedFile ? { deleted: true } : {} }));
 		const context = await this.deps.agents.index?.contextPack(this.saved.repository, files.map(f => f.path)).catch(() => undefined);
-		const verify = target?.verify && target.verify.tree === refs.headSha ? verifyForReview(target.verify) : undefined;
+		const verify = verifyForReader(target?.verify, refs.headSha);
 		const prompt = localReviewPrompt({ base: refs.baseSha, files, ...target ? { agent: target.title } : {}, ...verify ? { verify } : {}, ...context ? { context } : {} });
 		const controller = this.deps.agents.controllerOf(agentId);
 		await this.run(async () => {
@@ -605,7 +622,8 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 				return;
 			}
 			if (flow.view) {
-				flow.update(view);
+				// The view is built whole: merging it into the old one kept a banner or a notice that no longer applied.
+				flow.show(view);
 			} else {
 				flow.setView(view);
 			}
@@ -651,7 +669,7 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 				...place.outdated ? { outdated: true } : {},
 				...place.removedLine ? { removedLine: true } : {},
 				...reply ? { reply: { id: reply.id, by: reply.by, text: reply.text, resolve: reply.resolve, checked: reply.checked } } : {},
-				...this.fixing.has(d.id) ? { fixing: true } : {},
+				...this.fixing.has(d.id) ? { fixing: true, ...this.fixingIn ? { fixingIn: tildify(this.fixingIn) } : {} } : {},
 				...this.fixNotes.has(d.id) ? { fixNote: this.fixNotes.get(d.id) } : {},
 			};
 		});
@@ -916,7 +934,7 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 	private async send(): Promise<void> {
 		this.change(draft => draft);
 		const local = this.local!;
-		const findings = this.saved.draft.comments.filter(c => c.checked && c.comment.trim());
+		const findings = findingsToSend(this.saved.draft);
 		if (!findings.length) {
 			return;
 		}
@@ -1014,9 +1032,10 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		const one = total === 1;
 		if (this.author) {
 			// The author goes on with the threads that are left: the page and what is still drafted stay.
-			this.done = one ? vscode.l10n.t("Posted 1 comment to !{0}.", iid) : vscode.l10n.t("Posted {0} comments to !{1}.", total, iid);
+			this.done = one ? vscode.l10n.t("Posted 1 reply to !{0}.", iid) : vscode.l10n.t("Posted {0} replies to !{1}.", total, iid);
 			this.discussions = await gitlab.discussions(project, iid).catch(() => this.discussions);
 			this.deps.changed();
+			this.deps.posted();
 			return this.render();
 		}
 		this.done = mode === 'approve' ? (total ? (one ? vscode.l10n.t("Approved !{0} and posted 1 comment.", iid) : vscode.l10n.t("Approved !{0} and posted {1} comments.", iid, total)) : vscode.l10n.t("Approved !{0}.", iid))
@@ -1031,6 +1050,7 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		await this.deps.tools.reviews.remove(project, iid);
 		this.discussions = await gitlab.discussions(project, iid).catch(() => this.discussions);
 		this.deps.changed();
+		this.deps.posted();
 		this.render();
 	}
 
@@ -1061,7 +1081,8 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 			ids.forEach(sent => this.fixSent.add(sent));
 			const note = (text: string, only: (thread: string) => boolean = () => true) => [...ids].filter(only).forEach(thread => this.fixNotes.set(thread, text));
 			try {
-				const fixed = await this.deps.fixThreads(this.saved.project, this.saved.iid, threads, agentId => {
+				const fixed = await this.deps.fixThreads(this.saved.project, this.saved.iid, threads, (agentId, yours) => {
+					this.fixingIn = yours;
 					this.saved = { ...this.saved, fixAgentId: agentId };
 					this.persist();
 					this.render();

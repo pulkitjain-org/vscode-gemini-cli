@@ -56,7 +56,7 @@ export interface HomeOptions {
 	/** What came back since the window opened, for the card shown after a start. */
 	readonly startup?: () => StartupState;
 	/** Merge request reviews in progress, and when they change. */
-	readonly reviews?: { readonly inProgress: () => DashboardInput['reviewsInProgress']; readonly onDidChange: vscode.Event<void> };
+	readonly reviews?: { readonly inProgress: () => DashboardInput['reviewsInProgress']; readonly onDidChange: vscode.Event<void>; readonly onDidPost?: vscode.Event<void> };
 }
 /** How often agent updates reach the page at most. */
 const updateDelayMs = 200;
@@ -122,6 +122,8 @@ export class AgentHome implements vscode.Disposable {
 			vscode.window.onDidChangeWindowState(state => state.focused && this.panel?.visible && this.refreshTools(showRefreshMs)),
 			agents.usage?.onDidChange(() => this.schedule()) ?? { dispose: () => undefined },
 			options?.reviews?.onDidChange(() => this.schedule()) ?? { dispose: () => undefined },
+			// What a review posted changes its row here (threads left, approvals), so the cards are read again as Refresh does.
+			options?.reviews?.onDidPost?.(() => this.refreshTools(0, true)) ?? { dispose: () => undefined },
 			// GeminiCode's workbench reports the window mode.
 			vscode.commands.registerCommand('_gemini.modeChanged', (mode: Mode) => this.setMode(mode)),
 			vscode.window.tabGroups.onDidChangeTabs(e => {
