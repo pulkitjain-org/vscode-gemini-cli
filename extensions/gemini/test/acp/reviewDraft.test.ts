@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-	addFixReplies, commentableRanges, commentBody, DraftComment, editableText, fileLabels, foldFields, inOneHunk, lineInDiff, mergeFindings, moveDraft, parseHunks,
+	addFixReplies, commentableRanges, evidenceLine, mergeFindings as mergeReaderFindings, commentBody, DraftComment, editableText, fileLabels, foldFields, inOneHunk, lineInDiff, mergeFindings, moveDraft, parseHunks,
 	postItems, relocate, ReviewDraft, shortPath, splitSuggestion, threadPlace, threadsToFix, withoutPosted,
 } from '../../src/acp/reviewDraft';
 
@@ -203,5 +203,36 @@ describe('threadsToFix', () => {
 			],
 		};
 		expect(threadsToFix(threads, draft, new Set(['d5']))).toEqual(['d1', 'd6']);
+	});
+});
+
+describe('a second reader\'s findings, checked against the file', () => {
+	const file = ['import { now } from "./clock";', '', 'export function open(end: number) {', '\tif (now() >= end - 1000) {', '\t\treturn false;', '\t}', '\treturn true;', '}', '', '\tif (now() >= end - 1000) {'];
+
+	it('finds quoted code whatever its indentation, nearest the line the reader gave', () => {
+		expect([
+			evidenceLine(file, 'if (now() >= end - 1000) {', 3),
+			evidenceLine(file, 'if (now() >= end - 1000) {', 9),
+			evidenceLine(file, '  if (now() >= end - 1000) {\n    return false;', 1),
+			evidenceLine(file, 'now() >= end', 1),
+			evidenceLine(file, 'if (now() > end) {', 4),
+			evidenceLine(undefined, 'x', 1),
+		]).toEqual([4, 10, 4, 4, undefined, undefined]);
+	});
+
+	it('puts a finding on the line its code is on, and leaves one whose code is not in the file unticked and marked', () => {
+		const draft: ReviewDraft = { comments: [], replies: [] };
+		const merged = mergeReaderFindings(draft, [
+			{ kind: 'bug', file: 'src/open.ts', line: 6, title: 'Early', comment: 'Ends early.', trigger: 'The last second.', evidence: 'if (now() >= end - 1000) {' },
+			{ kind: 'shouldFix', file: 'src/open.ts', line: 2, title: 'Invented', comment: 'Not there.', evidence: 'if (never) {' },
+			{ kind: 'shouldFix', file: 'src/open.ts', line: 7, title: 'No quote', comment: 'No evidence given.' },
+			{ kind: 'question', title: 'General', comment: 'Why now?' },
+		], 'f1', (_file, line) => file[line - 1], () => file);
+		expect(merged.comments.map(c => ({ title: c.title, line: c.line, checked: c.checked, unchecked: !!c.unchecked, anchor: c.anchor, trigger: c.trigger }))).toEqual([
+			{ title: 'Early', line: 4, checked: true, unchecked: false, anchor: '\tif (now() >= end - 1000) {', trigger: 'The last second.' },
+			{ title: 'Invented', line: 2, checked: false, unchecked: true, anchor: '', trigger: undefined },
+			{ title: 'No quote', line: 7, checked: false, unchecked: true, anchor: '\treturn true;', trigger: undefined },
+			{ title: 'General', line: undefined, checked: true, unchecked: false, anchor: undefined, trigger: undefined },
+		]);
 	});
 });

@@ -40,6 +40,12 @@ export interface DraftComment {
 	readonly anchor?: string;
 	/** The commented line changed in a newer commit; the user looks before it is posted. */
 	readonly lineChanged?: boolean;
+	/** What makes the fault happen, as a second reader gave it. */
+	readonly trigger?: string;
+	/** The code the finding rests on, as the reader quoted it. */
+	readonly evidence?: string;
+	/** The quoted code is not in the file as git has it: the finding is shown, unticked, for the user to judge. */
+	readonly unchecked?: boolean;
 }
 
 /** A reply to one of the merge request's threads; an empty `text` with `resolve` only resolves it. */
@@ -142,7 +148,7 @@ export function inOneHunk(hunks: readonly Hunk[], start: number, end: number): b
  * replies and Gemini's edited ones stay; Gemini's untouched ones are replaced
  * by `findings`, less any that repeat a comment kept. New ids start with `prefix`.
  */
-export function mergeFindings(draft: ReviewDraft, findings: readonly ReviewFinding[], prefix: string, anchors: (file: string, line: number) => string | undefined = () => undefined): ReviewDraft {
+export function mergeFindings(draft: ReviewDraft, findings: readonly ReviewFinding[], prefix: string, anchors: (file: string, line: number) => string | undefined = () => undefined, fileLines?: (file: string) => readonly string[] | undefined): ReviewDraft {
 	const comments = draft.comments.filter(c => c.by === 'you' || c.edited);
 	const replies = draft.replies.filter(r => r.by === 'you' || r.edited);
 	const repeats = (f: ReviewFinding) => comments.some(c => c.file === f.file && c.line === f.line && c.title === f.title);
@@ -156,20 +162,54 @@ export function mergeFindings(draft: ReviewDraft, findings: readonly ReviewFindi
 			}
 			return;
 		}
-		if (repeats(f)) {
+		// A second reader's finding is checked against the file: its quoted code puts it on the right line, or marks it.
+		const found = fileLines && f.file && f.evidence ? evidenceLine(fileLines(f.file), f.evidence, f.line) : undefined;
+		const line = found ?? f.line;
+		const unchecked = !!fileLines && !!f.file && (!f.evidence || !found);
+		if (repeats({ ...f, ...line ? { line } : {} })) {
 			return;
 		}
-		const anchor = f.file && f.line ? anchors(f.file, f.line) : undefined;
+		const endLine = f.line && f.endLine && f.endLine > f.line && line ? line + (f.endLine - f.line) : undefined;
+		const anchor = f.file && line ? anchors(f.file, line) : undefined;
 		added.push({
-			id, by: 'gemini', kind: f.kind, title: f.title, comment: f.comment, checked: f.kind !== 'nit',
+			id, by: 'gemini', kind: f.kind, title: f.title, comment: f.comment, checked: f.kind !== 'nit' && !unchecked,
 			...f.file ? { file: f.file } : {},
-			...f.line ? { line: f.line } : {},
-			...f.line && f.endLine && f.endLine > f.line ? { endLine: f.endLine } : {},
+			...line ? { line } : {},
+			...endLine ? { endLine } : {},
 			...f.suggestion !== undefined && f.line ? { suggestion: { text: f.suggestion, by: 'gemini', include: true } } : {},
 			...anchor !== undefined ? { anchor } : {},
+			...f.trigger ? { trigger: f.trigger } : {},
+			...f.evidence ? { evidence: f.evidence } : {},
+			...unchecked ? { unchecked } : {},
 		});
 	});
 	return { comments: [...comments, ...added], replies: [...replies, ...addedReplies] };
+}
+
+/**
+ * Where `evidence`, code a reader quoted, is in a file's `lines`: the 1-based
+ * line of its first line, the match nearest `near` when it is there more
+ * than once. Indentation and runs of spaces don't count. Undefined when the
+ * file doesn't have it.
+ */
+export function evidenceLine(lines: readonly string[] | undefined, evidence: string, near?: number): number | undefined {
+	const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
+	const wanted = evidence.split('\n').map(flat).filter(Boolean);
+	if (!lines || !wanted.length) {
+		return undefined;
+	}
+	let best: number | undefined;
+	for (let i = 0; i + wanted.length <= lines.length; i++) {
+		// The first quoted line may start mid-line and the last may stop early; those between match whole.
+		const hit = wanted.every((w, j) => {
+			const have = flat(lines[i + j]);
+			return wanted.length === 1 ? have.includes(w) : j === 0 ? have.endsWith(w) || have === w : j === wanted.length - 1 ? have.startsWith(w) : have === w;
+		});
+		if (hit && (best === undefined || Math.abs(i + 1 - (near ?? 0)) < Math.abs(best - (near ?? 0)))) {
+			best = i + 1;
+		}
+	}
+	return best;
 }
 
 /**

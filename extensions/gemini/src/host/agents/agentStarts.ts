@@ -14,8 +14,6 @@ import type { Attachment } from '../../acp/attachments';
 import type { AgentRecord, AgentsModel } from '../../acp/agents';
 import { branchDefaults } from '../branchDefaults';
 import { branchNameFrom, isValidBranchName } from '../../acp/branchNames';
-import { errorMessage } from '../../acp/errors';
-import { reviewRequest, workingChanges } from '../../acp/reviewPrompt';
 import { AgentWorktree, repositoryRoot } from '../../acp/worktrees';
 import type { AgentSession } from '../agentSession';
 import type { ChatController } from '../chatController';
@@ -251,35 +249,17 @@ export class AgentStarts {
 	}
 
 	/**
-	 * "Review my changes": starts an agent in Plan mode, so it reads but does
-	 * not edit, with the repository's uncommitted diff attached.
+	 * Starts a second reader in `folder`: an agent in Plan mode, so it reads
+	 * but does not edit, in a session of its own. Resolves with its id and
+	 * whether Plan mode took (an older CLI, or a policy, may not have it):
+	 * the caller sends nothing to a reader that could change files.
 	 */
-	async reviewChanges(source?: { readonly rootUri?: vscode.Uri }): Promise<void> {
-		const folder = source?.rootUri?.fsPath ?? await reviewFolder();
-		if (!folder) {
-			return;
-		}
-		const repository = await repositoryRoot(folder);
-		if (!repository) {
-			void showError(vscode.l10n.t("{0} is not in a Git repository, so there are no changes to review.", path.basename(folder)));
-			return;
-		}
-		let changes;
-		try {
-			changes = await workingChanges(repository);
-		} catch (err) {
-			void showError(vscode.l10n.t("Could not read the changes: {0}", errorMessage(err)));
-			return;
-		}
-		if (!changes.diff.trim() && !changes.untracked.length) {
-			void vscode.window.showInformationMessage(vscode.l10n.t("{0} has no uncommitted changes to review.", path.basename(repository)));
-			return;
-		}
-		const request = reviewRequest(changes);
+	async startReader(folder: string, title: string): Promise<{ readonly id: string; readonly plan: boolean }> {
 		await this.host.trust.ask(folder);
 		const workspace = this.model.addWorkspace(folder);
-		const agent = this.model.addAgent(workspace.id, vscode.l10n.t("Review my changes"));
-		this.model.rename(agent.id, agent.title);
+		const agent = this.model.addAgent(workspace.id, title);
+		// Named by the review, so the first prompt doesn't rename it.
+		this.model.rename(agent.id, title);
 		// Started here, so it opens its session in Plan mode.
 		const live = this.host.start(agent, folder);
 		live.session.client.setModeOnNextSession('plan');
@@ -290,13 +270,21 @@ export class AgentStarts {
 			// Sending shows why the agent could not start.
 		}
 		const client = live.session.client;
-		if (client.state.kind === 'ready' && client.settings.mode?.currentId !== 'plan') {
-			// Without Plan mode (an older CLI, or turned off by policy) the reviewer could edit files; let the user choose.
-			void vscode.window.showWarningMessage(vscode.l10n.t("Plan mode isn't available, so the reviewer could change files. Pick a mode in its chat, then ask it to review the attached diff."));
-			await live.controller.addAttachments(request.attachments);
-			return;
+		return { id: agent.id, plan: client.state.kind !== 'ready' || client.settings.mode?.currentId === 'plan' };
+	}
+
+	/** The folder "Review My Changes" reads: the source control view's repository, else the active editor's or the only open folder. */
+	async reviewChangesFolder(source?: { readonly rootUri?: vscode.Uri }): Promise<string | undefined> {
+		const folder = source?.rootUri?.fsPath ?? await reviewFolder();
+		if (!folder) {
+			return undefined;
 		}
-		await live.controller.send(request.text, request.attachments);
+		const repository = await repositoryRoot(folder);
+		if (!repository) {
+			void showError(vscode.l10n.t("{0} is not in a Git repository, so there are no changes to review.", path.basename(folder)));
+			return undefined;
+		}
+		return repository;
 	}
 
 	/** Add Workspace: a folder the user picks, with a new agent in it. */

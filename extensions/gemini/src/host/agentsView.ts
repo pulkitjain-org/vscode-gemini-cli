@@ -26,6 +26,8 @@ import { ChangesSource, ChangesView } from './changesView';
 import { isTryChoice, TryChoice, TryChoices } from './agents/tryChoices';
 import { showError } from './errorNotice';
 import type { AgentStateKind, HomeMode, VerifyAction, VerifyView } from './panelProtocol';
+import type { VerifyResult } from '../acp/verify';
+import type { LocalChanges } from '../acp/reviewStore';
 import { ReviewController } from './reviewController';
 import { CommitSettler } from './commitSettler';
 import type { BrowserTools } from './browserTools';
@@ -654,9 +656,36 @@ export class AgentsView implements vscode.Disposable {
 		return this.starts.newAgentFor(page);
 	}
 
-	/** "Review my changes": starts an agent in Plan mode with the repository's uncommitted diff attached. */
-	reviewChanges(source?: { readonly rootUri?: vscode.Uri }): Promise<void> {
-		return this.starts.reviewChanges(source);
+	/** Review My Changes: a second reader goes through the repository's uncommitted changes, and its findings open as a review. */
+	async reviewChanges(source?: { readonly rootUri?: vscode.Uri }): Promise<void> {
+		const folder = await this.starts.reviewChangesFolder(source);
+		if (folder) {
+			await this.readChanges?.({ folder });
+		}
+	}
+
+	/** Starts a second reader's review of an agent's changes, or of the uncommitted changes in a folder (set by the extension: the reviews live there). */
+	readChanges: ((of: LocalChanges) => Promise<void>) | undefined;
+
+	/** Starts a reader in Plan mode in `folder`; `plan` is false when the mode did not take. */
+	startReader(folder: string, title: string): Promise<{ readonly id: string; readonly plan: boolean }> {
+		return this.starts.startReader(folder, title);
+	}
+
+	/**
+	 * What a second reader needs of agent `id`: the folder with its changes,
+	 * the repository, its own branch and what that was made from, and
+	 * Verify's last result when it still stands.
+	 */
+	readerTarget(id: string): { readonly folder: string; readonly repository: string; readonly branch?: string; readonly from?: string; readonly title: string; readonly verify?: VerifyResult } | undefined {
+		const record = this.model.agent(id);
+		const workspace = record && this.model.workspace(record.workspaceId);
+		if (!record || !workspace) {
+			return undefined;
+		}
+		const worktree = record.worktree;
+		const verify = this.features.verifyResult(id);
+		return { folder: agentFolder(record, workspace.folder), repository: workspace.folder, title: record.title, ...worktree ? { branch: worktree.branch, from: worktree.base } : {}, ...verify ? { verify } : {} };
 	}
 
 	/**
@@ -690,13 +719,13 @@ export class AgentsView implements vscode.Disposable {
 		const withChanges = this.summaries().filter(agent => agent.changes?.files && !agent.archived);
 		const connected = this.teamTools?.connected;
 		const items: (vscode.QuickPickItem & { run(): Thenable<unknown> | void })[] = [
-			{ label: `$(diff) ${vscode.l10n.t("My Changes")}`, detail: vscode.l10n.t("An agent in Plan mode reads your uncommitted changes and reports what it finds, without editing"), run: () => this.starts.reviewChanges() },
+			{ label: `$(diff) ${vscode.l10n.t("My Changes")}`, detail: vscode.l10n.t("A second agent in Plan mode reads your uncommitted changes and puts its findings on their lines, without editing"), run: () => this.reviewChanges() },
 			...withChanges.length ? [{
-				label: `$(git-branch) ${vscode.l10n.t("An Agent's Changes...")}`, detail: withChanges.length === 1 ? vscode.l10n.t("The changes of {0}, as a diff", withChanges[0].title) : vscode.l10n.t("The changes of one of {0} agents, as a diff", withChanges.length),
+				label: `$(git-branch) ${vscode.l10n.t("An Agent's Changes...")}`, detail: withChanges.length === 1 ? vscode.l10n.t("A second agent in Plan mode reads the changes of {0} and puts its findings on their lines", withChanges[0].title) : vscode.l10n.t("A second agent in Plan mode reads the changes of one of {0} agents and puts its findings on their lines", withChanges.length),
 				run: async () => {
 					const agent = withChanges.length === 1 ? withChanges[0] : (await vscode.window.showQuickPick(withChanges.map(each => ({ label: each.title, description: each.status, each })), { title: vscode.l10n.t("Whose changes") }))?.each;
 					if (agent) {
-						await this.openChanges(agent.id);
+						await (this.readChanges ? this.readChanges({ agent: agent.id }) : this.openChanges(agent.id));
 					}
 				},
 			}] : [],

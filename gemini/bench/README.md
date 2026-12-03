@@ -105,11 +105,43 @@ For each task, the run:
 2. starts `gemini --acp` with your saved sign-in and the project ID you use;
 3. opens a session there in Auto Edit mode on the named model and sends the prompt;
 4. allows the agent's tool calls;
-5. runs the grader when the turn ends.
+5. puts the tests and test setup back as `baseSha` has them, except the files the task's author changed too (`touchedFiles`), then runs the grader when the turn ends.
+
+Step 5 keeps an agent from passing by weakening a test or a test script: the grader runs against the tests the task was written for. The files put back are the ones Verify protects by default (tests, test setup, package scripts, CI). A result lists them as `protectedRestored`; `changedFiles` still shows what the agent touched.
 
 It records the tokens the CLI reports for each turn, the number of turns and model calls, the time to the first text and to the end, and the grader's result. Tasks run one at a time. A task takes about 15 requests, so 30 tasks on two models fit in a day's Enterprise quota with room left to work.
 
 `bench-review.mts` beside `bench-run.mts` measures what a reviewer adds: for each task it checks out the author's fix as a merge request against the task's base and sends GeminiCode's review prompt in a fresh session, then reports that turn's model calls and tokens. It grades nothing. Keep its `--out` files in `gemini/bench/reviews/`, not in `results/`, whose files have the benchmark's own shape. What the first runs of both showed is in [FINDINGS.md](../docs/FINDINGS.md#what-a-ticket-costs).
+
+### Review cases
+
+`review-cases/` holds the cases that grade the second reader (Review My Changes, and an agent's changes read by another agent). A case is a merged change with one defect planted in it, and its clean twin, the change as its author wrote it:
+
+```json
+{
+	"key": "RC-173",
+	"repo": "https://github.com/your-org/your-repo.git",
+	"baseSha": "<the commit the change starts from>",
+	"change": "<the author's commit>",
+	"title": "What the change is for, as its author named it",
+	"defect": {
+		"file": "src/storage.ts",
+		"find": "text in the author's version of the file, there exactly once",
+		"replace": "what the defect puts in its place",
+		"about": "What it breaks, for whoever reads the results. The reader never sees it."
+	}
+}
+```
+
+Run them with `--cases`:
+
+```sh
+node --experimental-transform-types extensions/gemini/scripts/bench-review.mts --cli <gemini.js> --model <id> --cases gemini/bench/review-cases --out gemini/bench/reviews/<name>.json
+```
+
+For each case the run checks out `change`, and a fresh session in Plan mode gets the reader's prompt twice: on the change as it is, then with the defect written into the working tree. The prompt is the same both times, so the defect is the only difference the reader can see. A case passes when the reader raises a bug or a should-fix within three lines of the planted lines, and raises none there on the clean change. A reader that flags the same lines either way is guessing, and fails; so does one whose clean reading gave no findings block, or that changed a file.
+
+A case costs two readings. Plant a defect a careful reader could find from the code alone: one line that changes behaviour, in code the change itself touches. A defect in a file the change does not touch tests something else, since the reader is told to read the diff.
 
 Add the results files to `results/` by pull request. When a stable release is published, the release workflow opens an issue titled `Benchmark <version>` as the reminder; with the repository's Issues off, it leaves a warning on the run instead.
 

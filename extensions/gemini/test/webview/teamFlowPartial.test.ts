@@ -132,6 +132,53 @@ describe('Address Comments: the Review page for the author of a merge request', 
 	});
 });
 
+describe('a second reader\'s review of local changes', () => {
+	const local: ReviewView = {
+		kind: 'review', project: 'local:a1', local: { title: 'Review of Add a limit', sendTo: 'Add a limit' }, state: 'ready', summary: 'Nearly ready.', threads: [], resolvedThreads: 0, rev: 0, approvedByMe: false,
+		mr: { iid: 1, title: 'Add a limit', url: '', author: '', source: 'task/limit', target: '0123456', files: 1 },
+		side: [{ tool: 'review', label: 'Verify', detail: 'The reader was told this result', pill: { text: 'Failed', tone: 'error' } }],
+		files: review.files, notReviewed: ['docs/limits.md'], agentId: 'reader',
+		comments: [
+			{ id: 'f1-0', by: 'gemini', kind: 'bug', title: 'Off by one', comment: 'Ends early.', checked: true, onLine: true, canSuggest: false, where: 'src/limit.ts:12', trigger: 'The last second.', evidence: 'if (now >= end - 1000) {' },
+			{ id: 'f1-1', by: 'gemini', kind: 'shouldFix', title: 'Invented', comment: 'Not there.', checked: false, onLine: false, canSuggest: false, where: 'src/limit.ts:2', evidence: 'if (never) {', unchecked: true },
+		],
+	};
+
+	it('shows what each finding rests on, and offers Send to the agent and Dismiss where a merge request has Post', () => {
+		posted.length = 0;
+		sendToPage({ type: 'state', state: { view: local } });
+		const cards = [...document.querySelectorAll('.flow-finding')] as HTMLElement[];
+		const text = document.body.textContent ?? '';
+		buttonNamed('Send to Add a limit')?.click();
+		buttonNamed('Dismiss')?.click();
+		expect({
+			title: document.querySelector('h1')?.textContent,
+			first: ['When: The last second.', 'Rests on:', 'if (now >= end - 1000) {'].every(part => cards[0].textContent?.includes(part)),
+			unchecked: [cards[1].textContent?.includes('isn\'t in the file'), (cards[1].querySelector('input[type=checkbox]') as unknown as { checked: boolean }).checked],
+			left: text.includes('The reader left these unread: docs/limits.md'),
+			verify: text.includes('Verify') && text.includes('Failed'),
+			mergeRequest: { gitlab: text.includes('Open in GitLab'), approve: text.includes('Approve'), post: text.includes('Post '), suggest: text.includes('suggestion') },
+			actions: posted.filter(message => message.type === 'act').map(message => message.action),
+		}).toEqual({
+			title: 'Review of Add a limit',
+			first: true,
+			unchecked: [true, false],
+			left: true,
+			verify: true,
+			mergeRequest: { gitlab: false, approve: false, post: false, suggest: false },
+			actions: ['send', 'dismiss'],
+		});
+	});
+
+	it('sends to a new agent when the changes are the user\'s own, and says a reader is reading while it does', () => {
+		const { sendTo: _sendTo, ...mine } = local.local!;
+		sendToPage({ type: 'state', state: { view: { ...local, local: mine, state: 'reviewing', comments: [] } } });
+		const send = buttonNamed('Send to a New Agent') as unknown as { disabled: boolean } | undefined;
+		const text = document.body.textContent ?? '';
+		expect({ send: send?.disabled, reading: text.includes('A second agent is reading the changes, in Plan mode...'), mergeRequest: text.includes('merge request') }).toEqual({ send: true, reading: true, mergeRequest: false });
+	});
+});
+
 describe('the merge card in the Changes panel', () => {
 	it('shows a check GitLab didn\'t answer as pending, with Retry', async () => {
 		const { renderTeam } = await startScript('mrPanel') as { renderTeam: (view: unknown, post: (message: unknown) => void) => HTMLElement };

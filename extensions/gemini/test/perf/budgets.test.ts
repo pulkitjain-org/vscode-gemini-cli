@@ -51,8 +51,9 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	'media/changes.js': 17_500,
 	// The team flows, about 32 KB: Open Merge Request, Move Ticket and Log Time, Review and Checks, with the
 	// review's comments, threads and suggested changes. Loaded only with a flow's page.
-	// The select menu's headings and the options' tips added about 1 KB.
-	'media/teamFlow.js': 37_000,
+	// The select menu's headings and the options' tips added about 1 KB. A second reader's review (what a finding
+	// rests on, Send to Agent and Dismiss, the files left unread) added about 0.9 KB.
+	'media/teamFlow.js': 38_500,
 	// Settings, about 19.4 KB before 1.8; every contributed setting on the page, with its control, search and the side index, added about 7 KB.
 	'media/settings.js': 28_000,
 	// Connections, about 17.5 KB: the Jira sites after the first and Confluence's per-site Connect dialog added about 4 KB.

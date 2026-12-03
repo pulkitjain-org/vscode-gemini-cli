@@ -13,8 +13,10 @@ import {
 	addFixReplies, threadsToFix, commentableRanges, draftFieldPattern, editableText, fileLabels, foldFields, Hunk, inOneHunk, lineInDiff, mergeFindings, moveDraft, parseHunks,
 	postItems, ReviewDraft, shortPath, splitSuggestion, threadPlace, withoutPosted,
 } from '../acp/reviewDraft';
-import { reviewKey, type SavedReview } from '../acp/reviewStore';
-import { type MrThreadForFix, parseReviewFindings, parseSuggestion, reviewPrompt, reviewSummary, suggestPrompt } from '../acp/teamFlowLogic';
+import { type LocalChanges, newLocalReview, reviewKey, type SavedReview } from '../acp/reviewStore';
+import { verifyForReview } from '../acp/verify';
+import { snapshotTree, startOf } from '../acp/worktreeApply';
+import { findingsForAgent, localReviewPrompt, type MrThreadForFix, notReviewed, parseReviewFindings, parseSuggestion, reviewPrompt, reviewSummary, suggestPrompt } from '../acp/teamFlowLogic';
 import { git, type inRepository } from '../acp/worktrees';
 import type { AgentsView } from './agentsView';
 import type { ChatController } from './chatController';
@@ -61,6 +63,30 @@ export interface ReviewDeps {
 
 /** How long after the last keystroke on the page the draft is saved and the diff's threads redrawn. */
 const typingDelayMs = 500;
+
+/**
+ * What a second reader's review starts from: an agent's changes since its
+ * branch started (or since the last commit, for an agent in the workspace
+ * folder), or the uncommitted changes in a repository's folder. Undefined
+ * when there is nothing changed to read.
+ */
+export async function localReviewStart(of: LocalChanges, agents: Pick<AgentsView, 'readerTarget'>): Promise<ReturnType<typeof newLocalReview> | undefined> {
+	const target = of.agent !== undefined ? agents.readerTarget(of.agent) : undefined;
+	if (of.agent !== undefined && !target) {
+		throw new Error(vscode.l10n.t("That agent is gone, so its changes can't be read."));
+	}
+	const folder = target?.folder ?? of.folder!;
+	const repository = target?.repository ?? folder;
+	const base = (target?.branch ? await startOf(repository, target.branch, target.from) : undefined) ?? (await git(folder, ['rev-parse', 'HEAD'])).trim();
+	const head = await snapshotTree(folder);
+	if (!(await diffFiles(repository, base, head)).length) {
+		return undefined;
+	}
+	return newLocalReview({
+		folder, repository, title: target?.title ?? (folder.split(/[\\/]/).filter(Boolean).pop() ?? folder),
+		...of.agent !== undefined ? { agent: of.agent } : {}, ...target?.branch ? { branch: target.branch } : {},
+	}, { baseSha: base, headSha: head });
+}
 
 /** The local branch a review of merge request `iid` checks out: GeminiCode's own, so it may be reset to a new head. */
 function reviewBranch(iid: number, sourceBranch: string): string {
@@ -147,6 +173,11 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		return this.saved.mode === 'author';
 	}
 
+	/** A second reader's review of an agent's changes or the user's own: no merge request, and nothing is posted. */
+	private get local(): SavedReview['local'] {
+		return this.saved.local;
+	}
+
 	/** The draft with what the user typed on the page taken in. */
 	get draft(): ReviewDraft {
 		const fields = this.flow?.fields;
@@ -168,6 +199,9 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 
 	/** Reads the merge request, its diff and threads, and whether the source branch moved; then draws. */
 	async load(): Promise<void> {
+		if (this.local) {
+			return this.loadLocal();
+		}
 		const gitlab = this.deps.gitlab();
 		const { project, iid } = this.saved;
 		const [mr, files, discussions] = await Promise.all([gitlab.mr(project, iid), gitlab.diffs(project, iid), gitlab.discussions(project, iid).catch(() => [])]);
@@ -195,8 +229,84 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		}, () => undefined);
 	}
 
+	/**
+	 * A second reader's review: the changes are read from git in the folder
+	 * that has them, from the commit they start at to the folder as it was
+	 * when the review started (a tree, so uncommitted work counts). When the
+	 * folder changed since, the page says so and Refresh moves the draft.
+	 */
+	private async loadLocal(): Promise<void> {
+		const { repository, refs } = this.saved;
+		const local = this.local!;
+		if (!refs) {
+			return;
+		}
+		this.mr = {
+			projectId: 0, project: this.saved.project, iid: this.saved.iid, title: this.saved.title, author: '', sourceBranch: this.saved.source, targetBranch: this.saved.target,
+			draft: false, url: '', updatedAt: '', reviewers: [], description: '', state: 'opened', diffRefs: refs,
+		};
+		this.setFiles(await diffFiles(repository, refs.baseSha, refs.headSha));
+		const now = await snapshotTree(local.folder).catch(() => refs.headSha);
+		this.moved = now === refs.headSha ? undefined : { head: now, text: vscode.l10n.t("The files changed since this review started. Your draft stays; Refresh reads them as they are now.") };
+		this.side = this.localSide();
+		this.render();
+	}
+
+	/** The Verify row beside a second reader's review of an agent's changes. */
+	private localSide(): ReviewView['side'] {
+		const result = this.local?.agent ? this.deps.agents.readerTarget(this.local.agent)?.verify : undefined;
+		if (!result || result.status === 'stopped') {
+			return [];
+		}
+		const pill = result.status === 'passed' ? { text: vscode.l10n.t("Passed"), tone: 'ok' as const } : result.status === 'weakened' ? { text: vscode.l10n.t("Weakened"), tone: 'warn' as const } : { text: vscode.l10n.t("Failed"), tone: 'error' as const };
+		return [{ tool: 'review', label: vscode.l10n.t("Verify"), detail: vscode.l10n.t("The reader was told this result"), pill }];
+	}
+
+	/** Starts the second reader: an agent in Plan mode in the folder with the changes, in a session of its own. */
+	private async startReader(): Promise<void> {
+		const local = this.local!;
+		const refs = this.saved.refs;
+		if (!refs) {
+			return;
+		}
+		const target = local.agent ? this.deps.agents.readerTarget(local.agent) : undefined;
+		const previous = this.saved.agentId && this.deps.agents.agentPlace(this.saved.agentId) ? this.saved.agentId : undefined;
+		let agentId = previous;
+		if (!agentId) {
+			const reader = await this.deps.agents.startReader(local.folder, this.title());
+			if (!reader.plan) {
+				// Without Plan mode (an older CLI, or turned off by policy) the reader could change the files it reads: it is sent nothing.
+				throw new Error(vscode.l10n.t("Plan mode isn't available, so the reader could change files. It was started and sent nothing: pick a mode in its chat and ask it yourself."));
+			}
+			agentId = reader.id;
+		} else {
+			await this.deps.agents.open(agentId);
+		}
+		this.saved = { ...this.saved, agentId, state: 'reviewing' };
+		this.persist();
+		this.render();
+		await this.place();
+		const files = this.files.map(f => ({ path: f.newPath, ...f.newFile ? { added: true } : {}, ...f.deletedFile ? { deleted: true } : {} }));
+		const context = await this.deps.agents.index?.contextPack(this.saved.repository, files.map(f => f.path)).catch(() => undefined);
+		const verify = target?.verify && target.verify.tree === refs.headSha ? verifyForReview(target.verify) : undefined;
+		const prompt = localReviewPrompt({ base: refs.baseSha, files, ...target ? { agent: target.title } : {}, ...verify ? { verify } : {}, ...context ? { context } : {} });
+		const controller = this.deps.agents.controllerOf(agentId);
+		await this.run(async () => {
+			await controller?.send(prompt);
+			await this.readReview();
+		});
+	}
+
+	/** What a second reader's review is called: on its page, its agent and its diffs. */
+	private title(): string {
+		return this.local?.agent ? vscode.l10n.t("Review of {0}", this.saved.title) : vscode.l10n.t("Review of my changes in {0}", this.saved.title);
+	}
+
 	/** Starts Gemini's review: the reviewer's checkout, the agent, and the prompt. */
 	async startReviewer(): Promise<void> {
+		if (this.local) {
+			return this.startReader();
+		}
 		const mr = this.mr;
 		if (!mr) {
 			return;
@@ -268,11 +378,14 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		const reply = controller ? replyTo(controller) ?? '' : '';
 		const findings = parseReviewFindings(reply);
 		const head = this.head;
-		const anchorFiles = [...new Set((findings ?? []).flatMap(f => f.file && f.line ? [f.file] : []))];
+		const anchorFiles = [...new Set((findings ?? []).flatMap(f => f.file && (f.line || this.local) ? [f.file] : []))];
 		const lines = new Map(await Promise.all(anchorFiles.map(async file => [file, await this.deps.diffs.lines(this.saved.repository, head, file)] as const)));
 		const rev = this.saved.rev + 1;
-		this.change(draft => findings ? mergeFindings(draft, findings, `f${rev}`, (file, line) => lines.get(file)?.[line - 1]) : draft, {
-			rev, state: findings ? 'ready' : 'unparsed', summary: reviewSummary(reply),
+		// A second reader's findings are checked against the file as git has it: the code each one quotes must be there.
+		const fileLines = this.local ? (file: string) => lines.get(file) : undefined;
+		const left = this.local ? notReviewed(reply) : [];
+		this.change(draft => findings ? mergeFindings(draft, findings, `f${rev}`, (file, line) => lines.get(file)?.[line - 1], fileLines) : draft, {
+			rev, state: findings ? 'ready' : 'unparsed', summary: reviewSummary(reply), notReviewed: left,
 		});
 	}
 
@@ -397,7 +510,7 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 	private openPanel(): void {
 		const { iid } = this.saved;
 		// A tab in the active group (Home's), not a split beside Home; it moves beside its reviewer once that runs.
-		const flow = new (this.deps.pages().TeamFlowPanel<ReviewView>)(this.deps.extensionUri, this.author ? vscode.l10n.t("Comments on !{0}", iid) : vscode.l10n.t("Review !{0}", iid), 'gitlab', vscode.l10n.t("Reading !{0}...", iid), (action, value) => this.act(action, value), vscode.ViewColumn.Active);
+		const flow = new (this.deps.pages().TeamFlowPanel<ReviewView>)(this.deps.extensionUri, this.local ? this.title() : this.author ? vscode.l10n.t("Comments on !{0}", iid) : vscode.l10n.t("Review !{0}", iid), 'gitlab', this.local ? vscode.l10n.t("Reading the changes...") : vscode.l10n.t("Reading !{0}...", iid), (action, value) => this.act(action, value), vscode.ViewColumn.Active);
 		this.flow = flow;
 		this.viewRev++;
 		flow.onDidSetField(name => {
@@ -508,7 +621,7 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 			const hunks = c.file ? this.hunks.get(c.file) : undefined;
 			const end = c.endLine ?? c.line ?? 0;
 			const onLine = !!(c.line && hunks && lineInDiff(hunks, c.line));
-			const canSuggest = !!(c.line && hunks && inOneHunk(hunks, c.line, end) && onLine);
+			const canSuggest = !this.local && !!(c.line && hunks && inOneHunk(hunks, c.line, end) && onLine);
 			const old = c.suggestion && c.file && c.line ? (await this.deps.diffs.lines(s.repository, this.head, c.file)).slice(c.line - 1, end).join('\n') : '';
 			const lineText = c.line ? `:${c.line}${c.endLine ? `\u2013${c.endLine}` : ''}` : '';
 			return {
@@ -519,6 +632,9 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 				...c.lineChanged ? { lineChanged: true } : {},
 				...c.suggestion ? { suggestion: { ...c.suggestion, old } } : {},
 				...this.suggesting.has(c.id) ? { suggesting: true } : {},
+				...c.trigger ? { trigger: c.trigger } : {},
+				...c.evidence ? { evidence: c.evidence } : {},
+				...c.unchecked ? { unchecked: true } : {},
 			};
 		}));
 		const replies = new Map(draft.replies.map(r => [r.discussion, r]));
@@ -544,6 +660,8 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		const total = Number.parseInt(mr?.changes ?? '', 10);
 		return {
 			kind: 'review', project: s.project, ...this.author ? { author: true } : {},
+			...this.local ? { local: { title: this.title(), ...this.sendTarget() ? { sendTo: this.sendTarget()!.title } : {} } } : {},
+			...s.notReviewed?.length ? { notReviewed: s.notReviewed } : {},
 			mr: { iid: s.iid, title: mr?.title ?? s.title, url: mr?.url ?? s.url, author: mr?.author ?? s.author, source: mr?.sourceBranch ?? s.source, target: mr?.targetBranch ?? s.target, files: this.files.length, ...this.head ? { head: this.head.slice(0, 7) } : {} },
 			state: !mr ? 'preparing' : s.state,
 			summary: s.summary,
@@ -646,7 +764,7 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 				// Every open thread the user has not answered yet, in one turn: comments on linked code get one fix.
 				return this.fix(threadsToFix(this.discussions, this.draft, this.fixing));
 			case 'openGitLab':
-				return void openTeamLink(this.mr?.url ?? this.saved.url);
+				return this.local ? undefined : void openTeamLink(this.mr?.url ?? this.saved.url);
 			case 'readAgain':
 				// After a restart the reviewer runs again once its tab opens.
 				if (this.saved.agentId && !this.deps.agents.controllerOf(this.saved.agentId)) {
@@ -700,11 +818,15 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 			case 'askSuggestion':
 				return this.askSuggestion(id);
 			case 'refresh':
-				return this.flow?.busy(vscode.l10n.t("Reading the new commits..."), () => this.refresh());
+				return this.flow?.busy(this.local ? vscode.l10n.t("Reading the files as they are now...") : vscode.l10n.t("Reading the new commits..."), () => this.local ? this.refreshLocal() : this.refresh());
 			case 'post':
-				return this.flow?.busy(vscode.l10n.t("Posting to GitLab..."), () => this.post(id));
+				return this.local ? undefined : this.flow?.busy(vscode.l10n.t("Posting to GitLab..."), () => this.post(id));
+			case 'send':
+				return this.local ? this.flow?.busy(vscode.l10n.t("Sending the findings..."), () => this.send()) : undefined;
+			case 'dismiss':
+				return this.local ? this.dismiss() : undefined;
 			case 'retrySide':
-				return this.flow?.busy(vscode.l10n.t("Reading GitLab again..."), () => this.readSide());
+				return this.local ? undefined : this.flow?.busy(vscode.l10n.t("Reading GitLab again..."), () => this.readSide());
 			case 'removeReviewer':
 				return this.flow?.busy(vscode.l10n.t("Removing the reviewer..."), () => this.deps.removeReviewer(this));
 			case 'keepReviewer':
@@ -725,7 +847,7 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		await this.deps.diffs.open({
 			repository: this.saved.repository, base: refs.baseSha, head: refs.headSha, oldPath: diff.oldPath, newPath: diff.newPath,
 			newFile: diff.newFile, deletedFile: diff.deletedFile, ...line ? { line } : {},
-			title: reviewDiffTitle(diff.newPath, this.saved.iid, this.mr?.targetBranch ?? this.saved.target, this.mr?.sourceBranch ?? this.saved.source),
+			title: this.local ? vscode.l10n.t("{0} ({1})", diff.newPath.split('/').pop()!, this.title()) : reviewDiffTitle(diff.newPath, this.saved.iid, this.mr?.targetBranch ?? this.saved.target, this.mr?.sourceBranch ?? this.saved.source),
 			viewColumn,
 		});
 	}
@@ -759,6 +881,81 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		const lines = new Map(await Promise.all(commented.map(async file => [file, await this.deps.diffs.lines(repository, head, file)] as const)));
 		this.moved = undefined;
 		this.change(draft => moveDraft(draft, file => lines.get(file)));
+	}
+
+	/** The agent whose changes a second reader reviewed, while it is still there: the findings go to it. */
+	private sendTarget(): { readonly id: string; readonly title: string } | undefined {
+		const id = this.local?.agent;
+		const place = id ? this.deps.agents.agentPlace(id) : undefined;
+		return id && place ? { id, title: place.title } : undefined;
+	}
+
+	/** Moves a second reader's review to the folder as it is now: findings follow their lines, those whose line changed are flagged. */
+	private async refreshLocal(): Promise<void> {
+		const refs = this.saved.refs;
+		const local = this.local;
+		if (!refs || !local) {
+			return;
+		}
+		const head = await snapshotTree(local.folder);
+		this.saved = { ...this.saved, refs: { ...refs, headSha: head } };
+		this.setFiles(await diffFiles(this.saved.repository, refs.baseSha, head));
+		this.mr = this.mr && { ...this.mr, diffRefs: this.saved.refs };
+		const commented = [...new Set(this.draft.comments.flatMap(c => c.file ? [c.file] : []))];
+		const lines = new Map(await Promise.all(commented.map(async file => [file, await this.deps.diffs.lines(this.saved.repository, head, file)] as const)));
+		this.moved = undefined;
+		this.side = this.localSide();
+		this.change(draft => moveDraft(draft, file => lines.get(file)));
+	}
+
+	/**
+	 * Send to Agent: the ticked findings go to the agent that wrote the
+	 * changes, or to a new agent in the folder for the user's own. The review
+	 * is over then: its draft, its page and its reader go, so none piles up.
+	 */
+	private async send(): Promise<void> {
+		this.change(draft => draft);
+		const local = this.local!;
+		const findings = this.saved.draft.comments.filter(c => c.checked && c.comment.trim());
+		if (!findings.length) {
+			return;
+		}
+		const text = findingsForAgent(findings);
+		const target = this.sendTarget();
+		let name: string;
+		if (target) {
+			if (!this.deps.agents.controllerOf(target.id)) {
+				await this.deps.agents.open(target.id);
+			}
+			const controller = this.deps.agents.controllerOf(target.id);
+			if (!controller) {
+				throw new Error(vscode.l10n.t("{0} couldn't be opened, so nothing was sent.", target.title));
+			}
+			void controller.send(text);
+			name = target.title;
+		} else {
+			name = vscode.l10n.t("Fix review findings");
+			if (!await this.deps.agents.startTeamAgent({ folder: local.folder, title: name, text })) {
+				throw new Error(vscode.l10n.t("The agent couldn't start, so nothing was sent."));
+			}
+		}
+		this.posted = true;
+		await this.persisting;
+		await this.deps.tools.reviews.remove(this.saved.project, this.saved.iid);
+		const removed = await this.deps.removeReviewerNow(this).catch(() => false);
+		// The work goes on in that agent's chat: the page closes, and a notice says what was sent.
+		const sent = findings.length === 1 ? vscode.l10n.t("Sent 1 finding to {0}.", name) : vscode.l10n.t("Sent {0} findings to {1}.", findings.length, name);
+		void vscode.window.showInformationMessage(removed ? vscode.l10n.t("{0} The reader agent was removed.", sent) : sent);
+		this.deps.ended(this);
+	}
+
+	/** Dismiss: the review, its draft and its reader go; nothing is sent to anyone. */
+	private async dismiss(): Promise<void> {
+		this.posted = true;
+		await this.persisting;
+		await this.deps.tools.reviews.remove(this.saved.project, this.saved.iid);
+		await this.deps.removeReviewerNow(this).catch(() => false);
+		this.deps.ended(this);
 	}
 
 	private async post(mode: string): Promise<void> {

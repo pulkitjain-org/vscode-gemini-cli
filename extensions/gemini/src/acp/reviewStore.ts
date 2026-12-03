@@ -34,6 +34,14 @@ export interface SavedReview {
 	readonly mode?: 'author';
 	/** Address Comments: the agent that fixes threads, in the checkout that has the branch. Never `agentId`: a reviewer only reads. */
 	readonly fixAgentId?: string;
+	/**
+	 * A second reader's review of changes that are not a merge request: an
+	 * agent's (`agent`, its id), or the user's own uncommitted ones, in
+	 * `folder`. Nothing is posted: the findings go to an agent, or are dismissed.
+	 */
+	readonly local?: { readonly agent?: string; readonly folder: string };
+	/** The changed files the reader said it left unread. */
+	readonly notReviewed?: readonly string[];
 	/** The version the diffs show and comments are posted against. */
 	readonly refs?: DiffRefs;
 	readonly summary: string;
@@ -56,6 +64,23 @@ export function newReview(mr: GitLabMr, clone: { readonly folder: string; readon
 		project: mr.project, iid: mr.iid, title: mr.title, url: mr.url, author: mr.author, source: mr.sourceBranch, target: mr.targetBranch,
 		repository: clone.folder, remote: clone.remote, ...mr.diffRefs ? { refs: mr.diffRefs } : {},
 		summary: '', state: mode ? 'ready' : 'reviewing', draft: { comments: [], replies: [] }, rev: 0, ...mode ? { mode } : {},
+	};
+}
+
+/** The project a local review is saved under: no GitLab project has a colon in its path. */
+export function localProject(of: LocalChanges): string {
+	return of.agent !== undefined ? `local:${of.agent}` : `local:mine:${of.folder}`;
+}
+
+/** Whose changes a second reader reads: an agent's, by its id, or the uncommitted ones in a repository's folder. */
+export type LocalChanges = { readonly agent: string; readonly folder?: undefined } | { readonly folder: string; readonly agent?: undefined };
+
+/** A second reader's review that just started. `refs.headSha` is a tree: the folder as it was, committed or not. */
+export function newLocalReview(of: { readonly agent?: string; readonly folder: string; readonly repository: string; readonly title: string; readonly branch?: string }, refs: { readonly baseSha: string; readonly headSha: string }): Omit<SavedReview, 'createdAt' | 'updatedAt'> {
+	return {
+		project: localProject(of.agent ? { agent: of.agent } : { folder: of.folder }), iid: 1, title: of.title, url: '', author: '', source: of.branch ?? '', target: refs.baseSha.slice(0, 7),
+		repository: of.repository, remote: 'origin', local: { folder: of.folder, ...of.agent ? { agent: of.agent } : {} },
+		refs: { ...refs, startSha: refs.baseSha }, summary: '', state: 'reviewing', draft: { comments: [], replies: [] }, rev: 0,
 	};
 }
 

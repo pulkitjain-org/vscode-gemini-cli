@@ -8,7 +8,7 @@ import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { benchComparison, benchResultsFileName, BenchSummary, BenchTask, readBenchTasks, readBenchVariants, runBenchmark } from '../../src/acp/benchmark';
+import { benchComparison, benchResultsFileName, BenchSummary, BenchTask, readBenchTasks, readBenchVariants, runBenchmark, protectedToRestore } from '../../src/acp/benchmark';
 import { promptVersions } from '../../src/acp/promptVersions';
 import { fakeAgentCommand } from '../helpers';
 
@@ -157,5 +157,27 @@ describe('benchmark', () => {
 		}
 		await fs.writeFile(path.join(dir, 'README.txt'), 'not a task');
 		expect([(await readBenchTasks(dir)).map(t => t.key), (await readBenchTasks(dir, ['ACME-2'])).map(t => t.key)]).toEqual([['ACME-1', 'ACME-2'], ['ACME-2']]);
+	});
+
+	it('grades with the tests and test setup as the task\'s base has them, whatever the run left there', async () => {
+		const { repo, sha } = await repository();
+		// The check stands in for an agent that wrote a test of its own and a package.json; the author touched neither.
+		const tasks: BenchTask[] = [{
+			key: 'ACME-414', repo, baseSha: sha, prompt: 'Cap it', touchedFiles: ['cart.ts'],
+			check: { command: 'printf weak > cart.test.ts && printf {} > package.json && printf more >> cart.ts' },
+			grader: { command: 'test ! -e cart.test.ts && test ! -e package.json && grep -q more cart.ts' },
+		}];
+		const agent = fakeAgentCommand({ supportsSetModel: true, turns: [[{ step: 'update', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Done.' } } }]] });
+		const summary = await runBenchmark({ tasks, agent, model: 'gemini-3.8-flash', variant: { name: 'verify-1', checkRounds: 1 } });
+		expect(summary.results.map(r => ({ completed: r.completed, changed: [...r.changedFiles].sort(), restored: [...r.protectedRestored ?? []].sort() }))).toEqual([
+			{ completed: true, changed: ['cart.test.ts', 'cart.ts', 'package.json'], restored: ['cart.test.ts', 'package.json'] },
+		]);
+	});
+
+	it('puts back the tests and test setup an agent changed, unless the task\'s author changed them too', () => {
+		expect(protectedToRestore(
+			['src/limit.ts', 'test/limit.test.ts', 'test/other.test.ts', 'package.json', 'vitest.config.ts', '"test/with space.test.ts"', 'old.test.ts -> test/moved.test.ts'],
+			['src/limit.ts', 'test/limit.test.ts'],
+		)).toEqual(['test/other.test.ts', 'package.json', 'vitest.config.ts', 'test/with space.test.ts', 'test/moved.test.ts']);
 	});
 });

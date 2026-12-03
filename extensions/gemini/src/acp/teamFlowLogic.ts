@@ -215,6 +215,10 @@ export interface ReviewFinding {
 	readonly suggestion?: string;
 	/** A reply to this thread of the merge request rather than a new comment. */
 	readonly discussion?: string;
+	/** What makes it happen: the input, state or call that reaches the fault. */
+	readonly trigger?: string;
+	/** The code it rests on, quoted from the file, so the finding can be checked against the file. */
+	readonly evidence?: string;
 }
 
 /** One of the merge request's open threads, as a review prompt lists it. */
@@ -372,15 +376,94 @@ export function parseReviewFindings(text: string): ReviewFinding[] | undefined {
 				title,
 				comment,
 				...hasLine && typeof r.suggestion === 'string' ? { suggestion: r.suggestion.replace(/\n$/, '') } : {},
+				...typeof r.trigger === 'string' && r.trigger.trim() ? { trigger: r.trigger.trim() } : {},
+				...typeof r.evidence === 'string' && r.evidence.trim() ? { evidence: r.evidence.replace(/^\n+|\s+$/g, '') } : {},
 			}];
 		});
 	}
 	return undefined;
 }
 
-/** The agent's summary: its reply without the findings block. */
+/** The agent's summary: its reply without the findings block, and without the line that names the files it left out. */
 export function reviewSummary(text: string): string {
-	return text.replace(/```(?:json)?\s*\n[\s\S]*?```/g, '').trim();
+	return text.replace(/```(?:json)?\s*\n[\s\S]*?```/g, '').replace(/^Not reviewed:.*$/gim, '').trim();
+}
+
+/** How many changed files a review of local changes lists in its prompt. */
+const maxLocalReviewFiles = 60;
+
+/** What a second reader is told about the changes it reads. */
+export interface LocalReviewAsk {
+	/** Whose changes: an agent's title, or undefined for the user's own. */
+	readonly agent?: string;
+	/** What the agent was asked to do, when known. */
+	readonly goal?: string;
+	/** The commit the changes start from. */
+	readonly base: string;
+	readonly files: readonly { readonly path: string; readonly added?: boolean; readonly deleted?: boolean }[];
+	/** Verify's last result for these changes, in a sentence or a few lines. */
+	readonly verify?: string;
+	/** What the index knows around the changed files. */
+	readonly context?: string;
+}
+
+/**
+ * The prompt for a second reader: a session that did not write the changes,
+ * in Plan mode in the folder that has them. It reads the diff a few files at
+ * a time, as a merge request's reviewer does, and gives each finding what
+ * makes it happen and the code it rests on, which GeminiCode checks against
+ * the file. It says which files it left out.
+ */
+export function localReviewPrompt(ask: LocalReviewAsk): string {
+	const shown = ask.files.slice(0, maxLocalReviewFiles);
+	const added = shown.filter(f => f.added);
+	return [
+		ask.agent
+			? `Review the changes another agent made in this folder. You did not write them: read them as a second pair of eyes would. Its task, as it was named:`
+			: 'Review the changes in this folder. You did not write them: read them as a second pair of eyes would.',
+		...ask.agent ? [external('agent', 'task', oneLine(ask.goal?.trim() || ask.agent, maxReviewText))] : [],
+		'',
+		`1. The changes are everything in this folder since commit ${ask.base.slice(0, 12)}, committed or not. Start from \`git diff --stat ${ask.base.slice(0, 12)}\`, then read the diff a few files at a time with \`git diff ${ask.base.slice(0, 12)} -- <files>\`. Never print the whole diff in one command: it can be bigger than you can read.`,
+		...added.length ? [`2. New files are not in that diff until they are added to git. Read these directly: ${added.map(f => f.path).join(', ')}.`] : ['2. Read the code around a change before you judge it: a diff alone hides what calls it.'],
+		'3. Look for bugs, behaviour the task did not ask for, missing or weakened tests, security and performance problems.',
+		'4. You are in Plan mode: don\'t edit, create or delete any file, and don\'t run builds, tests or package managers. Read the code instead.',
+		...shown.length ? [
+			'',
+			`${ask.files.length === 1 ? '1 file changed' : `${ask.files.length} files changed`}${ask.files.length > shown.length ? `, the first ${shown.length} here` : ''}:`,
+			...shown.map(f => `- ${f.path}${f.added ? ' (new)' : f.deleted ? ' (deleted)' : ''}`),
+		] : [],
+		...ask.verify ? ['', 'The checks GeminiCode ran on these changes (Verify):', external('checks', 'verify', ask.verify)] : [],
+		...ask.context ? ['', ask.context] : [],
+		'',
+		'Start with two or three sentences on what the changes do and whether they are ready. If you left any changed file unread, say so on a line of its own that starts with `Not reviewed:` and lists those files, separated by commas. Then end your reply with the findings as a JSON block, worst first, like this:',
+		'```json',
+		'[{"kind": "bug", "file": "src/a.ts", "line": 58, "title": "Short title", "comment": "What is wrong and what to do about it.", "trigger": "What input, state or call makes it happen.", "evidence": "the line of code it rests on, copied from the file"}]',
+		'```',
+		'`kind` is one of bug, shouldFix, nit, question. `line` is a line in the file as it is now. `trigger` says how the fault is reached; leave it out of a nit. `evidence` is one to three lines copied exactly from the file at that place: a finding whose evidence is not in the file is marked as unchecked. Use [] when there is nothing to raise.',
+	].join('\n');
+}
+
+/** The changed files a second reader said it left unread: its `Not reviewed:` line. */
+export function notReviewed(reply: string): string[] {
+	const line = /^Not reviewed:(.*)$/im.exec(reviewSummaryRaw(reply))?.[1] ?? '';
+	return line.split(',').map(file => file.trim().replace(/^`|`$/g, '').replace(/\.$/, '')).filter(file => !!file && !/^(none|nothing|n\/a)$/i.test(file));
+}
+
+function reviewSummaryRaw(text: string): string {
+	return text.replace(/```(?:json)?\s*\n[\s\S]*?```/g, '');
+}
+
+/** The message that hands the findings the user kept to the agent that wrote the code. */
+export function findingsForAgent(findings: readonly { readonly kind?: string; readonly file?: string; readonly line?: number; readonly title?: string; readonly comment: string; readonly trigger?: string }[]): string {
+	const names: Record<string, string> = { bug: 'Bug', shouldFix: 'Should fix', nit: 'Nit', question: 'Question' };
+	return [
+		`A second reader went through your changes. ${findings.length === 1 ? 'This finding is' : `These ${findings.length} findings are`} for you to act on: fix what is right, and say why for any you leave.`,
+		external('agent', 'review findings', findings.map((f, i) => [
+			`${i + 1}. [${names[f.kind ?? ''] ?? 'Comment'}]${f.file ? ` ${f.file}${f.line ? `:${f.line}` : ''}` : ''}${f.title ? ` - ${f.title}` : ''}`,
+			`   ${f.comment.trim().replace(/\n/g, '\n   ')}`,
+			...f.trigger ? [`   When: ${f.trigger}`] : [],
+		].join('\n')).join('\n')),
+	].join('\n');
 }
 
 /** A branch Open Merge Request offers as the target. */

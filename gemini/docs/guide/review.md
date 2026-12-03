@@ -131,12 +131,30 @@ Inline edit and commit messages use the newest Flash model your account can use,
 
 **Review**, on Home and in the Command Palette (**Gemini: Review...**), asks what to review:
 
-- **My Changes**: your uncommitted changes.
-- **An Agent's Changes...**: the diff of an agent that changed files.
+- **My Changes**: your uncommitted changes, read by a second agent.
+- **An Agent's Changes...**: the changes of an agent that changed files, read by a second agent.
 - **A Merge Request...**, with GitLab connected. See [Review a merge request](team-tools.md#review-a-merge-request).
 - **Run Checks on a Branch...**, with Snyk or SonarQube connected.
 
-**My Changes** is also **Review My Changes** in the Source Control title bar and in the Agents pane's **...** menu. It starts an agent in Plan mode with your uncommitted diff attached. The agent reads the code around the changes and replies with a summary and its findings, most serious first, without editing anything. Ask it to fix the ones you agree with.
+**My Changes** is also **Review My Changes** in the Source Control title bar and in the Agents pane's **...** menu.
+
+### A second reader
+
+**My Changes** and **An Agent's Changes...** start a reader: an agent in Plan mode, in a session of its own, in the folder that has the changes. It did not write them, and Plan mode keeps it from editing. If Plan mode is not available, the reader is started and sent nothing, and the page says so.
+
+Its findings open on a **Review** page, as a merge request's do, and on their lines in the diff:
+
+- Each is a **Bug**, **Should fix**, **Question** or **Nit**, with **When** (what makes it happen) and **Rests on** (the code it quotes).
+- GeminiCode looks for the quoted code in the file as git has it. A finding moves to the line its code is on. One whose code is not in the file, or that quotes none, is shown unticked and says so: read it before you send it.
+- When the reader says it left changed files unread, the page names them.
+- For an agent's changes, Verify's last result goes in the reader's prompt when it was run on the files as they are, and shows beside the findings.
+
+Tick the findings you agree with, edit their text, or add your own. Nothing is posted anywhere:
+
+- **Send to** the agent that wrote the changes hands it the ticked findings. For your own changes, **Send to a New Agent** starts one in the folder with them.
+- **Dismiss** drops the review.
+
+Either way the review is over: its page closes, and its draft and the reader agent are removed. Closing the page keeps both; the reader's chat has a **Review** chip that opens it again. When the files change while a review is open, the page says so, and **Refresh** reads them as they are and moves the findings with their lines.
 
 ## What agents can't reach
 

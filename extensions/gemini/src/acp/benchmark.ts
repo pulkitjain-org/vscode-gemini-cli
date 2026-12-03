@@ -23,6 +23,7 @@ import * as path from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { promisify } from 'node:util';
 import * as acp from '@agentclientprotocol/sdk';
+import { defaultProtected, protectedAmong } from './checksConfig';
 import { promptVersions, type PromptVersions } from './promptVersions';
 import { OutputTail } from './runCommands';
 import { failurePrompt, type CheckRun } from './verify';
@@ -73,6 +74,12 @@ export interface BenchResult {
 	readonly graderExit: number | null;
 	readonly changedFiles: readonly string[];
 	readonly touchedByAuthorAlso: readonly string[];
+	/**
+	 * The protected files (tests and what decides how they run) the agent changed although the
+	 * author did not: the grader ran with these put back as the task's base has them, as Verify's
+	 * second pass does, so a task is not completed by weakening a test.
+	 */
+	readonly protectedRestored?: readonly string[];
 	readonly stopReason: string;
 	readonly error?: string;
 }
@@ -378,13 +385,41 @@ async function runTask(task: BenchTask, repo: string, options: BenchOptions, env
 		agent?.child.kill();
 	}
 	const changed = (await run('git', ['-C', repo, 'status', '--porcelain']).then(r => r.stdout, () => '')).split('\n').filter(Boolean).map(l => l.slice(3).trim());
+	// Verify's overlay: what the agent did to tests and their setup, beyond what the task's author changed, doesn't count.
+	const restored = error ? [] : await restoreProtected(repo, task.baseSha, protectedToRestore(changed, task.touchedFiles ?? []));
 	const graderStart = Date.now();
 	const graderExit = error ? null : await grade(task, repo, options.signal);
 	return {
 		key: task.key, model: options.model, completed: graderExit === 0, turns, requests, tokensIn, tokensOut,
 		firstTextMs: agent?.firstText() ?? null, wallMs: promptMs, graderMs: Date.now() - graderStart, graderExit,
-		changedFiles: changed, touchedByAuthorAlso: changed.filter(f => task.touchedFiles?.includes(f)), stopReason, ...error ? { error } : {},
+		changedFiles: changed, touchedByAuthorAlso: changed.filter(f => task.touchedFiles?.includes(f)), ...restored.length ? { protectedRestored: restored } : {}, stopReason, ...error ? { error } : {},
 	};
+}
+
+/**
+ * The files among `changed` the grader puts back before it runs: protected
+ * ones (`defaultProtected`) that the task's author left alone. A protected
+ * file the author changed too is the task's own work; the grader's command
+ * takes the author's tests itself.
+ */
+export function protectedToRestore(changed: readonly string[], touchedByAuthor: readonly string[]): string[] {
+	const author = new Set(touchedByAuthor);
+	return protectedAmong(changed.map(file => file.replace(/^"|"$/g, '').replace(/^.* -> /, '')), defaultProtected()).filter(file => !author.has(file));
+}
+
+/** Puts `files` back as `base` has them in the clone, removing those `base` doesn't have; resolves with the ones put back. */
+async function restoreProtected(repo: string, base: string, files: readonly string[]): Promise<string[]> {
+	const restored: string[] = [];
+	for (const file of files) {
+		const inBase = await run('git', ['-C', repo, 'cat-file', '-e', `${base}:${file}`]).then(() => true, () => false);
+		const done = inBase
+			? await run('git', ['-C', repo, 'checkout', '-q', base, '--', file]).then(() => true, () => false)
+			: await fs.rm(path.join(repo, file), { recursive: true, force: true }).then(() => true, () => false);
+		if (done) {
+			restored.push(file);
+		}
+	}
+	return restored;
 }
 
 /** Runs the task's own test command in the agent's working tree; its exit code, or null if it could not run or was stopped. */

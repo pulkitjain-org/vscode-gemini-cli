@@ -132,11 +132,11 @@ function people(chosen: readonly FlowPerson[], members: readonly FlowPerson[], o
 	return box;
 }
 
-function dialog(tool: FlowTool, title: string, subtitle?: Node | string): { box: HTMLElement; body: HTMLElement; foot: HTMLElement } {
+function dialog(tool: FlowTool, title: string, subtitle?: Node | string, tileLogo?: 'review'): { box: HTMLElement; body: HTMLElement; foot: HTMLElement } {
 	const box = el('div', 'flow-dialog');
 	const head = el('header', 'flow-head');
 	const tile = el('span', 'flow-tile');
-	tile.append(toolLogo(tool, 22));
+	tile.append(tileLogo ? logo(tileLogo, 22) : toolLogo(tool, 22));
 	const titles = el('div', 'flow-titles');
 	titles.append(el('h1', undefined, title));
 	if (subtitle) {
@@ -464,6 +464,18 @@ function commentCard(c: ReviewCommentView, view: ReviewView, sync: () => void): 
 	const comment = textField(`comment:${c.id}`, c.comment, { multiline: true, rev: view.rev }) as HTMLTextAreaElement;
 	comment.rows = Math.min(6, Math.max(2, Math.ceil(c.comment.length / 90)));
 	card.append(comment);
+	// A second reader's finding says what makes it happen and quotes the code it rests on.
+	if (c.trigger) {
+		const row = el('p', 'hint');
+		row.append(el('strong', undefined, `${strings.trigger}: `), document.createTextNode(c.trigger));
+		card.append(row);
+	}
+	if (c.evidence) {
+		card.append(el('p', 'hint', `${strings.evidence}:`), el('pre', 'flow-suggestion-old', c.evidence));
+	}
+	if (c.unchecked) {
+		card.append(el('p', 'hint warn', strings.uncheckedFinding));
+	}
 	if (c.suggestion) {
 		const s = c.suggestion;
 		const block = el('div', 'flow-suggestion');
@@ -563,12 +575,17 @@ function threadCard(t: ReviewThreadView, view: ReviewView, sync: () => void): HT
 
 function review(view: ReviewView): ReturnType<typeof dialog> {
 	const sub = el('span', 'flow-route');
-	sub.append(el('span', undefined, view.mr.author), el('span', 'mono', view.mr.source), icon('arrow-right'), el('span', 'mono', view.mr.target));
-	if (view.mr.head) {
-		sub.append(el('span', 'mono muted', view.mr.head));
+	if (view.local) {
+		// Local changes: the branch when the agent has one, and the commit they start from.
+		sub.append(...view.mr.source ? [el('span', 'mono', view.mr.source), icon('arrow-left')] : [], el('span', 'mono muted', view.mr.target));
+	} else {
+		sub.append(el('span', undefined, view.mr.author), el('span', 'mono', view.mr.source), icon('arrow-right'), el('span', 'mono', view.mr.target));
+		if (view.mr.head) {
+			sub.append(el('span', 'mono muted', view.mr.head));
+		}
+		sub.append(button('link', format(strings.openIn, 'GitLab'), () => act('openGitLab'), 'link-external'));
 	}
-	sub.append(button('link', format(strings.openIn, 'GitLab'), () => act('openGitLab'), 'link-external'));
-	const d = dialog('gitlab', `!${view.mr.iid} ${view.mr.title}`, sub);
+	const d = dialog('gitlab', view.local ? view.local.title : `!${view.mr.iid} ${view.mr.title}`, sub, view.local ? 'review' : undefined);
 	d.box.classList.add('wide');
 	if (view.moved) {
 		const banner = el('div', 'flow-banner warn');
@@ -582,6 +599,7 @@ function review(view: ReviewView): ReturnType<typeof dialog> {
 	d.body.append(columns);
 	const actions = el('div', 'flow-actions');
 	const hint = el('p', 'hint');
+	const send = button('primary wide', '', () => act('send'), 'send');
 	const postRequest = button('primary wide', '', () => act('post', 'request'));
 	const postOnly = button('secondary wide', '', () => act('post', 'comments'));
 	const approve = button('secondary wide', '', () => act('post', 'approve'), 'check');
@@ -591,7 +609,9 @@ function review(view: ReviewView): ReturnType<typeof dialog> {
 		const you = ticked.filter(b => b.dataset.finding === 'you').length;
 		const replies = ticked.filter(b => b.dataset.reply).length;
 		const n = ticked.length;
-		hint.textContent = view.author ? '' : format(strings.yourReviewHint, gemini, you, replies);
+		hint.textContent = view.author || view.local ? '' : format(strings.yourReviewHint, gemini, you, replies);
+		send.replaceChildren(icon('send'), el('span', undefined, view.local?.sendTo ? format(strings.sendToNamed, view.local.sendTo) : strings.sendToAgent));
+		send.disabled = !n || view.state === 'preparing';
 		postRequest.replaceChildren(el('span', undefined, n === 1 ? strings.postAndRequestOne : format(strings.postAndRequestMany, n)));
 		postOnly.replaceChildren(el('span', undefined, n === 1 ? strings.postOne : format(strings.postMany, n)));
 		approve.replaceChildren(icon('check'), el('span', undefined, view.approvedByMe && !n ? strings.approved : !n ? strings.approve : n === 1 ? strings.postAndApproveOne : format(strings.postAndApproveMany, n)));
@@ -600,7 +620,7 @@ function review(view: ReviewView): ReturnType<typeof dialog> {
 	};
 	if (view.state === 'preparing' || view.state === 'reviewing') {
 		const row = el('div', 'flow-finding-actions');
-		row.append(spinner(view.state === 'preparing' ? strings.preparing : strings.reviewing));
+		row.append(spinner(view.state === 'preparing' ? strings.preparing : view.local ? strings.readerReading : strings.reviewing));
 		if (view.state === 'reviewing') {
 			row.append(el('span', 'grow'), button('link', strings.readAgain, () => act('readAgain'), 'refresh'));
 		}
@@ -610,6 +630,9 @@ function review(view: ReviewView): ReturnType<typeof dialog> {
 		const summary = el('p', 'flow-summary');
 		summary.append(toolLogoSpark(), el('strong', undefined, `${strings.geminiReview} `), document.createTextNode(view.summary));
 		main.append(summary);
+	}
+	if (view.notReviewed?.length) {
+		main.append(el('div', 'flow-note', format(strings.notReviewed, view.notReviewed.join(', '))));
 	}
 	if (view.state === 'unparsed') {
 		main.append(el('div', 'flow-note', strings.unparsed), button('secondary', strings.readAgain, () => act('readAgain'), 'refresh'));
@@ -650,8 +673,11 @@ function review(view: ReviewView): ReturnType<typeof dialog> {
 		}
 		side.append(line);
 	}
-	side.append(el('h2', undefined, view.author ? strings.yourReplies : strings.yourReview));
-	if (view.author) {
+	side.append(el('h2', undefined, view.local ? strings.readerFindings : view.author ? strings.yourReplies : strings.yourReview));
+	if (view.local) {
+		// Nothing is posted anywhere: the findings go to an agent, or the review is dropped.
+		actions.append(send, button('secondary wide', strings.dismiss, () => act('dismiss')));
+	} else if (view.author) {
 		postOnly.className = 'primary wide';
 		actions.append(postOnly);
 	} else {

@@ -68,6 +68,26 @@ export function verifyStatus(runs: readonly CheckRun[], originalRuns: readonly C
 	return originalRuns && !allPassed(originalRuns) ? 'weakened' : 'passed';
 }
 
+/**
+ * Verify's result in a few lines, for a second reader's prompt: what passed,
+ * the command that failed with the end of its output, and the protected
+ * files the agent changed. Undefined for a run that was stopped.
+ */
+export function verifyForReview(result: VerifyResult, maxLines = 20): string | undefined {
+	if (result.status === 'stopped') {
+		return undefined;
+	}
+	const failed = failedRun(result);
+	const commands = result.runs.map(run => `\`${run.command}\``).join(', ');
+	return [
+		result.status === 'passed' ? `Passed: ${commands}.`
+			: result.status === 'weakened' ? `Weakened: the checks pass with the agent's changes to protected files and fail with the originals (\`${failed?.command ?? ''}\`, exit ${failed?.exitCode ?? ''}).`
+				: `Failed: \`${failed?.command ?? ''}\` exited ${failed?.exitCode ?? ''}.`,
+		...result.protectedChanged.length ? [`Protected files it changed: ${result.protectedChanged.join(', ')}.`] : [],
+		...failed ? ['The end of its output:', ...failed.lines.slice(-maxLines)] : [],
+	].join('\n');
+}
+
 /** The command that failed, in the pass that decided the result. */
 export function failedRun(result: VerifyResult): CheckRun | undefined {
 	return (result.status === 'weakened' ? result.originalRuns : result.runs)?.find(run => run.exitCode !== 0);

@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { describe, expect, it } from 'vitest';
-import { failedRun, failurePrompt, nextRound, roundLimit, runSeconds, verifyStatus, type CheckRun, type VerifyResult } from '../../src/acp/verify';
+import { failedRun, failurePrompt, nextRound, roundLimit, runSeconds, verifyForReview, verifyStatus, type CheckRun, type VerifyResult } from '../../src/acp/verify';
 
 const run = (command: string, exitCode: number, lines: string[] = [], ms = 1000): CheckRun => ({ command, exitCode, ms, lines, dropped: 0 });
 const result = (change: Partial<VerifyResult>): VerifyResult => ({ status: 'failed', tree: 't1', at: 1, runs: [], protectedChanged: [], ...change });
@@ -103,5 +103,21 @@ describe('keep going until the checks pass', () => {
 
 	it('reads its limit as a whole number from 0 to 10', () => {
 		expect([roundLimit(3), roundLimit(2.9), roundLimit(-1), roundLimit(99), roundLimit('3'), roundLimit(undefined), roundLimit(NaN, 4)]).toEqual([3, 2, 0, 10, 2, 2, 4]);
+	});
+});
+
+describe('what a second reader is told of the checks', () => {
+	it('says what passed, what failed with the end of its output, and which protected files changed', () => {
+		expect([
+			verifyForReview(result({ status: 'passed', runs: [run('lint', 0), run('test', 0)] })),
+			verifyForReview(result({ status: 'failed', runs: [run('lint', 0), run('test', 1, ['a', 'b', 'c'])] }), 2),
+			verifyForReview(result({ status: 'weakened', runs: [run('test', 0)], originalRuns: [run('test', 2, ['x'])], protectedChanged: ['test/a.test.ts'] })),
+			verifyForReview(result({ status: 'stopped' })),
+		]).toEqual([
+			'Passed: `lint`, `test`.',
+			'Failed: `test` exited 1.\nThe end of its output:\nb\nc',
+			'Weakened: the checks pass with the agent\'s changes to protected files and fail with the originals (`test`, exit 2).\nProtected files it changed: test/a.test.ts.\nThe end of its output:\nx',
+			undefined,
+		]);
 	});
 });

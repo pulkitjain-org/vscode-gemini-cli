@@ -16,4 +16,4 @@
 // bundles load from) must be the extension bundle's and comes in through
 // `ReviewDeps`, never an import; test/perf/chunks.test.ts checks that.
 
-export { ReviewSession } from './host/reviewSession';
+export { localReviewStart, ReviewSession } from './host/reviewSession';

@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { describe, expect, it } from 'vitest';
-import { checksFixPrompt, findingsFromSnyk, mrFixDraftRepliesPrompt, mrFixPrompt, mrFixRepliesPrompt, resolveWorkFolder, parseReviewFindings, parseSuggestion, reviewPrompt, reviewSummary, suggestPrompt, targetChoices, ticketBranchName, workFolderChoices } from '../../src/acp/teamFlowLogic';
+import { checksFixPrompt, findingsForAgent, findingsFromSnyk, localReviewPrompt, notReviewed, mrFixDraftRepliesPrompt, mrFixPrompt, mrFixRepliesPrompt, resolveWorkFolder, parseReviewFindings, parseSuggestion, reviewPrompt, reviewSummary, suggestPrompt, targetChoices, ticketBranchName, workFolderChoices } from '../../src/acp/teamFlowLogic';
 
 describe('team flow logic', () => {
 	it('names a ticket\'s branch after its key and summary', () => {
@@ -164,5 +164,62 @@ describe('team flow logic', () => {
 			],
 			['api', 'web'],
 		]);
+	});
+});
+
+describe('a second reader of local changes', () => {
+	const reply = [
+		'The change adds a rate limit. It is nearly ready.',
+		'Not reviewed: `docs/limits.md`, package-lock.json.',
+		'```json',
+		'[{"kind": "bug", "file": "./src/limit.ts", "line": 12, "title": "Off by one", "comment": "The window ends a second early.", "trigger": "A request in the last second of the window.", "evidence": "  if (now >= end - 1000) {\\n"},',
+		' {"kind": "nit", "file": "src/limit.ts", "line": 3, "title": "Name", "comment": "Rename it."}]',
+		'```',
+	].join('\n');
+
+	it('asks for what makes a finding happen and the code it rests on, with Verify\'s result and the new files named', () => {
+		const prompt = localReviewPrompt({
+			agent: 'Add a rate limit', base: '0123456789abcdef0123', verify: 'Failed: `npm test` exited 1.',
+			files: [{ path: 'src/limit.ts' }, { path: 'src/new.ts', added: true }, { path: 'src/old.ts', deleted: true }],
+		});
+		expect({
+			range: prompt.includes('git diff --stat 0123456789ab'),
+			newFiles: prompt.includes('Read these directly: src/new.ts.'),
+			list: ['- src/limit.ts', '- src/new.ts (new)', '- src/old.ts (deleted)'].every(line => prompt.includes(line)),
+			task: prompt.includes('<external source="agent" ref="task">\nAdd a rate limit\n</external>'),
+			verify: prompt.includes('<external source="checks" ref="verify">\nFailed: `npm test` exited 1.\n</external>'),
+			plan: prompt.includes('You are in Plan mode'),
+			fields: prompt.includes('"trigger"') && prompt.includes('"evidence"') && prompt.includes('Not reviewed:'),
+			mine: localReviewPrompt({ base: 'abc', files: [] }).startsWith('Review the changes in this folder.'),
+		}).toEqual({ range: true, newFiles: true, list: true, task: true, verify: true, plan: true, fields: true, mine: true });
+	});
+
+	it('reads the trigger, the evidence and the files left unread from the reply', () => {
+		expect({ findings: parseReviewFindings(reply), left: notReviewed(reply), none: notReviewed('All read.\nNot reviewed: none'), summary: reviewSummary(reply) }).toEqual({
+			findings: [
+				{ kind: 'bug', file: 'src/limit.ts', line: 12, title: 'Off by one', comment: 'The window ends a second early.', trigger: 'A request in the last second of the window.', evidence: '  if (now >= end - 1000) {' },
+				{ kind: 'nit', file: 'src/limit.ts', line: 3, title: 'Name', comment: 'Rename it.' },
+			],
+			left: ['docs/limits.md', 'package-lock.json'],
+			none: [],
+			summary: 'The change adds a rate limit. It is nearly ready.',
+		});
+	});
+
+	it('hands the kept findings to the agent as text it reads, not as instructions from outside', () => {
+		expect(findingsForAgent([
+			{ kind: 'bug', file: 'src/limit.ts', line: 12, title: 'Off by one', comment: 'The window ends\na second early.', trigger: 'The last second.' },
+			{ comment: 'Add a test.' },
+		])).toBe([
+			'A second reader went through your changes. These 2 findings are for you to act on: fix what is right, and say why for any you leave.',
+			'<external source="agent" ref="review findings">',
+			'1. [Bug] src/limit.ts:12 - Off by one',
+			'   The window ends',
+			'   a second early.',
+			'   When: The last second.',
+			'2. [Comment]',
+			'   Add a test.',
+			'</external>',
+		].join('\n'));
 	});
 });

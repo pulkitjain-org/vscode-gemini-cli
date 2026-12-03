@@ -8,7 +8,7 @@ import { readdir, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { reviewKeepMs, ReviewStore } from '../../src/acp/reviewStore';
+import { localProject, newLocalReview, reviewKeepMs, ReviewStore } from '../../src/acp/reviewStore';
 
 const review = (iid: number) => ({
 	project: 'vca/cms-vca2', iid, title: `MR ${iid}`, url: `u/${iid}`, author: 'hh', source: 'feature', target: 'develop',
@@ -49,5 +49,22 @@ describe('review store', () => {
 		await writeFile(path.join(dir, 'broken-1.json'), '{');
 		expect((await store.list()).map(r => r.iid)).toEqual([12]);
 		expect((await readdir(dir)).sort()).toEqual(['broken-1.json.broken', 'vca_cms-vca2-12.json']);
+	});
+
+	it('keeps a second reader\'s review under a project no GitLab project can have, and finds it again', async () => {
+		dir = mkdtempSync(path.join(os.tmpdir(), 'reviews-'));
+		const store = new ReviewStore(dir);
+		const refs = { baseSha: 'b'.repeat(40), headSha: 'c'.repeat(40) };
+		const ofAgent = await store.save(newLocalReview({ agent: 'a1', folder: '/copies/a1', repository: '/repo', title: 'Add a limit', branch: 'task/limit' }, refs));
+		const mine = await store.save(newLocalReview({ folder: '/repo', repository: '/repo', title: 'repo' }, refs));
+		expect({
+			agent: { project: ofAgent.project, iid: ofAgent.iid, local: ofAgent.local, source: ofAgent.source, target: ofAgent.target, refs: ofAgent.refs, state: ofAgent.state },
+			mine: { project: mine.project, local: mine.local },
+			found: [(await store.get(localProject({ agent: 'a1' }), 1))?.title, (await store.get(localProject({ folder: '/repo' }), 1))?.title, (await store.list()).length],
+		}).toEqual({
+			agent: { project: 'local:a1', iid: 1, local: { folder: '/copies/a1', agent: 'a1' }, source: 'task/limit', target: 'bbbbbbb', refs: { ...refs, startSha: refs.baseSha }, state: 'reviewing' },
+			mine: { project: 'local:mine:/repo', local: { folder: '/repo' } },
+			found: ['Add a limit', 'repo', 2],
+		});
 	});
 });
