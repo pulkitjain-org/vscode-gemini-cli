@@ -53,6 +53,7 @@ import type { AgentSideLinks } from './agentSideLinks';
 import type { AgentTabs } from './agentTabs';
 import { spareDelayMs, type SpareSession } from './spareSession';
 import { showError } from '../errorNotice';
+import { applyContainment, containmentSupported } from '../../acp/containment';
 
 /** An agent with a live session in this window. */
 export interface LiveAgent {
@@ -144,11 +145,17 @@ export class AgentStarter {
 		// An agent's worktree starts from a copy of its workspace's index; a coordinator has no code to index.
 		const indexServers = () => cwd === folder ? host.view.index?.mcpServersFor(record.id, folder, record.worktree ? host.model.workspace(record.workspaceId)?.folder : undefined) ?? [] : [];
 		const servers = () => [...host.view.browser?.mcpServersFor(record.id, folder) ?? [], ...host.view.teamTools?.mcpServersFor(record.id, folder) ?? [], ...indexServers(), ...host.view.debug?.servers(record.id) ?? [], ...project ? host.projects.mcpServersFor(host.model.agent(record.id) ?? record) : []];
+		const contained = () => !!host.model.agent(record.id)?.contained;
 		const session = new AgentSession(host.service, cwd, record.sessionId, servers, openLater, {
 			// A project agent's session needs the project's server, which a spare never has, listening before it opens:
 			// a session opened without it, as from a restored tab or a thread warmed at project open, never gets the tools.
 			// A coordinator's own folder has to exist before its session opens there.
-			...(project ? { beforeOpen: async () => { if (cwd !== folder) { await fs.promises.mkdir(cwd, { recursive: true }); } await host.projects.ready(); } } : { spareKey: () => host.spare.key(folder) }),
+			...(project ? { beforeOpen: async () => { if (cwd !== folder) { await fs.promises.mkdir(cwd, { recursive: true }); } await host.projects.ready(); } } : {
+				spareKey: () => host.spare.key(folder),
+				// The CLI reads the sandbox setting when a session opens: written again each time, whatever became of the file since.
+				// Should that fail, the session is still one whose every shell command asks (`alwaysAsks`).
+				beforeOpen: async () => { if (contained()) { await applyContainment(cwd, true).catch(() => undefined); } },
+			}),
 			onDidOpenSession: servers => {
 				host.view.browser?.bindSession(record.id, folder, servers);
 				host.view.teamTools?.bindSession(record.id, folder, servers);
@@ -163,7 +170,7 @@ export class AgentStarter {
 					host.view.prepareStart(folder, spareDelayMs);
 				}
 			},
-		}, this.preferredModel(record));
+		}, this.preferredModel(record), contained);
 		// A new agent starts in `gemini.agents.defaultMode`, else the CLI's own default; one started with a mode of its own (Home, a team flow) switches to it after this.
 		const startMode = !record.sessionId && !project ? effectiveStartMode(configuredDefaultMode(), host.view.cliDefaultMode, modeId => isModeAllowed(getApprovalPolicy(), modeId)) : undefined;
 		if (startMode) {
@@ -258,6 +265,25 @@ export class AgentStarter {
 				openReview: () => host.view.openReview?.(record.id),
 				openMergeRequest: () => void vscode.commands.executeCommand('gemini.team.openMergeRequest', record.id),
 				verifyGoal: () => void host.view.verifyGoal(record.id),
+				// An agent in a copy of its own, in one repository, where the sandbox was measured and YOLO is allowed.
+				...record.worktree && !record.repos?.length && !project ? {
+					containment: {
+						offered: () => containmentSupported() && isModeAllowed(getApprovalPolicy(), 'yolo'),
+						on: contained,
+						set: async on => {
+							const refused = await applyContainment(cwd, on).catch(err => errorMessage(err));
+							if (refused) {
+								return refused === 'linked'
+									? vscode.l10n.t("This agent can't be contained: the .gemini folder in its copy is a link to another folder, and the setting would be written there.")
+									: refused === 'invalid'
+										? vscode.l10n.t("This agent can't be contained: .gemini/settings.json in its copy is not valid JSON.")
+										: vscode.l10n.t("Containment could not be changed: {0}", refused);
+							}
+							host.model.setContained(record.id, on);
+							return undefined;
+						},
+					},
+				} : {},
 				title: () => host.model.agent(record.id)?.title ?? record.title,
 				// A coordinator splits work into threads instead; a thread's fork is a new thread (Fork Thread).
 				...(record.project?.role === 'coordinator' ? {} : { fork: host.forks.forkerFor(record.id) }),

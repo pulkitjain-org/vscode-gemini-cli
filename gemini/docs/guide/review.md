@@ -5,7 +5,7 @@ An agent works in your code with your permissions, so GeminiCode puts you in the
 ![An agent asking to run npm test, the test run after Allow once, and its summary](../../site/media/showcase-wait-dark.webp "clip")
 
 > [!WARNING]
-> The agent is not sandboxed. Its shell and search tools run with your permissions. **Default** mode asks before every change and command; use **Auto Edit** and **YOLO** only in folders you trust.
+> The agent is not sandboxed, unless you [contain it](agents.md#contain-an-agent) (macOS, an agent on its own branch). Its shell and search tools run with your permissions. **Default** mode asks before every change and command; use **Auto Edit** and **YOLO** only in folders you trust.
 
 ## Approval modes
 
@@ -19,6 +19,7 @@ The modes and their descriptions come from the Gemini CLI: Default "Prompts for 
 | Auto Edit | Edits files without asking, but still asks before commands. Offered unless you turn off `gemini.approval.allowAutoEdit`. |
 | Plan | Reads the code and proposes a plan, without changing anything. |
 | YOLO | Runs everything without asking. Offered only when you turn on `gemini.approval.allowYolo`. |
+| YOLO, contained | YOLO for an agent on its own branch, on macOS: shell commands write only in the agent's copy, and one that wants more asks. See [Contain an agent](agents.md#contain-an-agent). |
 
 New agents start in Default unless you set `gemini.agents.defaultMode`. Turning off `gemini.tools.allowShell` takes the shell tool away from agents altogether, in every mode.
 

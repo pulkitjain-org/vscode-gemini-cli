@@ -47,6 +47,8 @@ export interface AgentRecord {
 	readonly project?: AgentProjectRole;
 	/** The last checks run on the agent's branch, in a line, for Open Merge Request's attachment; kept across restarts. */
 	readonly checks?: { readonly summary: string; readonly at: number };
+	/** Its shell commands run in the CLI's sandbox, which lets them write only in its own copy (containment.ts). */
+	readonly contained?: boolean;
 	/** The step its current session is for, when its work goes in steps (runPhase.ts): the session lists that step's team tools only. */
 	readonly phase?: RunPhase;
 	/** Started on a ticket with Test First: where it stands (testFirst.ts). */
@@ -531,6 +533,11 @@ export class AgentsModel {
 		this.update(id, a => ({ ...a, checks: { summary, at: this.now() } }));
 	}
 
+	/** Whether agent `id`'s sessions are contained. */
+	setContained(id: string, contained: boolean): void {
+		this.update(id, a => ({ ...a, contained: contained || undefined }));
+	}
+
 	/** The step agent `id`'s session is for; undefined when its work no longer goes in steps. */
 	setPhase(id: string, phase: RunPhase | undefined): void {
 		this.update(id, a => ({ ...a, phase }));
@@ -732,5 +739,6 @@ function isAgentRecord(value: unknown): value is AgentRecord {
 		&& (a.forkedFrom === undefined || (typeof a.forkedFrom.agent === 'string' && typeof a.forkedFrom.at === 'number' && (a.forkedFrom.sharedFolder === undefined || (typeof a.forkedFrom.sharedFolder === 'string' && path.isAbsolute(a.forkedFrom.sharedFolder)))))
 		&& (a.testFirst === undefined || isTestFirstState(a.testFirst))
 		&& (a.phase === undefined || isRunPhase(a.phase))
+		&& (a.contained === undefined || typeof a.contained === 'boolean')
 		&& (a.project === undefined || (a.project.role === 'coordinator' && (a.project.model === undefined || typeof a.project.model === 'string')) || (a.project.role === 'thread' && typeof a.project.coordinator === 'string'));
 }

@@ -300,7 +300,7 @@ The CLI has two sandboxes. Both use macOS's Seatbelt (`sandbox-exec`) and need n
 - Network is off by the profile outside YOLO and on in YOLO, but not evenly: Node's `fetch` over HTTPS failed in Default and Auto Edit ("ENOTFOUND") and worked in YOLO, `curl` over HTTP worked in every mode, and `curl` over HTTPS failed in every mode and under the whole-process sandbox as well (exit 60, the certificate check). 127.0.0.1 was reachable throughout.
 - MCP tools run in GeminiCode's own process, outside any sandbox.
 
-So containment for an agent in its own copy is per-command sandboxing, turned on by that folder's settings file, with the session in YOLO: shell commands write only in the copy, the temp folders and the repository's `.git`, and a command that wants more stops for a request.
+So containment for an agent in its own copy is per-command sandboxing, turned on by that folder's settings file, with the session in YOLO: shell commands write only in the copy, the temp folders and the repository's `.git`, and a command that wants more stops for a request. GeminiCode 2.0 builds exactly this, as **YOLO, contained** in the mode picker (`src/acp/containment.ts`).
 
 ## The model list
 

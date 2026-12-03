@@ -126,6 +126,11 @@ export interface ChatControllerOptions {
 	openReview?(): void;
 	/** Opens the Open Merge Request page for the agent's branch; unset when the team tools aren't set up. */
 	openMergeRequest?(): void;
+	/**
+	 * Containment for an agent in its own copy (containment.ts): whether the mode picker offers it, whether it is on,
+	 * and turning it on or off, which resolves with what to tell the user when it could not be done. Unset where no agent has a copy.
+	 */
+	containment?: { offered(): boolean; on(): boolean; set(on: boolean): Promise<string | undefined> };
 	/** Asks for a command and keeps the agent going until it passes (Verify's goal). */
 	verifyGoal?(): void;
 	/** The agent's name, for Fork Agent. */

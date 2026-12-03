@@ -16,6 +16,7 @@ import { nextApprovalMode } from '../../acp/chatTurns';
 import { setCliDefaultModel } from '../../acp/cliPreferences';
 import { geminiDir } from '../../acp/directRequest';
 import { AgentError, errorMessage } from '../../acp/errors';
+import { containedModeId } from '../../acp/containment';
 import { knownModes } from '../../acp/sessionSettings';
 import type { FromWebview, ToWebview } from '../chatProtocol';
 import { getApprovalPolicy } from '../configuration';
@@ -34,8 +35,10 @@ export class ChatSettings implements vscode.Disposable {
 	constructor(
 		private readonly service: Pick<ChatHost, 'client' | 'permissions' | 'askToTrust'>,
 		private readonly transcript: ChatTranscript,
-		private readonly options: Pick<ChatControllerOptions, 'onDidPickModel' | 'project'>,
+		private readonly options: Pick<ChatControllerOptions, 'onDidPickModel' | 'project' | 'containment'>,
 		private readonly post: (message: ToWebview) => void,
+		/** Moves the chat to a new session that is given the conversation so far (`ChatTurn.freshSession`), and whether a turn runs. */
+		private readonly session?: { restart(notice: string): Promise<boolean>; busy(): boolean },
 	) {
 		this.noteMode(service.client.settings.mode?.currentId);
 		this.listeners = [
@@ -80,7 +83,8 @@ export class ChatSettings implements vscode.Disposable {
 		if (this.options.project || !mode || !mode.available.some(choice => choice.id === knownModes.yolo) || !isModeAllowed(getApprovalPolicy(), knownModes.yolo)) {
 			return;
 		}
-		this.onMessage({ type: 'setMode', id: mode.currentId === knownModes.yolo ? this.modeBeforeYolo ?? mode.available[0].id : knownModes.yolo });
+		// A contained agent's YOLO is the contained one: the shortcut never takes it out of containment.
+		this.onMessage({ type: 'setMode', id: mode.currentId === knownModes.yolo ? this.modeBeforeYolo ?? mode.available[0].id : this.options.containment?.on() ? containedModeId : knownModes.yolo });
 	}
 
 	/** Picks the session's model in a quick pick, as the composer's model picker does. */
@@ -114,6 +118,11 @@ export class ChatSettings implements vscode.Disposable {
 		const client = this.service.client;
 		switch (message.type) {
 			case 'setMode':
+				// Containment is its own entry in the picker; plain YOLO, picked while contained, leaves it.
+				if (message.id === containedModeId || (message.id === knownModes.yolo && this.options.containment?.on())) {
+					void this.contain(message.id === containedModeId);
+					break;
+				}
 				void this.change(() => client.setMode(message.id).catch(err => this.offerFolderTrust(err, message.id)), err => refusalText('mode', this.nameOf('mode', message.id), err)).then(() => {
 					// Requests that were already waiting are answered as YOLO answers the ones that come next. The picker offers YOLO only where policy allows it.
 					if (message.id === 'yolo' && client.settings.mode?.currentId === 'yolo') {
@@ -133,6 +142,44 @@ export class ChatSettings implements vscode.Disposable {
 				void this.setCliDefault(message.id);
 				break;
 		}
+	}
+
+	/**
+	 * The picker's "YOLO, contained" turns containment on, and plain YOLO
+	 * picked while contained turns it off. The CLI reads the sandbox setting
+	 * when a session opens, so either way the chat moves to a new session, in
+	 * YOLO. Every other mode leaves containment as it is.
+	 */
+	private async contain(on: boolean): Promise<void> {
+		const containment = this.options.containment;
+		const client = this.service.client;
+		const resync = () => this.post({ type: 'settings', settings: client.settings });
+		if (!containment || !this.session) {
+			return resync();
+		}
+		if (on === containment.on()) {
+			// Contained already, and back to YOLO from another mode.
+			return this.change(() => client.setMode(knownModes.yolo));
+		}
+		if (this.session.busy()) {
+			this.transcript.addNotice(vscode.l10n.t("Wait for the turn to end before you change containment: it starts a new session."), 'info');
+			return resync();
+		}
+		const refused = await containment.set(on);
+		if (refused) {
+			this.transcript.addNotice(refused, 'error');
+			return resync();
+		}
+		client.setModeOnNextSession(knownModes.yolo);
+		const started = await this.session.restart(on
+			? vscode.l10n.t("Contained from here: shell commands can write only in this agent's copy, the temp folders and, for git, the repository's .git. Nothing else asks; a command that wants to reach further does. It does not limit what commands read, or the agent's own file edits. The chat continues in a new session that is given the conversation so far.")
+			: vscode.l10n.t("No longer contained from here: in YOLO, nothing asks. The chat continues in a new session that is given the conversation so far."));
+		if (!started) {
+			// Still the old session, which has the setting it opened with: put the record and the file back.
+			await containment.set(!on);
+			this.transcript.addNotice(vscode.l10n.t("A new session could not start, so containment is as it was."), 'error');
+		}
+		resync();
 	}
 
 	/** Writes the model to the user's CLI settings, where the terminal's /model dialog saves its default, and says so in the chat. */

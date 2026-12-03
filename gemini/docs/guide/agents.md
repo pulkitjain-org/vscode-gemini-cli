@@ -177,6 +177,18 @@ A new copy has no `node_modules` or build output. To get it ready before the age
 
 To start every new agent on its own branch, turn on `gemini.agents.ownBranch`: Home's chooser then starts on **On a branch**.
 
+## Contain an agent
+
+On macOS, an agent on its own branch in one repository can run without asking and still be held to its copy. With `gemini.approval.allowYolo` on, the mode picker offers **YOLO, contained** below YOLO:
+
+- **Shell commands can write only in the agent's copy** and the temp folders. A git command may also write the repository's `.git`, which is how the agent commits.
+- **Nothing asks**, except a command that wants to reach outside the copy or use the network. That one always asks, and a line above the request says why. The request itself shows only the command, since the Gemini CLI does not say what it wants to reach.
+- **It is not a wall around everything.** Commands can still read any file you can. The agent's own file edits are bound by GeminiCode's file rules, not by the sandbox. A git command can write anywhere in `.git`, hooks included.
+
+Picking it, or picking plain **YOLO** to leave it, starts a new session that is given the conversation so far, because the Gemini CLI reads the setting when a session opens. Wait for a turn to end first. Every other mode keeps containment: the picker marks them **, contained**, and the agent's tooltip in the Agents view says **Contained**.
+
+Containment is the Gemini CLI's own `security.toolSandboxing`, which GeminiCode writes into the copy's `.gemini/settings.json`. The file stays out of the agent's commits: when your repository tracks it, git is told to skip it in this copy (so the agent's own edits to that file are skipped too), and otherwise one line in the repository's `.git/info/exclude` hides it.
+
 ## Verify an agent's work
 
 When a repository's [team defaults](team-tools.md#team-defaults) name its checks, the Changes panel shows a **Verify** card above the agent's files:
