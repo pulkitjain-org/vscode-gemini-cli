@@ -3,8 +3,10 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { promises as fs } from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { agentFolder, type AgentRecord, AgentsModel, archiveAfterMs, freeTitle, isArchived, mergedThreads, resolvedAt, titleFromPrompt, warmThreads } from '../../src/acp/agents';
 
 function clock(start = 1_000) {
@@ -41,6 +43,22 @@ describe('AgentsModel', () => {
 		const again = model.addWorkspace('/work/api/');
 		expect(again).toBe(a);
 		expect(model.workspaces).toHaveLength(1);
+	});
+
+	it('takes a folder reached through a link for the workspace it is', async () => {
+		const root = await fs.mkdtemp(path.join(os.tmpdir(), 'agents-link-'));
+		try {
+			await fs.mkdir(path.join(root, 'api'));
+			await fs.symlink(path.join(root, 'api'), path.join(root, 'link'));
+			const model = new AgentsModel();
+			const linked = model.addWorkspace(path.join(root, 'link'));
+			// Added again by its other name before the link was read: two for a moment, then one with the agents of both.
+			const agent = model.addAgent(model.addWorkspace(path.join(root, 'api')).id, 'A');
+			await vi.waitFor(() => expect(model.workspaces).toHaveLength(1));
+			expect([model.workspaceFor(path.join(root, 'api'))?.id, model.agent(agent.id)?.workspaceId, model.addWorkspace(path.join(root, 'api')).id]).toEqual([linked.id, linked.id, linked.id]);
+		} finally {
+			await fs.rm(root, { recursive: true, force: true });
+		}
 	});
 
 	it('adds an agent with an id given ahead, once', () => {

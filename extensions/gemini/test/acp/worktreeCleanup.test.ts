@@ -99,12 +99,15 @@ describe('the worktrees Clean Up may offer', () => {
 		];
 		const agents = { records, repositoryOf: async () => repo, running: () => false, reviewing: () => false, keptClean: async (each: AgentRecord) => each.id === 'taken' };
 		const candidates = await cleanupWorktrees(agents, home);
-		expect(candidates.map(each => [each.agent, each.status])).toEqual([
-			['squashed', { uncommitted: 0, commits: 0 }],
-			['moved', { uncommitted: 0, commits: 2 }],
-			['taken', { uncommitted: 0, commits: 0 }],
-			['taken-more', { uncommitted: 0, commits: 1 }],
+		// Taken work says so, for Clean Up's list.
+		expect(candidates.map(each => [each.agent, each.status, !!each.taken])).toEqual([
+			['squashed', { uncommitted: 0, commits: 0 }, false],
+			['moved', { uncommitted: 0, commits: 2 }, false],
+			['taken', { uncommitted: 0, commits: 0 }, true],
+			['taken-more', { uncommitted: 0, commits: 1 }, true],
 		]);
+		const plan = await cleanupPlan({ globalStorage: path.join(root, 'global'), agents: new Set(records.map(each => each.id)), merged: new Set(), keepLogsDays: 90, now: new Date(), running: () => true, worktrees: candidates });
+		expect(plan.filter(item => item.area === 'worktrees').map(item => [item.agent, !!item.taken])).toEqual([['squashed', false], ['taken', true]]);
 	});
 
 	it('offers merged threads\', ended reviews\' and removed agents\' worktrees only when nothing would be lost', async () => {

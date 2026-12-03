@@ -196,8 +196,7 @@ export class AgentTree implements vscode.TreeDataProvider<AgentTreeNode>, vscode
 				return undefined;
 			case 'archive':
 				if (node.workspace) {
-					const current = (vscode.workspace.workspaceFolders ?? []).some(f => f.uri.scheme === 'file' && f.uri.fsPath === node.workspace.folder);
-					return { kind: 'workspace', folder: node.workspace.folder, record: node.workspace, current };
+					return this.workspaceNode(node.workspace);
 				}
 				return this.agentNodes.get(node.coordinator.id) ?? { kind: 'agent', record: node.coordinator, folder: node.folder };
 			case 'agent': {
@@ -223,8 +222,7 @@ export class AgentTree implements vscode.TreeDataProvider<AgentTreeNode>, vscode
 				if (archived.includes(record)) {
 					return { kind: 'archive', workspace, folder: workspace.folder, count: archived.length };
 				}
-				const current = (vscode.workspace.workspaceFolders ?? []).some(f => f.uri.scheme === 'file' && f.uri.fsPath === workspace.folder);
-				return { kind: 'workspace', folder: workspace.folder, record: workspace, current };
+				return this.workspaceNode(workspace);
 			}
 			default:
 				return undefined;
@@ -237,6 +235,12 @@ export class AgentTree implements vscode.TreeDataProvider<AgentTreeNode>, vscode
 		if (node && this.view.visible && this.view.selection[0] !== node) {
 			void Promise.resolve(this.view.reveal(node, { select: true, focus: false, expand: false })).catch(() => undefined);
 		}
+	}
+
+	/** A workspace's row: under the open folder that is it, by whichever name the window has it. */
+	private workspaceNode(workspace: WorkspaceRecord): WorkspaceNode {
+		const open = (vscode.workspace.workspaceFolders ?? []).find(f => f.uri.scheme === 'file' && this.model.workspaceFor(f.uri.fsPath)?.id === workspace.id);
+		return { kind: 'workspace', folder: open?.uri.fsPath ?? workspace.folder, record: workspace, current: !!open };
 	}
 
 	/** The open folders first, then the workspaces the user added. */

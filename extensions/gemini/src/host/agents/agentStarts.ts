@@ -103,7 +103,11 @@ export class AgentStarts {
 	 * resolves whether the agent may start.
 	 */
 	private async trustedForCopy(folder: string, trusted: boolean): Promise<boolean> {
-		return trusted || this.host.trust.ask(folder, { explicit: true });
+		if (trusted || await this.host.trust.ask(folder, { explicit: true })) {
+			return true;
+		}
+		void vscode.window.showWarningMessage(vscode.l10n.t("Not started: {0} isn't trusted. An agent on its own branch needs its repository trusted, or the Gemini CLI loads none of GeminiCode's tools in its copy.", path.basename(folder) || folder));
+		return false;
 	}
 
 	/**

@@ -319,6 +319,7 @@ export class AgentProjects {
 		const runtime = this.service.runtime;
 		const waits = runtime.busy;
 		if (!await this.service.trust.ask(repository, { explicit: true })) {
+			void vscode.window.showWarningMessage(vscode.l10n.t("Not started: {0} isn't trusted. A project and its threads need their repository trusted, or the Gemini CLI loads none of the project's tools.", path.basename(repository) || repository));
 			return false;
 		}
 		// GeminiCode's own folders, where coordinators and threads across repositories run, when the launch didn't set them.

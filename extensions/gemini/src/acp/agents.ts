@@ -8,6 +8,7 @@
 // can move onto it later. Plain data, so the host can persist it as JSON.
 
 import { randomUUID } from 'node:crypto';
+import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import type { ChangeTotals } from './agentChanges';
 import { Emitter } from './events';
@@ -312,8 +313,52 @@ export class AgentsModel {
 		return this._workspaces.find(w => w.id === id);
 	}
 
+	/** The workspace that has `folder`, also under its other name: one folder reached through a link (/var and /private/var on macOS) is one workspace. */
 	workspaceFor(folder: string): WorkspaceRecord | undefined {
-		return this._workspaces.find(w => samePath(w.folder, folder));
+		const exact = this._workspaces.find(w => samePath(w.folder, folder));
+		if (exact || !this._workspaces.length) {
+			return exact;
+		}
+		const reals = this._workspaces.map(w => this.realFolder(w.folder));
+		const real = this.realFolder(folder);
+		return real ? this._workspaces[reals.indexOf(real)] : undefined;
+	}
+
+	/** Folders with their links followed, or the read of one still running. */
+	private readonly realFolders = new Map<string, string | Promise<void>>();
+
+	/**
+	 * `folder` with its links followed, once that was read: the read starts
+	 * here, off the event loop, and when it finds a link the list changes, so
+	 * whoever asked asks again.
+	 */
+	private realFolder(folder: string): string | undefined {
+		const key = path.resolve(folder);
+		const known = this.realFolders.get(key);
+		if (known === undefined) {
+			this.realFolders.set(key, fs.realpath(key).then(real => {
+				this.realFolders.set(key, real);
+				if (this.joinSameFolders() || real !== key) {
+					this.changed();
+				}
+				// Not there: only its own name matches it.
+			}, () => void this.realFolders.set(key, key)));
+		}
+		return typeof known === 'string' ? known : undefined;
+	}
+
+	/** Two workspaces added before their folder was known to be one become one: the earlier keeps the agents of both. */
+	private joinSameFolders(): boolean {
+		const real = (workspace: WorkspaceRecord) => this.realFolders.get(path.resolve(workspace.folder));
+		const before = this._workspaces.length;
+		for (const later of this._workspaces) {
+			const first = typeof real(later) === 'string' ? this._workspaces.find(w => real(w) === real(later)) : undefined;
+			if (first && first !== later) {
+				this._agents = this._agents.map(a => a.workspaceId === later.id ? { ...a, workspaceId: first.id } : a);
+				this._workspaces = this._workspaces.filter(w => w !== later);
+			}
+		}
+		return this._workspaces.length !== before;
 	}
 
 	agent(id: string): AgentRecord | undefined {

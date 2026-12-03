@@ -199,7 +199,15 @@ function cleanupLines(plan: readonly CleanupItem[]): string[] {
 		reviewWorktree: vscode.l10n.t("ended review, with its reviewer agent"),
 		removedWorktree: vscode.l10n.t("removed agent"),
 	};
-	const worktrees = plan.filter(item => item.worktree).map(item => `${item.worktree!.worktree.branch || path.basename(item.path)} (${kinds[item.reason] ?? ''}, ${formatBytes(item.bytes)})`);
+	const copies = plan.filter(item => item.worktree);
+	const nameOf = (item: CleanupItem) => item.worktree!.worktree.branch || path.basename(item.path);
+	// A thread in several repositories has a copy of each on one branch name: those say which repository.
+	const shared = (name: string) => copies.filter(item => nameOf(item) === name).length > 1;
+	const worktrees = copies.map(item => {
+		const name = nameOf(item);
+		const where = shared(name) ? vscode.l10n.t("{0} in {1}", name, path.basename(item.worktree!.repository)) : name;
+		return `${where} (${item.taken ? vscode.l10n.t("taken") : kinds[item.reason] ?? ''}, ${formatBytes(item.bytes)})`;
+	});
 	const count = (reason: CleanupReason) => plan.filter(item => item.reason === reason).length;
 	const counted: [CleanupReason, (n: number) => string][] = [
 		['orphaned', n => vscode.l10n.t("Saved chats and undo history of {0} removed agents", n)],
