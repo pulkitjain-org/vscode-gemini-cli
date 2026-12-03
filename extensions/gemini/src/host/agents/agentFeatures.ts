@@ -244,6 +244,19 @@ export class AgentFeatures {
 				},
 				busy: id => !!host.live.get(id)?.activity.busy,
 				testFirst: id => host.model.agent(id)?.testFirst,
+				nextStep: async (id, phase, notice, handoff, text) => {
+					const live = host.tabs.ensureLive(id);
+					if (!live) {
+						return false;
+					}
+					host.model.setPhase(id, phase);
+					// Without a new session the step goes on in the one it has, which knows what the note would say.
+					if (!await live.controller.freshSession(notice, handoff)) {
+						host.view.teamTools?.phaseChanged(id);
+					}
+					void live.controller.send(text, [], undefined, 'queue').catch(err => host.log(`Verify: ${err instanceof Error ? err.message : String(err)}`));
+					return true;
+				},
 				setTestFirst: (id, testFirst) => host.model.setTestFirst(id, testFirst),
 				send: (id, text) => {
 					const live = host.tabs.ensureLive(id);

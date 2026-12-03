@@ -33,6 +33,7 @@ import { clip, hostOf, TeamToolError, TeamToolId } from './teamHttp';
 
 export { external };
 import { git } from './worktrees';
+import { phaseAllows, phaseRefusal, type RunPhase } from './runPhase';
 
 /** The clients for the tools the user has connected; a tool not connected is absent. */
 export interface TeamConnectors {
@@ -79,6 +80,8 @@ export interface TeamToolContext {
 	allowShell?(): boolean;
 	/** Whether `agent` may only read, such as a merge request's reviewer: it is offered no write tool, and any it asks for is refused. */
 	readOnly?(agent: string): boolean;
+	/** The step `agent`'s session is for, when its work goes in steps (runPhase.ts): it is offered only that step's tools, and any other it asks for is refused. */
+	phase?(agent: string): RunPhase | undefined;
 	/**
 	 * Whether `agent` needs the team tools: a task on a ticket or merge
 	 * request, a flow, or the user's choice. Until then its session lists
@@ -327,9 +330,9 @@ function isCallOf(request: { readonly toolCall: { readonly title?: string | null
 	return names.some(name => title === name || title.startsWith(`${name}(`));
 }
 
-/** The tools for the connected tools; with `readOnly`, only those that read. */
-export function teamToolsFor(connected: ReadonlySet<TeamToolId>, readOnly = false): McpTool[] {
-	return teamTools.filter(tool => connected.has(tool.tool) && !(readOnly && tool.write)).map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+/** The tools for the connected tools; with `readOnly`, only those that read; with `phase`, only that step's. */
+export function teamToolsFor(connected: ReadonlySet<TeamToolId>, readOnly = false, phase?: RunPhase): McpTool[] {
+	return teamTools.filter(tool => connected.has(tool.tool) && !(readOnly && tool.write) && (!phase || phaseAllows(phase, tool))).map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
 }
 
 /** What a read-only agent gets when it asks for a write. */
@@ -471,6 +474,10 @@ export async function callTeamTool(context: TeamToolContext, agent: string, name
 	}
 	if (tool.write && context.readOnly?.(agent)) {
 		return fail(readOnlyRefusal);
+	}
+	const phase = context.phase?.(agent);
+	if (phase && !phaseAllows(phase, tool)) {
+		return fail(phaseRefusal(phase));
 	}
 	const { remote: _remote, data: _data, warning: _warning, unsure: _unsure, ...result } = await runAudited(context, { caller: 'agent', agent }, tool, args);
 	return result;

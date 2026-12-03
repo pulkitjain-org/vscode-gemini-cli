@@ -65,6 +65,7 @@ import { AgentWorktrees } from './agents/agentWorktrees';
 import { spareDelayMs, SpareSession } from './agents/spareSession';
 import type { FolderTrust } from './folderTrust';
 import { background } from './background';
+import type { RunPhase } from '../acp/runPhase';
 export type { WorkspaceSummary } from './agents/agentTree';
 
 /** The agent list as the window starts with it, and the store it is saved to. */
@@ -737,6 +738,11 @@ export class AgentsView implements vscode.Disposable {
 	}
 
 	/** The Verify row of agent `id`'s Changes panel: its repository's checks and their last result. */
+	/** The step agent `id`'s session is for, when its work goes in steps (runPhase.ts). */
+	phaseOf(id: string): RunPhase | undefined {
+		return this.model.agent(id)?.phase;
+	}
+
 	verifyView(id: string): VerifyView | undefined {
 		return this.features.verifyView(id);
 	}

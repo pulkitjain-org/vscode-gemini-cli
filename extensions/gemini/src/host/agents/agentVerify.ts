@@ -19,6 +19,7 @@ import { defaultProtected } from '../../acp/checksConfig';
 import { rememberSetupScript, setupScriptConsent } from '../../acp/setupConsent';
 import { teamDefaultsFile } from '../../acp/teamDefaults';
 import { failedRun, failurePrompt, nextRound, roundLimit, type VerifyResult } from '../../acp/verify';
+import { handoffNote, type RunPhase } from '../../acp/runPhase';
 import { testFirstBuildPrompt, type TestFirstState } from '../../acp/testFirst';
 import { approveTests, verifyFolder } from '../../acp/verifyRun';
 import { startOf } from '../../acp/worktreeApply';
@@ -44,6 +45,12 @@ export interface AgentVerifyHost {
 	/** Where agent `id`, started with Test First, stands; and keeping where it stands now. */
 	testFirst(id: string): TestFirstState | undefined;
 	setTestFirst(id: string, testFirst: TestFirstState): void;
+	/**
+	 * Starts agent `id`'s next step (runPhase.ts): a new session that lists that step's tools and is given `handoff`
+	 * in place of the conversation so far, then `text` as its first prompt. The chat says so with `notice`.
+	 * False when the agent has no chat here.
+	 */
+	nextStep(id: string, phase: RunPhase, notice: string, handoff: string, text: string): Promise<boolean>;
 	/** Sends `text` to the agent as a turn of its own, after a running one; false when it has no chat here. */
 	send(id: string, text: string): boolean;
 	/** The editor's errors in the files changed in `folder`, in a few lines, when it has any. */
@@ -223,12 +230,22 @@ export class AgentVerify implements vscode.Disposable {
 			return;
 		}
 		// The names come from a run of exactly these files; an older run's would be another version's.
-		const named = entry.result && entry.result.tree === approved.tree ? entry.result.tests?.failed : undefined;
+		const fresh = entry.result && entry.result.tree === approved.tree ? entry.result : undefined;
+		const named = fresh?.tests?.failed;
+		const failed = fresh && failedRun(fresh);
 		this.host.setTestFirst(id, { key: testFirst.key, stage: 'approved', files: approved.files, tree: approved.tree, ...named?.length ? { named } : {} });
 		entry.result = undefined;
 		entry.note = undefined;
 		this.host.changed(id);
-		if (!this.host.send(id, testFirstBuildPrompt(testFirst.key, approved.files))) {
+		// The build is a step of its own: a new session that knows where the tests are, not how they came to be written.
+		const handoff = handoffNote({
+			phase: 'implement',
+			ticket: { key: testFirst.key, summary: place.title.startsWith(`${testFirst.key} `) ? place.title.slice(testFirst.key.length + 1) : undefined },
+			approvedTests: { files: approved.files, ...named?.length ? { named } : {} },
+			...failed ? { checks: `${failed.command} exited with ${failed.exitCode} on the approved tests, before anything was built.` } : {},
+		});
+		const notice = vscode.l10n.t("The tests are approved. The build starts in a new session, which is told where the approved tests are and not the conversation above.");
+		if (!await this.host.nextStep(id, 'implement', notice, handoff, testFirstBuildPrompt(testFirst.key, approved.files))) {
 			void vscode.window.showInformationMessage(vscode.l10n.t("The tests are approved. Open the agent's chat and tell it to build."));
 		}
 	}

@@ -497,6 +497,33 @@ export class ChatTurn {
 	 * puts `prompt` back in the box. Nothing is sent again by itself, since the
 	 * turn may have changed files before it failed.
 	 */
+	/**
+	 * The next step of work that goes in steps (runPhase.ts): moves the chat
+	 * to a new session that starts from `handoff` in place of the earlier
+	 * conversation, and says so with `notice`. The chat keeps what was said;
+	 * the agent does not. Resolves false, changing nothing, when the session
+	 * could not start: the step then goes on in the session it has.
+	 */
+	async freshSession(notice: string, handoff: string): Promise<boolean> {
+		const { sessions } = this.features;
+		const before = sessions.current();
+		this.host.setBusy(true);
+		try {
+			// Moving on on purpose: not the agent losing the session.
+			sessions.moveTo(undefined);
+			await this.service.client.newSession();
+			this.options.project?.sessionReplaced();
+		} catch (err) {
+			sessions.moveTo(before);
+			return false;
+		} finally {
+			this.host.setBusy(false);
+		}
+		this.transcript.addNotice(notice, 'info');
+		this.addContext(handoff);
+		return true;
+	}
+
 	async continueAfterOverflow(prompt: string | undefined, reason: 'overflow' | 'refused' = 'overflow'): Promise<void> {
 		const { sessions } = this.features;
 		const sessionId = sessions.current();

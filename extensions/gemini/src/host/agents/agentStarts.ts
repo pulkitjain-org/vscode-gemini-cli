@@ -188,6 +188,8 @@ export class AgentStarts {
 		if (options.testFirst) {
 			// Test First on ticket `testFirst`: its Verify row asks for the tests' approval from the first turn's end.
 			this.model.setTestFirst(agent.id, { key: options.testFirst, stage: 'tests' });
+			// Its first session is the tests' step: it lists the tools that read the ticket, and no other.
+			this.model.setPhase(agent.id, 'tests');
 		}
 		const live = this.host.start(agent, worktree?.cwd ?? options.folder);
 		if (options.mode) {
