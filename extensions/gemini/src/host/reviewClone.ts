@@ -26,7 +26,7 @@ interface GitCloneApi {
 /** The merge request a clone is wanted for, and what for: the question says so. */
 export interface CloneAsk {
 	readonly iid: number;
-	readonly purpose: 'review' | 'fix';
+	readonly purpose: 'review' | 'fix' | 'address';
 }
 
 /** The scheme last cloned with, by GitLab. */
@@ -66,6 +66,9 @@ async function askForClone(project: string, ask: CloneAsk, gitlab: GitLabClient,
 	const detail = ask.purpose === 'review' ? [
 		vscode.l10n.t("Reviewing !{0} checks its branch out from a local clone of the repository. GeminiCode didn't find one among your folders.", ask.iid),
 		vscode.l10n.t("GeminiCode remembers the clone for this project. The review runs in a separate checkout that is never trusted, so nothing in the merge request runs on this Mac."),
+	] : ask.purpose === 'address' ? [
+		vscode.l10n.t("The comments on !{0} are shown beside its changes, read from a local clone of the repository. GeminiCode didn't find one among your folders.", ask.iid),
+		vscode.l10n.t("GeminiCode remembers the clone for this project. Fix with Gemini works on the merge request's branch there, and GeminiCode pushes it when the agent is done."),
 	] : [
 		vscode.l10n.t("Fixing !{0} checks its branch out from a local clone of the repository. GeminiCode didn't find one among your folders.", ask.iid),
 		vscode.l10n.t("GeminiCode remembers the clone for this project. The fix works on the merge request's branch in a checkout of its own, and GeminiCode pushes it when the agent is done."),

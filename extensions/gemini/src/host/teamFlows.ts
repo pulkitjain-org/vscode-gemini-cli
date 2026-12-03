@@ -21,7 +21,7 @@ import { sonarIssuesUrl, sonarProjectKeyIn } from '../acp/sonar';
 import { countText } from '../acp/teamHttp';
 import {
 	CheckFinding, checksFixPrompt, findingsFromLocalSonar, findingsFromSnyk, findingsFromSonar, isUsualTarget, jiraCommentRequest, mrDescriptionRequest, mrFixPrompt,
-	mrFixRepliesPrompt, MrThreadForFix, resolveWorkFolder, targetChoices, ticketBranchName, ticketStartPrompt, WorkFolder, workFolderChoices,
+	mrFixDraftRepliesPrompt, mrFixRepliesPrompt, MrThreadForFix, resolveWorkFolder, targetChoices, ticketBranchName, ticketStartPrompt, WorkFolder, workFolderChoices,
 } from '../acp/teamFlowLogic';
 import { gitlabProjectOf } from '../acp/teamTools';
 import type { FoundClone } from '../acp/cloneSearch';
@@ -121,6 +121,7 @@ export class TeamFlows implements vscode.Disposable {
 			run('gemini.team.actions', () => this.pickAction()),
 			run('gemini.team.startNewReview', (project?: unknown, iid?: unknown) => this.startNewReview(str(project), Number(iid) || undefined)),
 			run('gemini.team.discardReview', (project?: unknown, iid?: unknown) => this.discardReview(str(project), Number(iid) || undefined)),
+			run('gemini.team.addressComments', async (project?: unknown, iid?: unknown) => str(project) && Number(iid) ? this.reviews.open(str(project)!, Number(iid), false, 'author') : undefined),
 			run('gemini.team.fixMergeRequest', (project?: unknown, iid?: unknown) => this.fixMergeRequest(str(project), Number(iid) || undefined)),
 			run('gemini.team.reopenFlow', (id?: unknown) => this.reopenFlow(str(id))),
 			run('gemini.team.discardFlow', async (id?: unknown) => str(id) ? this.tools.flows.close(str(id)!) : undefined),
@@ -952,16 +953,56 @@ export class TeamFlows implements vscode.Disposable {
 		const logs = await Promise.all(jobs.slice(0, 3).map(async j => ({ name: j.name, id: j.id, log: await gitlab.jobLogTail(project, j.id, 6000).catch(e => errorMessage(e)) })));
 		const discussions = await gitlab.discussions(project, iid).catch(() => []);
 		const threads = discussions.filter(d => !d.resolved).map(d => ({ id: d.id, author: d.notes[0].author, body: d.notes.map(n => n.body).join('\n'), path: d.notes[0].path, line: d.notes[0].line }));
-		const text = mrFixPrompt({ iid, url: mr.url }, logs, threads);
+		const fix = await this.startFix(mr, mrFixPrompt({ iid, url: mr.url }, logs, threads), gitlab);
+		if (!fix) {
+			return;
+		}
+		const pushed = await this.pushFix(fix.id, fix.cwd, fix.remote, mr.sourceBranch, fix.turn);
+		if (pushed && threads.length) {
+			void fix.controller.send(mrFixRepliesPrompt({ branch: mr.sourceBranch, ...pushed }, threads));
+		}
+	}
+
+	/**
+	 * Address Comments' Fix with Gemini: an agent on the merge request's
+	 * branch fixes `threads` and commits, GeminiCode pushes, and the agent
+	 * drafts a reply for each thread without posting any. Resolves once that
+	 * last turn ended, with the prompt its reply answers, for the Review page
+	 * to read the replies into the author's draft; with no `prompt` when
+	 * nothing was pushed, and undefined when the user cancelled.
+	 */
+	async fixThreads(project: string, iid: number, threads: readonly MrThreadForFix[], started: (agentId: string) => void): Promise<{ readonly agentId: string; readonly prompt?: string } | undefined> {
+		const gitlab = this.gitlab();
+		const mr = await gitlab.mr(project, iid, false);
+		const fix = await this.startFix(mr, mrFixPrompt({ iid, url: mr.url }, [], threads), gitlab);
+		if (!fix) {
+			return undefined;
+		}
+		started(fix.id);
+		const pushed = await this.pushFix(fix.id, fix.cwd, fix.remote, mr.sourceBranch, fix.turn);
+		if (!pushed) {
+			return { agentId: fix.id };
+		}
+		const prompt = mrFixDraftRepliesPrompt({ branch: mr.sourceBranch, ...pushed }, threads);
+		await fix.controller.send(prompt);
+		return { agentId: fix.id, prompt };
+	}
+
+	/**
+	 * Sends `text` to the agent that fixes merge request `mr`: the one on its
+	 * source branch already, else a new one in a checkout of that branch.
+	 * Undefined when the user cancelled the question of where the clone is.
+	 */
+	private async startFix(mr: GitLabMr, text: string, gitlab: GitLabClient): Promise<{ readonly id: string; readonly cwd: string; readonly remote: string; readonly controller: { send(text: string): Promise<void> }; readonly turn: Promise<void> } | undefined> {
+		const { project, iid } = mr;
 		const existing = await this.agentOnBranch(project, mr.sourceBranch, gitlab);
 		if (existing) {
 			const { controller, turn } = await this.startTurn(existing.id, text);
-			return this.pushFix(existing.id, existing.cwd, existing.remote, mr.sourceBranch, threads, controller, turn);
+			return { ...existing, controller, turn };
 		}
 		const clone = await this.cloneOf(project, gitlab, { iid, purpose: 'fix' });
 		if (!clone) {
-			// The user cancelled the question of where the clone is.
-			return;
+			return undefined;
 		}
 		let worktree: AgentWorktree & { readonly existing?: boolean };
 		try {
@@ -981,7 +1022,7 @@ export class TeamFlows implements vscode.Disposable {
 			throw new Error(vscode.l10n.t("The agent couldn't start."));
 		}
 		const { controller, turn } = await this.startTurn(id, text);
-		return this.pushFix(id, worktree.cwd, clone.remote, mr.sourceBranch, threads, controller, turn);
+		return { id, cwd: worktree.cwd, remote: clone.remote, controller, turn };
 	}
 
 	/** An agent on `branch` in a clone of `project`: the same branch name in another repository is another branch. */
@@ -998,26 +1039,23 @@ export class TeamFlows implements vscode.Disposable {
 
 	/**
 	 * Once a fix agent's turn ends: pushes the commits it made (taking the
-	 * repository's git lock), then asks it to reply to the threads it fixed.
-	 * Nothing is pushed while it left changes uncommitted, or made no commit.
+	 * repository's git lock), and says what it pushed. Nothing is pushed
+	 * while it left changes uncommitted, or made no commit.
 	 */
-	private async pushFix(agentId: string, cwd: string, remote: string, branch: string, threads: readonly MrThreadForFix[], controller: { send(text: string): Promise<void> }, turn: Promise<void>): Promise<void> {
+	private async pushFix(agentId: string, cwd: string, remote: string, branch: string, turn: Promise<void>): Promise<{ readonly head: string; readonly commits: number } | undefined> {
 		await turn;
 		if (!this.agents.agentPlace(agentId) || this.agents.controllerOf(agentId)?.running) {
-			return;
+			return undefined;
 		}
 		const ahead = Number((await git(cwd, ['rev-list', '--count', `${remote}/${branch}..HEAD`]).catch(() => '0')).trim()) || 0;
 		if (!ahead) {
-			return;
+			return undefined;
 		}
 		if ((await git(cwd, ['status', '--porcelain'])).trim()) {
 			throw new Error(vscode.l10n.t("The agent left changes in {0} that aren't committed, so its commits weren't pushed. Ask it to commit them, then press Fix again.", branch));
 		}
 		await this.host.inRepository(cwd, () => pushBranch(cwd, remote, branch)).catch(err => { throw plainGitError(err); });
-		if (threads.length) {
-			const head = (await git(cwd, ['rev-parse', 'HEAD'])).trim();
-			void controller.send(mrFixRepliesPrompt({ branch, head, commits: ahead }, threads));
-		}
+		return { head: (await git(cwd, ['rev-parse', 'HEAD'])).trim(), commits: ahead };
 	}
 
 	// --- Checks

@@ -154,7 +154,13 @@ export class TeamData implements vscode.Disposable {
 			}) : this.clear('reviews', true),
 			gitlab ? this.fetch('mine', async () => {
 				const list = await gitlab.myMergeRequests();
-				return Promise.all(list.slice(0, 6).map(mr => gitlab.mr(mr.projectId, mr.iid)));
+				return Promise.all(list.slice(0, 6).map(async summary => {
+					const mr = await gitlab.mr(summary.projectId, summary.iid);
+					// GitLab's own flag is only set in a project that makes threads block a merge, so the
+					// threads are counted wherever a merge request has comments at all.
+					const open = !mr.draft && (mr.unresolved || mr.notes) ? await gitlab.discussions(mr.project, mr.iid).then(all => all.filter(d => !d.resolved && d.resolvable).length, () => undefined) : undefined;
+					return open ? { ...mr, unresolved: true, unresolvedThreads: open } : mr;
+				}));
 			}) : this.clear('mine', true),
 			releases,
 		];

@@ -172,6 +172,36 @@ export function mergeFindings(draft: ReviewDraft, findings: readonly ReviewFindi
 	return { comments: [...comments, ...added], replies: [...replies, ...addedReplies] };
 }
 
+/**
+ * The threads Fix All sends to the agent: those still open that the user has
+ * not answered or marked to resolve in the draft, and that no agent is fixing.
+ */
+export function threadsToFix(threads: readonly { readonly id: string; readonly resolved?: boolean }[], draft: ReviewDraft, fixing: ReadonlySet<string>): string[] {
+	const answered = new Set(draft.replies.map(r => r.discussion));
+	return threads.filter(t => !t.resolved && !answered.has(t.id) && !fixing.has(t.id)).map(t => t.id);
+}
+
+/**
+ * The draft once an agent fixed `threads` and said what it changed for each:
+ * every such thread gets Gemini's reply, ticked and resolving the thread,
+ * since the user asked for the fix and reads the reply before it is posted.
+ * A reply the user wrote or edited stays as it is; a reply to a thread that
+ * was not sent for fixing is dropped. New ids start with `prefix`.
+ */
+export function addFixReplies(draft: ReviewDraft, replies: readonly { readonly discussion: string; readonly text: string }[], threads: ReadonlySet<string>, prefix: string): ReviewDraft {
+	const kept = new Map(draft.replies.map(r => [r.discussion, r]));
+	const added: DraftReply[] = [];
+	replies.forEach((reply, i) => {
+		const mine = kept.get(reply.discussion);
+		if (!threads.has(reply.discussion) || !reply.text.trim() || mine?.by === 'you' || mine?.edited || added.some(r => r.discussion === reply.discussion)) {
+			return;
+		}
+		kept.delete(reply.discussion);
+		added.push({ id: `${prefix}-${i}`, discussion: reply.discussion, by: 'gemini', text: reply.text.trim(), resolve: true, checked: true });
+	});
+	return { comments: draft.comments, replies: [...draft.replies.filter(r => kept.get(r.discussion) === r), ...added] };
+}
+
 /** Field names the Review page sets as the user types and ticks, by draft item. */
 export const draftFieldPattern = /^(?:comment|check|suggestion|include|reply|resolve|rcheck):/;
 

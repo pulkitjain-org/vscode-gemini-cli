@@ -586,6 +586,12 @@
         "icon": "$(sparkle)"
       },
       {
+        "command": "gemini.team.addressComments",
+        "title": "%command.team.addressComments%",
+        "category": "%category%",
+        "icon": "$(comment-discussion)"
+      },
+      {
         "command": "gemini.team.fixMergeRequest",
         "title": "%command.team.fixMergeRequest%",
         "category": "%category%",
@@ -1389,6 +1395,10 @@
         },
         {
           "command": "gemini.agents.openChanges",
+          "when": "false"
+        },
+        {
+          "command": "gemini.team.addressComments",
           "when": "false"
         },
         {

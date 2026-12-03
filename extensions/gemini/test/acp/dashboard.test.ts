@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { describe, expect, it } from 'vitest';
-import { cardOrder, firstName, isReadyToMerge, moveCard, partOfDay, rankReviews, sprintProgress, ticketGroups, ticketOrder, toggleCard } from '../../src/acp/dashboard';
+import { cardOrder, firstName, isReadyToMerge, mineAction, moveCard, partOfDay, rankReviews, sprintProgress, ticketGroups, ticketOrder, toggleCard } from '../../src/acp/dashboard';
 import type { GitLabMr, GitLabMrSummary } from '../../src/acp/gitlab';
 import type { JiraIssueSummary } from '../../src/acp/jira';
 
@@ -41,6 +41,21 @@ describe('dashboard', () => {
 		expect(isReadyToMerge({ ...ready, draft: true })).toBe(false);
 		expect(isReadyToMerge({ ...ready, pipeline: { id: 1, status: 'failed' } })).toBe(false);
 		expect(isReadyToMerge({ ...ready, approvals: undefined })).toBe(true);
+	});
+
+	it('offers the most useful thing on one of the user\'s own merge requests', () => {
+		const ready = mr(1, { mergeStatus: 'mergeable', approvals: { given: 1, required: 1, approvedByMe: true }, pipeline: { id: 1, status: 'success' } });
+		const failed = { id: 1, status: 'failed' as const };
+		expect([
+			mineAction(ready),
+			mineAction(mr(2, { unresolved: true })),
+			mineAction(mr(3, { unresolved: true, pipeline: failed })),
+			mineAction(mr(4, { pipeline: failed })),
+			// A draft's threads wait for its author; its failed pipeline does not.
+			mineAction(mr(5, { unresolved: true, draft: true })),
+			mineAction(mr(6, { unresolved: true, draft: true, pipeline: failed })),
+			mineAction(mr(7, { pipeline: { id: 1, status: 'running' } })),
+		]).toEqual(['merge', 'address', 'fixAndAddress', 'fix', 'none', 'fix', 'none']);
 	});
 
 	it('counts sprint progress and days left', () => {

@@ -181,6 +181,23 @@ export function mrFixRepliesPrompt(pushed: { readonly branch: string; readonly h
 	].join('\n');
 }
 
+/**
+ * After GeminiCode pushed a fix agent's commits, for Address Comments: the
+ * agent drafts the replies and posts nothing. They go in the author's draft
+ * on the Review page, and the author posts them together (`parseReviewFindings`
+ * reads the block).
+ */
+export function mrFixDraftRepliesPrompt(pushed: { readonly branch: string; readonly head: string; readonly commits: number }, threads: readonly Pick<MrThreadForFix, 'id'>[]): string {
+	return [
+		`GeminiCode pushed your ${pushed.commits === 1 ? 'commit' : `${pushed.commits} commits`} to ${pushed.branch} (now at ${pushed.head.slice(0, 8)}).`,
+		`Now draft a one-line reply to ${threads.length === 1 ? 'the review thread' : `each of the ${threads.length} review threads`} (${threads.map(t => `discussion ${t.id}`).join(', ')}) saying what you changed, with the commit. Don't post anything and don't call gitlab_reply: I read the replies and post them myself.`,
+		'End your reply with one JSON block, an item per thread you fixed, and leave out a thread you did not change anything for:',
+		'```json',
+		'[{"discussion": "<discussion id>", "comment": "<your one-line reply>"}]',
+		'```',
+	].join('\n');
+}
+
 function threadLine(t: MrThreadForFix): string {
 	return `- [discussion ${t.id}] ${t.author}${t.path ? ` on ${t.path}${t.line ? `:${t.line}` : ''}` : ''}: ${t.body.trim().replace(/\n/g, '\n  ')}`;
 }

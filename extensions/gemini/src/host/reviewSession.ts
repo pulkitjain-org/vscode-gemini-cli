@@ -10,11 +10,11 @@ import type { GitLabClient, GitLabDiffFile, GitLabDiscussion, GitLabMr } from '.
 import { jiraKeyIn } from '../acp/jira';
 import { diffFiles, fetchBranches, reviewWorktree } from '../acp/releaseMerge';
 import {
-	commentableRanges, draftFieldPattern, editableText, fileLabels, foldFields, Hunk, inOneHunk, lineInDiff, mergeFindings, moveDraft, parseHunks,
+	addFixReplies, threadsToFix, commentableRanges, draftFieldPattern, editableText, fileLabels, foldFields, Hunk, inOneHunk, lineInDiff, mergeFindings, moveDraft, parseHunks,
 	postItems, ReviewDraft, shortPath, splitSuggestion, threadPlace, withoutPosted,
 } from '../acp/reviewDraft';
 import { reviewKey, type SavedReview } from '../acp/reviewStore';
-import { parseReviewFindings, parseSuggestion, reviewPrompt, reviewSummary, suggestPrompt } from '../acp/teamFlowLogic';
+import { type MrThreadForFix, parseReviewFindings, parseSuggestion, reviewPrompt, reviewSummary, suggestPrompt } from '../acp/teamFlowLogic';
 import { git, type inRepository } from '../acp/worktrees';
 import type { AgentsView } from './agentsView';
 import type { ChatController } from './chatController';
@@ -36,7 +36,7 @@ export interface ReviewDeps {
 	readonly comments: ReviewComments;
 	gitlab(): GitLabClient;
 	/** The clone of `project` to check out from; for the review of merge request `askFor`, asks the user when none is found. Undefined when they cancel. */
-	cloneOf(project: string, gitlab: GitLabClient, askFor?: number): Promise<{ folder: string; remote: string } | undefined>;
+	cloneOf(project: string, gitlab: GitLabClient, askFor?: number, mode?: 'author'): Promise<{ folder: string; remote: string } | undefined>;
 	/** The Pipeline, Quality gate, ticket and Approvals rows beside the review. */
 	side(mr: GitLabMr, ticket: string | undefined, folder: string): Promise<ReviewView['side']>;
 	/** The review changed: its draft, or it was posted or discarded. */
@@ -47,6 +47,12 @@ export interface ReviewDeps {
 	removeReviewer(session: ReviewSession): Promise<void>;
 	/** An approval ends the review for good: removes its reviewer agent with its checkout and review/ branch, and leaves the page open. Resolves whether there was one to remove. */
 	removeReviewerNow(session: ReviewSession): Promise<boolean>;
+	/**
+	 * Address Comments' Fix with Gemini: an agent on the merge request's branch fixes `threads` and commits, GeminiCode pushes, and the
+	 * agent drafts its replies. `started` hears the agent's id as soon as it works. Resolves with the prompt the agent's last reply
+	 * answers; with no prompt when nothing was pushed; undefined when the user cancelled.
+	 */
+	fixThreads(project: string, iid: number, threads: readonly MrThreadForFix[], started: (agentId: string) => void): Promise<{ readonly agentId: string; readonly prompt?: string } | undefined>;
 	/** The extension bundle's repository lock: this class loads from dist/review.js, which has its own copy of the module. */
 	readonly inRepository: typeof inRepository;
 	/** The pages' bundle, as the extension bundle loads it. */
@@ -112,6 +118,10 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 	private viewRev = 0;
 	private readonly suggesting = new Set<string>();
 	private readonly suggestNotes = new Map<string, string>();
+	/** Address Comments: the threads an agent is fixing or is about to, those already sent to it, and what came of a fix that left no reply. */
+	private readonly fixing = new Set<string>();
+	private readonly fixSent = new Set<string>();
+	private readonly fixNotes = new Map<string, string>();
 	/** The reviewer's requests run one after another. */
 	private queue: Promise<unknown> = Promise.resolve();
 	private typingTimer: ReturnType<typeof setTimeout> | undefined;
@@ -130,6 +140,11 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 
 	get agentId(): string | undefined {
 		return this.saved.agentId;
+	}
+
+	/** Address Comments: the user's own merge request, read as its author. */
+	private get author(): boolean {
+		return this.saved.mode === 'author';
 	}
 
 	/** The draft with what the user typed on the page taken in. */
@@ -382,7 +397,7 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 	private openPanel(): void {
 		const { iid } = this.saved;
 		// A tab in the active group (Home's), not a split beside Home; it moves beside its reviewer once that runs.
-		const flow = new (this.deps.pages().TeamFlowPanel<ReviewView>)(this.deps.extensionUri, vscode.l10n.t("Review !{0}", iid), 'gitlab', vscode.l10n.t("Reading !{0}...", iid), (action, value) => this.act(action, value), vscode.ViewColumn.Active);
+		const flow = new (this.deps.pages().TeamFlowPanel<ReviewView>)(this.deps.extensionUri, this.author ? vscode.l10n.t("Comments on !{0}", iid) : vscode.l10n.t("Review !{0}", iid), 'gitlab', vscode.l10n.t("Reading !{0}...", iid), (action, value) => this.act(action, value), vscode.ViewColumn.Active);
 		this.flow = flow;
 		this.viewRev++;
 		flow.onDidSetField(name => {
@@ -397,6 +412,11 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 			this.persist();
 			if (this.flow === flow) {
 				this.flow = undefined;
+			}
+			// An author's page with nothing drafted and no fix under way leaves nothing to come back to.
+			if (this.author && !this.posted && !this.fixing.size && !this.saved.draft.comments.length && !this.saved.draft.replies.length) {
+				this.posted = true;
+				void this.persisting.then(() => this.deps.tools.reviews.remove(this.saved.project, this.saved.iid)).then(() => this.deps.changed(), () => undefined);
 			}
 			if (this.posted) {
 				this.deps.ended(this);
@@ -515,12 +535,15 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 				...place.outdated ? { outdated: true } : {},
 				...place.removedLine ? { removedLine: true } : {},
 				...reply ? { reply: { id: reply.id, by: reply.by, text: reply.text, resolve: reply.resolve, checked: reply.checked } } : {},
+				...this.fixing.has(d.id) ? { fixing: true } : {},
+				...this.fixNotes.has(d.id) ? { fixNote: this.fixNotes.get(d.id) } : {},
 			};
 		});
+		const fixAgent = s.fixAgentId && this.deps.agents.agentPlace(s.fixAgentId) ? s.fixAgentId : undefined;
 		const agentGone = !!s.agentId && !this.deps.agents.agentPlace(s.agentId);
 		const total = Number.parseInt(mr?.changes ?? '', 10);
 		return {
-			kind: 'review', project: s.project,
+			kind: 'review', project: s.project, ...this.author ? { author: true } : {},
 			mr: { iid: s.iid, title: mr?.title ?? s.title, url: mr?.url ?? s.url, author: mr?.author ?? s.author, source: mr?.sourceBranch ?? s.source, target: mr?.targetBranch ?? s.target, files: this.files.length, ...this.head ? { head: this.head.slice(0, 7) } : {} },
 			state: !mr ? 'preparing' : s.state,
 			summary: s.summary,
@@ -540,7 +563,7 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 				return { path: f.newPath, dir: label.dir, name: label.name, added, removed, comments: draft.comments.filter(c => c.file === f.newPath).length };
 			}),
 			...total > this.files.length ? { moreFiles: total - this.files.length } : {},
-			...s.agentId && !agentGone ? { agentId: s.agentId } : {},
+			...s.agentId && !agentGone ? { agentId: s.agentId } : fixAgent ? { agentId: fixAgent } : {},
 			...agentGone ? { agentGone } : {},
 			...this.moved ? { moved: this.moved.text } : {},
 			approvedByMe: this.approvedByMe,
@@ -613,8 +636,15 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 	private async act(action: string, value: unknown): Promise<void> {
 		const id = typeof value === 'string' ? value : '';
 		switch (action) {
-			case 'openAgent':
-				return this.saved.agentId ? this.deps.agents.open(this.saved.agentId) : undefined;
+			case 'openAgent': {
+				const agent = this.saved.agentId ?? this.saved.fixAgentId;
+				return agent ? this.deps.agents.open(agent) : undefined;
+			}
+			case 'fix':
+				return this.fix([id]);
+			case 'fixAll':
+				// Every open thread the user has not answered yet, in one turn: comments on linked code get one fix.
+				return this.fix(threadsToFix(this.discussions, this.draft, this.fixing));
 			case 'openGitLab':
 				return void openTeamLink(this.mr?.url ?? this.saved.url);
 			case 'readAgain':
@@ -732,17 +762,20 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 	}
 
 	private async post(mode: string): Promise<void> {
+		// An author posts comments and replies: nobody approves, or requests changes on, their own merge request.
+		mode = this.author ? 'comments' : mode;
 		const gitlab = this.deps.gitlab();
 		const { project, iid, repository } = this.saved;
-		// Comments go on the lines of the version shown: a push since then is looked at first.
-		const latest = await gitlab.mr(project, iid, false);
-		if (latest.diffRefs && this.saved.refs && latest.diffRefs.headSha !== this.saved.refs.headSha) {
+		this.change(draft => draft);
+		const items = postItems(this.saved.draft, file => this.hunks.get(file));
+		// Comments go on the lines of the version shown: a push since then is looked at first. An author's replies are on no line,
+		// and follow a push of their own fix.
+		const latest = this.author && !items.some(item => item.kind === 'comment') ? undefined : await gitlab.mr(project, iid, false);
+		if (latest?.diffRefs && this.saved.refs && latest.diffRefs.headSha !== this.saved.refs.headSha) {
 			this.moved = { head: latest.diffRefs.headSha, text: await this.movedText(latest.diffRefs.headSha) };
 			this.render();
 			throw new Error(vscode.l10n.t("The source branch has new commits. Press Refresh, check your comments, then post."));
 		}
-		this.change(draft => draft);
-		const items = postItems(this.saved.draft, file => this.hunks.get(file));
 		const mr = { project, mr: String(iid) };
 		const refs = this.saved.refs;
 		const posted = new Set<string>();
@@ -782,6 +815,13 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		}
 		const total = comments + replies;
 		const one = total === 1;
+		if (this.author) {
+			// The author goes on with the threads that are left: the page and what is still drafted stay.
+			this.done = one ? vscode.l10n.t("Posted 1 comment to !{0}.", iid) : vscode.l10n.t("Posted {0} comments to !{1}.", total, iid);
+			this.discussions = await gitlab.discussions(project, iid).catch(() => this.discussions);
+			this.deps.changed();
+			return this.render();
+		}
 		this.done = mode === 'approve' ? (total ? (one ? vscode.l10n.t("Approved !{0} and posted 1 comment.", iid) : vscode.l10n.t("Approved !{0} and posted {1} comments.", iid, total)) : vscode.l10n.t("Approved !{0}.", iid))
 			: mode === 'request' ? (one ? vscode.l10n.t("Posted 1 comment and requested changes on !{0}.", iid) : vscode.l10n.t("Posted {0} comments and requested changes on !{1}.", total, iid))
 				: one ? vscode.l10n.t("Posted 1 comment to !{0}.", iid) : vscode.l10n.t("Posted {0} comments to !{1}.", total, iid);
@@ -795,6 +835,61 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		this.discussions = await gitlab.discussions(project, iid).catch(() => this.discussions);
 		this.deps.changed();
 		this.render();
+	}
+
+	/**
+	 * Fix with Gemini on threads of the user's own merge request: one, or
+	 * all the open ones together in one turn (Fix All). Threads
+	 * pressed while an agent is fixing wait, and go to it together in its
+	 * next turn. Its commits are pushed first; its replies then land in the
+	 * draft, for the user to read and post.
+	 */
+	private fix(asked: readonly string[]): void {
+		const added = this.author ? asked.filter(id => !this.fixing.has(id) && this.discussions.some(d => d.id === id && !d.resolved)) : [];
+		if (!added.length) {
+			return;
+		}
+		for (const id of added) {
+			this.fixing.add(id);
+			this.fixNotes.delete(id);
+		}
+		this.render();
+		void this.run(async () => {
+			const threads: MrThreadForFix[] = this.discussions.filter(d => this.fixing.has(d.id) && !this.fixSent.has(d.id))
+				.map(d => ({ id: d.id, author: d.notes[0].author, body: d.notes.length === 1 ? d.notes[0].body : d.notes.map(n => `${n.author}: ${n.body}`).join('\n'), path: d.notes[0].path, line: d.notes[0].line }));
+			if (!threads.length) {
+				return;
+			}
+			const ids = new Set(threads.map(t => t.id));
+			ids.forEach(sent => this.fixSent.add(sent));
+			const note = (text: string, only: (thread: string) => boolean = () => true) => [...ids].filter(only).forEach(thread => this.fixNotes.set(thread, text));
+			try {
+				const fixed = await this.deps.fixThreads(this.saved.project, this.saved.iid, threads, agentId => {
+					this.saved = { ...this.saved, fixAgentId: agentId };
+					this.persist();
+					this.render();
+				});
+				if (fixed && !fixed.prompt) {
+					note(vscode.l10n.t("Gemini pushed nothing for this thread: it made no commit. Its chat says why."));
+				} else if (fixed) {
+					const controller = this.deps.agents.controllerOf(fixed.agentId);
+					const replies = (parseReviewFindings(controller ? replyTo(controller, fixed.prompt) ?? '' : '') ?? []).flatMap(f => f.discussion ? [{ discussion: f.discussion, text: f.comment }] : []);
+					// The diffs and the threads follow the push; a merge request GitLab has not moved yet says so when the page is refreshed.
+					await this.refresh().catch(() => undefined);
+					const rev = this.saved.rev + 1;
+					this.change(draft => addFixReplies(draft, replies, ids, `f${rev}`), { rev });
+					note(vscode.l10n.t("Gemini pushed its commits and drafted no reply for this thread. Its chat says what it did."), thread => !this.draft.replies.some(r => r.discussion === thread));
+				}
+			} catch (err) {
+				note(errorMessage(err));
+			} finally {
+				for (const thread of ids) {
+					this.fixing.delete(thread);
+					this.fixSent.delete(thread);
+				}
+				this.render();
+			}
+		});
 	}
 
 	// --- Helpers

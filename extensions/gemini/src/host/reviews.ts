@@ -89,7 +89,8 @@ export class Reviews implements vscode.Disposable {
 	/** The reviews in progress, the last changed first. */
 	get inProgress(): readonly ReviewInProgress[] {
 		const live = new Map([...this.sessions.values()].map(s => [s.key, s]));
-		const reviews = this.saved.map(r => live.get(reviewKey(r.project, r.iid))?.review ?? r);
+		// The user's reviews of others' merge requests: their own, opened with Address Comments, are found from Home's Mine rows.
+		const reviews = this.saved.map(r => live.get(reviewKey(r.project, r.iid))?.review ?? r).filter(r => !r.mode);
 		return reviews.map(r => {
 			const counts = draftCounts(live.get(reviewKey(r.project, r.iid))?.draft ?? r.draft);
 			return {
@@ -112,15 +113,16 @@ export class Reviews implements vscode.Disposable {
 	/**
 	 * Opens the review of merge request `iid`: the one in progress where it
 	 * was left, else a new one that Gemini starts. `fresh` starts over,
-	 * replacing a draft in progress.
+	 * replacing a draft in progress. In mode `author` (Address Comments) a
+	 * new one is the user's own merge request, which no reviewer reads.
 	 */
-	open(project: string, iid: number, fresh = false): Promise<void> {
+	open(project: string, iid: number, fresh = false, mode?: 'author'): Promise<void> {
 		const key = reviewKey(project, iid);
 		const pending = this.opening.get(key);
 		if (pending) {
 			return pending;
 		}
-		const opening = this.openNow(project, iid, fresh).finally(() => this.opening.delete(key));
+		const opening = this.openNow(project, iid, fresh, mode).finally(() => this.opening.delete(key));
 		this.opening.set(key, opening);
 		return opening;
 	}
@@ -151,7 +153,7 @@ export class Reviews implements vscode.Disposable {
 		return true;
 	}
 
-	private async openNow(project: string, iid: number, fresh: boolean): Promise<void> {
+	private async openNow(project: string, iid: number, fresh: boolean, mode?: 'author'): Promise<void> {
 		const key = reviewKey(project, iid);
 		const live = this.sessions.get(key);
 		if (live && !fresh) {
@@ -179,17 +181,20 @@ export class Reviews implements vscode.Disposable {
 		}
 		const gitlab = this.deps.gitlab();
 		const mr = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: vscode.l10n.t("Reading !{0}...", iid) }, () => gitlab.mr(project, iid));
-		const clone = await this.deps.cloneOf(project, gitlab, iid);
+		const clone = await this.deps.cloneOf(project, gitlab, iid, mode);
 		if (!clone) {
 			// The user cancelled the question where their clone is: no review, and nothing to report.
 			return;
 		}
-		const session = this.add(new (this.chunk().ReviewSession)(await store.save(newReview(mr, clone)), this.deps));
+		const session = this.add(new (this.chunk().ReviewSession)(await store.save(newReview(mr, clone, mode)), this.deps));
 		this.changed();
 		await session.show();
 		try {
 			await session.load();
-			await session.startReviewer();
+			// The author of a merge request answers its threads: nobody reviews it for them.
+			if (!mode) {
+				await session.startReviewer();
+			}
 		} catch (err) {
 			session.fail(err);
 		}

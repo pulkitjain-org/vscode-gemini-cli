@@ -128,6 +128,7 @@ export class MrPanel implements vscode.Disposable {
 				url: mr.url,
 				openIn: vscode.l10n.t("Open in GitLab"),
 				rows,
+				...open.length ? { address: vscode.l10n.t("Address Comments") } : {},
 				...state.failed.length || open.length ? {
 					fixAll: {
 						label: vscode.l10n.t("Fix Pipeline and {0} Comments"),
@@ -167,6 +168,13 @@ export class MrPanel implements vscode.Disposable {
 					this.states.set(source.agentId, { ...state, at: 0 });
 				}
 				await this.load(source);
+				return;
+			}
+			case 'address': {
+				const state = this.states.get(source.agentId);
+				if (state?.project && state.mr) {
+					await vscode.commands.executeCommand('gemini.team.addressComments', state.project, state.mr.iid);
+				}
 				return;
 			}
 			case 'openUrl': {

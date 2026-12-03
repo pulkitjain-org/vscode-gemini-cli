@@ -5,7 +5,7 @@
 
 import { shortCount, type DailyTokens } from '../acp/dailyTokens';
 import * as vscode from 'vscode';
-import { cardOrder, DashboardCardId, DashboardLayout, firstName, hiddenCards, isReadyToMerge, partOfDay, rankReviews, sprintProgress, ticketGroups } from '../acp/dashboard';
+import { cardOrder, DashboardCardId, DashboardLayout, firstName, hiddenCards, mineAction, partOfDay, rankReviews, sprintProgress, ticketGroups } from '../acp/dashboard';
 import type { AuditEntry } from '../acp/auditLog';
 import type { ModelQuota } from '../acp/directRequest';
 import type { FlowRecord } from '../acp/flowRecords';
@@ -478,13 +478,23 @@ function mergeRequestsCard(input: DashboardInput, title: string): ListedCard | u
 			} : {},
 		};
 	});
-	const mineRows = (mine?.data ?? []).map((mr, i): HomeRow => ({
+	const mineRows = (mine?.data ?? []).map((mr, i): HomeRow => {
+		const action = mineAction(mr);
+		// Its threads on the Review page, to fix, answer and resolve; with a failed pipeline too, where Fix takes them along.
+		const address = { label: vscode.l10n.t("Address Comments"), action: command('gemini.team.addressComments', mr.project, mr.iid) };
+		const unresolved = mr.unresolvedThreads ? vscode.l10n.t("{0} unresolved", mr.unresolvedThreads) : vscode.l10n.t("Unresolved threads");
+		return {
 			...i === 0 ? { group: mineGroup, groupQuery: 'author_id=me, state=opened' } : {},
 			key: `!${mr.iid}`, repo: mr.project, title: mr.title, open: { kind: 'link', url: mr.url },
-			...isReadyToMerge(mr) ? { pill: { text: vscode.l10n.t("Ready to merge"), tone: 'ok' as const }, button: { label: vscode.l10n.t("Merge..."), action: command('gemini.team.mergeMergeRequest', mr.project, mr.iid) } }
-				: mr.pipeline?.status !== 'failed' && mr.unresolved && !mr.draft ? { pill: { text: vscode.l10n.t("Unresolved threads"), tone: 'warn' as const }, button: { label: vscode.l10n.t("Reply"), action: { kind: 'link', url: mr.url } } }
-				: { ...pipelinePill(mr) ? { pill: pipelinePill(mr) } : {}, ...mr.pipeline?.status === 'failed' ? { button: { label: vscode.l10n.t("Fix"), action: command('gemini.team.fixMergeRequest', mr.project, mr.iid) } } : {} },
-	}));
+			...action === 'merge' ? { pill: { text: vscode.l10n.t("Ready to merge"), tone: 'ok' as const }, button: { label: vscode.l10n.t("Merge..."), action: command('gemini.team.mergeMergeRequest', mr.project, mr.iid) } }
+				: action === 'address' ? { pill: { text: unresolved, tone: 'warn' as const }, button: address }
+				: {
+					...pipelinePill(mr) ? { pill: pipelinePill(mr) } : {},
+					...action !== 'none' ? { button: { label: vscode.l10n.t("Fix"), action: command('gemini.team.fixMergeRequest', mr.project, mr.iid) } } : {},
+					...action === 'fixAndAddress' ? { detail: unresolved, menu: [address] } : {},
+				},
+		};
+	});
 	const all = [...forMe, ...mineRows];
 	return listed({
 		id: 'mergeRequests', title, tool: 'gitlab', stale, ...asOf ? { asOf } : {}, query: 'reviewer_id=me OR assignee_id=me, state=opened',
