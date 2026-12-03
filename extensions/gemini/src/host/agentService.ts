@@ -30,6 +30,7 @@ import { agentLaunchSettings, configSection, getAgentCommand, getApprovalPolicy,
 import { sessionModel, sessionModelList } from './modelPreference';
 import { extensionChunk } from './lazyFeature';
 import { agentFileAccessPolicy, WorkspaceFileSystem } from './workspaceFileSystem';
+import { withoutContainment } from '../acp/containment';
 
 /** A process holding this many sessions, idle this long, is restarted to free them (`recycleIfIdle`). */
 const recycleSessions = 8;
@@ -280,7 +281,7 @@ export class AgentService implements vscode.Disposable {
 		if (samePath(cwd, this.processFolder)) {
 			return false;
 		}
-		const settings = async (folder: string) => await this.trust.isTrusted(folder) ? JSON.stringify(await readSettingsFile(path.join(folder, '.gemini', 'settings.json'))) : '{}';
+		const settings = async (folder: string) => await this.trust.isTrusted(folder) ? JSON.stringify(withoutContainment(await readSettingsFile(path.join(folder, '.gemini', 'settings.json')))) : '{}';
 		const [own, shared] = await Promise.all([settings(cwd), settings(this.processFolder)]);
 		return own !== shared;
 	}

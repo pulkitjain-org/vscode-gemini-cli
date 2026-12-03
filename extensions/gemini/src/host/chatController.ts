@@ -52,6 +52,7 @@ import { SharedPageChip } from './chat/chatSharedPage';
 import { SideLinksColumn } from './chat/chatSideLinks';
 import { ChatTurn } from './chat/chatTurn';
 import { ChatUsage, contextCommand, statsCommand } from './chat/chatUsage';
+import { withContainedMode } from '../acp/containment';
 
 export type { ChatControllerOptions, ChatEnhancer, ChatGit, ChatHost, ChatProject, ChatSharedPage, ChatTerminal, ChatWorkspace, FileSearch } from './chat/chatOptions';
 
@@ -179,14 +180,14 @@ export class ChatController implements vscode.Disposable {
 		this.files = new ChatFileLinks(diffPreview, () => options.git?.folder() ?? client.cwd, options, file => this.plan.reviewPlanFile(file), file => this.plan.rebuildPlan(file), () => client.settings.mode?.currentId === 'plan', () => this.transcript.items.flatMap(item => item.kind === 'turnEnd' && item.planFile ? [item.planFile] : []));
 		// A long tool output is kept whole here for Show All; the transcript, and every reset, carries its first and last lines.
 		this.transcript.trimOutput = (itemId, part, text) => this.files.outputs.put(itemId, part, text);
-		this.permissions = new ChatPermissions(service.permissions, this.transcript, this.files, options);
+		this.permissions = new ChatPermissions(service.permissions, this.transcript, this.files, options, () => client.settings.mode?.currentId);
 		this.follow = new ChatFollow(client.cwd, options, post, file => this.files.opensItself(file));
 		this.git = new ChatGitControls(options, isBusy, isAttached, post);
 		this.usage = new ChatUsage(client, options, () => this.transcript.items.length > 0, isAttached, post, (used, limit) => this.compacting.contextChanged(used, limit));
 		this.attachments = new ChatAttachments(fileIndex, options, () => options.git?.folder() ?? client.cwd, isAttached, isViewReady, post);
 		this.sharedPage = new SharedPageChip(options, post);
 		this.sideLinks = new SideLinksColumn(options, isViewReady, post);
-		this.settings = new ChatSettings(service, this.transcript, options, post);
+		this.settings = new ChatSettings(service, this.transcript, options, post, { restart: notice => this.turn.freshSession(notice, undefined), busy: isBusy });
 		this.enhance = new ChatEnhance(client, options, () => this.transcript.items, post);
 		this.sessions = new ChatSessions(service, this.transcript, options, {
 			isBusy,
@@ -531,7 +532,7 @@ export class ChatController implements vscode.Disposable {
 	}
 
 	/** Starts the next step of the agent's work in a new session that is given `handoff` in place of the conversation so far (`ChatTurn.freshSession`). */
-	freshSession(notice: string, handoff: string): Promise<boolean> {
+	freshSession(notice: string, handoff: string | undefined): Promise<boolean> {
 		return this.turn.freshSession(notice, handoff);
 	}
 
@@ -908,6 +909,11 @@ export class ChatController implements vscode.Disposable {
 			// Keep the order: item updates first, then whatever follows them.
 			this.items.flush();
 		}
+		const containment = this.options.containment;
+		if (containment && (message.type === 'settings' || message.type === 'reset')) {
+			// The pickers show containment as a mode of its own; the session's mode is YOLO.
+			message = { ...message, settings: withContainedMode(message.settings, { offered: containment.offered(), on: containment.on() }, containedEntry()) };
+		}
 		void this.webview?.postMessage(message);
 	}
 
@@ -931,4 +937,12 @@ export async function openChatAsMarkdown(title: string, items: readonly Transcri
 	});
 	const document = await vscode.workspace.openTextDocument({ language: 'markdown', content });
 	await vscode.window.showTextDocument(document, { preview: false, viewColumn: column });
+}
+
+/** The mode picker's entry for YOLO with containment. */
+function containedEntry(): { name: string; description: string; suffix: string; leaves: string } {
+	return {
+		name: vscode.l10n.t("YOLO, contained"), description: vscode.l10n.t("Runs everything without asking; shell commands can write only in this agent's copy"),
+		suffix: vscode.l10n.t(", contained"), leaves: vscode.l10n.t("Leaves containment: runs everything without asking, anywhere"),
+	};
 }

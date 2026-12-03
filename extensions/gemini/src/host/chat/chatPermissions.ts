@@ -16,6 +16,8 @@ import type { PendingPermission, PermissionBroker, PermissionEvent } from '../..
 import type { FromWebview } from '../chatProtocol';
 import type { ChatControllerOptions } from './chatOptions';
 import type { ChatFileLinks } from './chatFiles';
+import { asksWhenContained } from '../../acp/containment';
+import { knownModes } from '../../acp/sessionSettings';
 
 export type PermissionMessage = Extract<FromWebview, { readonly type: 'permission' }>;
 
@@ -25,7 +27,9 @@ export class ChatPermissions {
 		private readonly broker: PermissionBroker,
 		private readonly transcript: ChatTranscript,
 		private readonly files: ChatFileLinks,
-		private readonly options: Pick<ChatControllerOptions, 'isShown' | 'sharedFiles'>,
+		private readonly options: Pick<ChatControllerOptions, 'isShown' | 'sharedFiles' | 'containment'>,
+		/** The session's mode, for what a request means there. */
+		private readonly mode: () => string | undefined = () => undefined,
 	) { }
 
 	/** The other agents with unreviewed changes in any of `paths`, once each. */
@@ -48,6 +52,10 @@ export class ChatPermissions {
 		if (event.kind === 'requested') {
 			const diffs = diffsOf(event.permission.request.toolCall.content);
 			this.files.remember(event.permission.id, diffs);
+			if (this.options.containment?.on() && this.mode() === knownModes.yolo && asksWhenContained(event.permission.request)) {
+				// The request itself does not say so: in a contained session in YOLO, a shell command asks only to reach further.
+				this.transcript.addNotice(vscode.l10n.t("This command asks to reach outside the agent's copy, or the network: the sandbox refused it as it was. Allow it only if you know why it needs to."), 'info');
+			}
 			this.transcript.addPermission(event.permission, this.othersChanging(diffs.map(diff => diff.path)));
 			void this.reveal(event.permission);
 		} else if (event.kind === 'allowed') {

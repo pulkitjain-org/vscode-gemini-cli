@@ -16,6 +16,7 @@ import { ChatHost } from './chatController';
 import { getApprovalPolicy } from './configuration';
 import { sessionModel, sessionModelList } from './modelPreference';
 import { agentFileAccessPolicy, getFileAccessPolicy, WorkspaceFileSystem } from './workspaceFileSystem';
+import { asksWhenContained } from '../acp/containment';
 
 /**
  * One agent from the Agents pane: its own ACP session, in its workspace's
@@ -42,6 +43,8 @@ export class AgentSession implements ChatHost, vscode.Disposable {
 		spare?: Pick<AgentClientOptions, 'spareKey' | 'onDidOpenSession' | 'beforeOpen'>,
 		/** Overrides the model each session switches to, such as a project coordinator's Flash model. */
 		preferredModel?: AgentClientOptions['preferredModel'],
+		/** Whether the agent is contained (containment.ts): its shell requests then ask in YOLO too. */
+		contained?: () => boolean,
 	) {
 		const ownFiles = isInWorkspace(folder) ? undefined : createFileHandlers(new WorkspaceFileSystem(), () => agentFileAccessPolicy(folder), (...args) => service.writeGuard?.(...args));
 		this.client = new AgentClient(service.runtime, {
@@ -53,7 +56,8 @@ export class AgentSession implements ChatHost, vscode.Disposable {
 			preferredModel: preferredModel ?? sessionModel,
 			modelList: sessionModelList,
 			isModeAllowed: modeId => isModeAllowed(getApprovalPolicy(), modeId),
-			alwaysAsks: isTeamWriteToolCall,
+			// A contained session's shell requests are the ones that want out of the sandbox: YOLO does not answer them.
+			alwaysAsks: params => isTeamWriteToolCall(params) || (!!contained?.() && asksWhenContained(params)),
 			onDidWriteFile: filePath => this.permissions.approvals.noteWrite(filePath),
 			requestPermission: params => this.permissions.request(params),
 			// A folder outside this window's workspace is the agent's only root.
