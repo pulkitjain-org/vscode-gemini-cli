@@ -112,6 +112,9 @@ export function renderTeam(view: ChangesTeamView, post: (message: FromChangesTea
 	// Open in GitLab, Run Checks and Fix Pipeline and Comments, under the cards.
 	const actions = el('div', 'team-actions');
 	actions.append(button('secondary', mr.openIn, () => post({ type: 'team', action: 'openUrl' }), 'link-external'));
+	if (mr.address) {
+		actions.append(button('secondary', mr.address, () => post({ type: 'team', action: 'address' }), 'comment-discussion'));
+	}
 	if (view.runChecks) {
 		actions.append(checksButton(view.runChecks, post));
 	}

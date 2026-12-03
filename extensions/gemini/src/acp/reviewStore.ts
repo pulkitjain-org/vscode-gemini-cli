@@ -30,6 +30,10 @@ export interface SavedReview {
 	/** The reviewer agent's checkout, kept for Ask Gemini Again. */
 	readonly worktree?: AgentWorktree;
 	readonly agentId?: string;
+	/** Address Comments: the user's own merge request, read as its author. No reviewer runs, and nothing but replies is posted. */
+	readonly mode?: 'author';
+	/** Address Comments: the agent that fixes threads, in the checkout that has the branch. Never `agentId`: a reviewer only reads. */
+	readonly fixAgentId?: string;
 	/** The version the diffs show and comments are posted against. */
 	readonly refs?: DiffRefs;
 	readonly summary: string;
@@ -47,11 +51,11 @@ export function reviewKey(project: string, iid: number): string {
 }
 
 /** A review that just started: what it is about, before its first save. */
-export function newReview(mr: GitLabMr, clone: { readonly folder: string; readonly remote: string }): Omit<SavedReview, 'createdAt' | 'updatedAt'> & { readonly createdAt?: string } {
+export function newReview(mr: GitLabMr, clone: { readonly folder: string; readonly remote: string }, mode?: 'author'): Omit<SavedReview, 'createdAt' | 'updatedAt'> & { readonly createdAt?: string } {
 	return {
 		project: mr.project, iid: mr.iid, title: mr.title, url: mr.url, author: mr.author, source: mr.sourceBranch, target: mr.targetBranch,
 		repository: clone.folder, remote: clone.remote, ...mr.diffRefs ? { refs: mr.diffRefs } : {},
-		summary: '', state: 'reviewing', draft: { comments: [], replies: [] }, rev: 0,
+		summary: '', state: mode ? 'ready' : 'reviewing', draft: { comments: [], replies: [] }, rev: 0, ...mode ? { mode } : {},
 	};
 }
 

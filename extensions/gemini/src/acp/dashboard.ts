@@ -98,6 +98,23 @@ export function isReadyToMerge(mr: GitLabMr): boolean {
 	return mr.state === 'opened' && !mr.draft && mr.mergeStatus === 'mergeable' && (!mr.approvals || mr.approvals.given >= mr.approvals.required) && mr.pipeline?.status !== 'failed';
 }
 
+/**
+ * What Home offers on one of the user's own merge requests, the most useful
+ * first: merge it, fix its failed pipeline (which takes the open threads
+ * along, with Address Comments in the row's menu), or answer its threads.
+ * A draft's threads wait: its author is still working on it.
+ */
+export function mineAction(mr: GitLabMr): 'merge' | 'fix' | 'fixAndAddress' | 'address' | 'none' {
+	if (isReadyToMerge(mr)) {
+		return 'merge';
+	}
+	const threads = !!mr.unresolved && !mr.draft;
+	if (mr.pipeline?.status === 'failed') {
+		return threads ? 'fixAndAddress' : 'fix';
+	}
+	return threads ? 'address' : 'none';
+}
+
 function isReopened(issue: JiraIssueSummary): boolean {
 	return /reopen/i.test(issue.status);
 }

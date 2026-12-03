@@ -5,8 +5,8 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-	commentableRanges, commentBody, DraftComment, editableText, fileLabels, foldFields, inOneHunk, lineInDiff, mergeFindings, moveDraft, parseHunks,
-	postItems, relocate, ReviewDraft, shortPath, splitSuggestion, threadPlace, withoutPosted,
+	addFixReplies, commentableRanges, commentBody, DraftComment, editableText, fileLabels, foldFields, inOneHunk, lineInDiff, mergeFindings, moveDraft, parseHunks,
+	postItems, relocate, ReviewDraft, shortPath, splitSuggestion, threadPlace, threadsToFix, withoutPosted,
 } from '../../src/acp/reviewDraft';
 
 // Lines 10 to 14 of the new version: 10 and 11 unchanged, 12 and 13 added, 14 unchanged; old line 12 removed.
@@ -62,6 +62,37 @@ describe('review draft', () => {
 				{ id: 'f2-1', by: 'gemini', kind: 'nit', file: 'b.ts', line: 4, endLine: 5, title: 'New', comment: 'Rename it', checked: false, suggestion: { text: 'const total = 1;', by: 'gemini', include: true }, anchor: 'b.ts:4' },
 			],
 			replies: [{ id: 'f2-2', discussion: 'd1', by: 'gemini', text: 'Agreed with Tom.', resolve: false, checked: false }],
+		});
+	});
+
+	it('puts a fix agent\'s replies in the author\'s draft, ticked and resolving, and keeps the author\'s own', () => {
+		const draft: ReviewDraft = {
+			comments: [{ id: 'y1', by: 'you', comment: 'Mine', checked: true }],
+			replies: [
+				{ id: 'r1', discussion: 'd1', by: 'you', text: 'My words', resolve: false, checked: true },
+				{ id: 'f1-0', discussion: 'd2', by: 'gemini', text: 'From an earlier fix', resolve: true, checked: true },
+				{ id: 'f1-1', discussion: 'd3', by: 'gemini', text: 'Edited by me', resolve: true, checked: true, edited: true },
+				{ id: 'f1-2', discussion: 'd9', by: 'gemini', text: 'Another thread, untouched', resolve: true, checked: false },
+			],
+		};
+		const replies = [
+			{ discussion: 'd1', text: 'Trimmed in 4f2a91c0.' },
+			{ discussion: 'd2', text: ' Renamed in 4f2a91c0. ' },
+			{ discussion: 'd3', text: 'Gemini again' },
+			{ discussion: 'd4', text: 'Added the test in 4f2a91c0.' },
+			{ discussion: 'd4', text: 'Twice' },
+			{ discussion: 'd5', text: '  ' },
+			{ discussion: 'd7', text: 'A thread nobody sent' },
+		];
+		expect(addFixReplies(draft, replies, new Set(['d1', 'd2', 'd3', 'd4', 'd5']), 'f2')).toEqual({
+			comments: draft.comments,
+			replies: [
+				draft.replies[0],
+				draft.replies[2],
+				draft.replies[3],
+				{ id: 'f2-1', discussion: 'd2', by: 'gemini', text: 'Renamed in 4f2a91c0.', resolve: true, checked: true },
+				{ id: 'f2-3', discussion: 'd4', by: 'gemini', text: 'Added the test in 4f2a91c0.', resolve: true, checked: true },
+			],
 		});
 	});
 
@@ -158,5 +189,19 @@ describe('review draft', () => {
 			{ file: 'a.ts', removedLine: true },
 			{},
 		]);
+	});
+});
+
+describe('threadsToFix', () => {
+	it('leaves out threads that are resolved, answered or marked to resolve in the draft, or already with an agent', () => {
+		const threads = [{ id: 'd1' }, { id: 'd2', resolved: true }, { id: 'd3' }, { id: 'd4' }, { id: 'd5' }, { id: 'd6' }];
+		const draft: ReviewDraft = {
+			comments: [],
+			replies: [
+				{ id: 'r1', discussion: 'd3', text: 'Kept on purpose.', resolve: false, checked: true, by: 'you' },
+				{ id: 'r2', discussion: 'd4', text: '', resolve: true, checked: true, by: 'you' },
+			],
+		};
+		expect(threadsToFix(threads, draft, new Set(['d5']))).toEqual(['d1', 'd6']);
 	});
 });

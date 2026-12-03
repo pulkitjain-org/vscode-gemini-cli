@@ -143,10 +143,16 @@ export interface ReviewThreadView {
 	readonly notes: readonly { readonly author: string; readonly body: string; readonly when: string }[];
 	readonly url: string;
 	readonly reply?: { readonly id: string; readonly by: 'gemini' | 'you'; readonly text: string; readonly resolve: boolean; readonly checked: boolean };
+	/** Address Comments: an agent is fixing it, or it waits for the one that is. */
+	readonly fixing?: boolean;
+	/** Address Comments: what came of the last fix when no reply did, as a sentence. */
+	readonly fixNote?: string;
 }
 
 export interface ReviewView {
 	readonly kind: 'review';
+	/** Address Comments: the user's own merge request. Threads, Fix with Gemini and replies; no reviewer, no Approve. */
+	readonly author?: boolean;
 	readonly project: string;
 	readonly mr: { readonly iid: number; readonly title: string; readonly url: string; readonly author: string; readonly source: string; readonly target: string; readonly files: number; readonly head?: string };
 	readonly state: 'preparing' | 'reviewing' | 'ready' | 'unparsed';
@@ -299,6 +305,10 @@ export interface TeamFlowStrings {
 	readonly reply: string;
 	readonly resolve: string;
 	readonly resolveThread: string;
+	readonly fixWithGemini: string;
+	readonly fixAllWithGemini: string;
+	readonly fixingThread: string;
+	readonly yourReplies: string;
 	readonly yourReply: string;
 	readonly geminiReply: string;
 	readonly deleteReply: string;
@@ -369,6 +379,8 @@ export interface ChangesTeamView {
 		}[];
 		/** "Fix Pipeline and 2 Comments" */
 		readonly fixAll?: { readonly label: string; readonly one: string; readonly pipelineOnly: string; readonly commentsOnly: string };
+		/** Address Comments, when threads are open: they open on the Review page, to fix, answer and resolve one by one. */
+		readonly address?: string;
 		/** The merge checks GitLab reports, read live, the options, the request it will make, and the Merge button, on only when every check holds. */
 		readonly merge?: {
 			readonly heading: string;
@@ -393,7 +405,7 @@ export interface ChangesTeamView {
 }
 
 export type FromChangesTeam =
-	| { readonly type: 'team'; readonly action: 'openMr' | 'runChecks' | 'openUrl' | 'retry' }
+	| { readonly type: 'team'; readonly action: 'openMr' | 'runChecks' | 'openUrl' | 'retry' | 'address' }
 	| { readonly type: 'team'; readonly action: 'merge'; readonly squash: boolean; readonly removeSourceBranch: boolean; readonly moveTicket: boolean }
 	| { readonly type: 'team'; readonly action: 'fixJob'; readonly job: number }
 	| { readonly type: 'team'; readonly action: 'fixMr'; readonly jobs: boolean; readonly threads: readonly string[] };

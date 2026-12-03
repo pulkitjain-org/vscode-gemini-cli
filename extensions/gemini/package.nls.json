@@ -63,6 +63,7 @@
 	"command.mrReview.cancelEdit": "Cancel",
 	"command.mrReview.deleteComment": "Delete",
 	"command.mrReview.askSuggestion": "Ask Gemini to Suggest",
+	"command.team.addressComments": "Address Merge Request Comments",
 	"command.team.fixMergeRequest": "Fix Merge Request Pipeline and Comments",
 	"command.team.runChecks": "Run Checks",
 	"command.team.mergeMergeRequest": "Merge Merge Request...",

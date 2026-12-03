@@ -46,6 +46,8 @@ export interface GitLabMrSummary {
 	readonly reviewers: readonly string[];
 	/** Discussions that must be resolved before it can merge are still open: someone is waiting on a reply. */
 	readonly unresolved?: boolean;
+	/** How many comments people have left, as GitLab counts them; none when absent. */
+	readonly notes?: number;
 	/** Where the user's own review stands, for an MR they review, as GitLab keeps it; unset when unknown. */
 	readonly myReview?: ReviewState;
 }
@@ -60,6 +62,8 @@ export interface GitLabMr extends GitLabMrSummary {
 	readonly approvals?: { readonly given: number; readonly required: number; readonly approvedByMe: boolean };
 	readonly diffRefs?: DiffRefs;
 	readonly changes?: string;
+	/** How many threads are open, where the reader counted them (Home, for the user's own merge requests). */
+	readonly unresolvedThreads?: number;
 }
 
 export interface GitLabNote {
@@ -716,6 +720,7 @@ interface RawMr {
 	readonly diff_refs?: { readonly base_sha: string; readonly head_sha: string; readonly start_sha: string };
 	readonly changes_count?: string;
 	readonly blocking_discussions_resolved?: boolean;
+	readonly user_notes_count?: number;
 }
 
 interface RawDiscussion {
@@ -749,6 +754,7 @@ function mrSummary(raw: RawMr): GitLabMrSummary {
 		...raw.detailed_merge_status ? { mergeStatus: raw.detailed_merge_status } : {},
 		reviewers: (raw.reviewers ?? []).flatMap(r => r.username ? [r.username] : []),
 		...raw.blocking_discussions_resolved === false ? { unresolved: true } : {},
+		...raw.user_notes_count ? { notes: raw.user_notes_count } : {},
 	};
 }
 

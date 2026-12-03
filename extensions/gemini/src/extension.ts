@@ -248,7 +248,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	// command. The reviews in progress are the window's from the start: Home lists them, and a reviewer agent only reads.
 	const teamFlows: LazyFeature<import('./host/teamFlows').TeamFlows> = new LazyFeature([
 		'gemini.team.startOnTicket', 'gemini.team.openMergeRequest', 'gemini.team.moveTicket', 'gemini.team.logTime', 'gemini.team.reviewMergeRequest', 'gemini.team.openReview',
-		'gemini.team.actions', 'gemini.team.startNewReview', 'gemini.team.discardReview', 'gemini.team.fixMergeRequest', 'gemini.team.reopenFlow', 'gemini.team.discardFlow',
+		'gemini.team.actions', 'gemini.team.startNewReview', 'gemini.team.discardReview', 'gemini.team.addressComments', 'gemini.team.fixMergeRequest', 'gemini.team.reopenFlow', 'gemini.team.discardFlow',
 		'gemini.team.settleIntent', 'gemini.team.mergeMergeRequest', 'gemini.team.reassignTicket', 'gemini.team.runChecks', 'gemini.team.runChecksOnBranch',
 	], () => new (onDemand().TeamFlows)(context.extensionUri, teamTools, agentsView, reviews, { state: context.globalState, inRepository, setupCommandFor, pages }));
 	const reviews = new Reviews({
@@ -260,8 +260,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 			}
 			return gitlab;
 		},
-		cloneOf: (project, gitlab, askFor) => teamFlows.get().cloneOf(project, gitlab, askFor === undefined ? undefined : { iid: askFor, purpose: 'review' }),
+		cloneOf: (project, gitlab, askFor, mode) => teamFlows.get().cloneOf(project, gitlab, askFor === undefined ? undefined : { iid: askFor, purpose: mode ? 'address' : 'review' }),
 		side: (mr, ticket, folder) => teamFlows.get().reviewSide(mr, ticket, folder),
+		fixThreads: (project, iid, threads, started) => teamFlows.get().fixThreads(project, iid, threads, started),
 		inRepository, pages,
 	});
 	// A reviewer only reads, after a restart too: its writes would go out before the user chose what to post.

@@ -69,7 +69,7 @@ A checked-in `.gemini/geminicode-tools.json` saves everyone typing addresses. It
 
 **Home** opens in front of your restored tabs every time GeminiCode starts, unless you turn off `gemini.home.openOnStartup`. Below the composer, these cards show your team's work:
 
-- **Pending on you**: merge requests you're asked to review or assigned to finish, then your own under **Mine**, each with its pipeline and approvals. Reviews you started come first, then those where you are the only reviewer, then the longest waiting; one the author must fix first, with conflicts or a failing pipeline, goes after them, and drafts and reviews you already gave go last. One of yours that can merge shows **Merge...**, and one with unresolved threads says so, with **Reply**.
+- **Pending on you**: merge requests you're asked to review or assigned to finish, then your own under **Mine**, each with its pipeline and approvals. Reviews you started come first, then those where you are the only reviewer, then the longest waiting; one the author must fix first, with conflicts or a failing pipeline, goes after them, and drafts and reviews you already gave go last. One of yours that can merge shows **Merge...**. One with open threads says how many, with **Address Comments**, which opens them in GeminiCode ([below](#address-comments-on-your-merge-request)); when its pipeline failed too, the row keeps **Fix** and has **Address Comments** in its menu.
 - **Your tickets**: every open ticket assigned to you. The current sprint's come first, under the sprint's name with how many are done, then the rest under **Not in this sprint**. With several Jira sites, each site has its own group. A ticket not yet started has **Start**, and every ticket's menu has **Start Agent**, **Add Comment...**, **Log Time...**, **Move...** and **Reassign...**.
 - **Quality** on the release branch: the SonarQube gate and Snyk, with **Fix**. It is off until you turn it on with **Customize**.
 
@@ -220,6 +220,20 @@ The draft is saved as it changes, so closing the page or quitting GeminiCode los
 When the source branch gets new commits during a review, the page says so. **Refresh** reads the new version and moves each comment to its line there; a comment whose line changed is marked **Line changed** and unticked, so you check it before it is posted.
 
 The page shortens long paths and tells apart files with the same name, such as two `index.ts`.
+
+## Address comments on your merge request
+
+**Address Comments** on one of your own merge requests, on Home under **Mine** or on the merge request's card in Changes, opens its threads on the same page, read as their author: the files, the open threads on their lines, and your replies. Nobody reviews it for you there, and there is no Approve.
+
+Each open thread has three actions.
+
+- **Fix with Gemini** sends the thread to an agent on the merge request's branch: the one already working there, or a new one in a checkout of that branch, as **Fix** on Home does. It commits, GeminiCode pushes the commits, and the agent's one-line reply for the thread then appears under it, ticked and set to resolve the thread, saying what changed. Threads you press while the agent works go to it together in its next turn. **Fix All with Gemini**, beside the Threads heading while more than one thread waits, sends every open thread you have not answered in one turn: use it when the comments are about linked code, so the agent makes one fix for all of them and drafts a reply for each.
+- **Reply** adds a reply in your own words.
+- **Resolve** resolves the thread without a reply.
+
+Nothing is posted until **Post N Comments**: the ticked replies go out together, as you, after the fixes they describe are pushed. Edit a reply of Gemini's, untick it or delete it first, as on a review. Posting leaves the page open with the threads that remain. When an agent made no commit for a thread, or drafted no reply, the thread says so, and the agent's chat says why.
+
+The draft is saved as it changes, and **Address Comments** opens it again. A page closed with nothing drafted leaves nothing behind.
 
 Clicking a merge request opens it in GeminiCode's browser; `gemini.team.openMergeRequestsIn` makes it your default browser instead, and **Open in GitLab** in a card's menu always uses the default browser.
 

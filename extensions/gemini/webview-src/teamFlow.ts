@@ -542,13 +542,21 @@ function threadCard(t: ReviewThreadView, view: ReviewView, sync: () => void): HT
 		text.rows = 2;
 		box.append(head, text);
 		card.append(box);
+	} else if (t.fixing) {
+		card.append(spinner(strings.fixingThread));
 	} else {
 		const actions = el('div', 'flow-finding-actions');
+		if (view.author) {
+			actions.append(button('link', strings.fixWithGemini, () => act('fix', t.id), 'sparkle'));
+		}
 		actions.append(button('link', strings.reply, () => act('reply', t.id), 'reply'));
 		if (t.resolvable) {
 			actions.append(button('link', strings.resolve, () => act('resolve', t.id), 'check'));
 		}
 		card.append(actions);
+	}
+	if (t.fixNote) {
+		card.append(el('p', 'hint', t.fixNote));
 	}
 	return card;
 }
@@ -583,7 +591,7 @@ function review(view: ReviewView): ReturnType<typeof dialog> {
 		const you = ticked.filter(b => b.dataset.finding === 'you').length;
 		const replies = ticked.filter(b => b.dataset.reply).length;
 		const n = ticked.length;
-		hint.textContent = format(strings.yourReviewHint, gemini, you, replies);
+		hint.textContent = view.author ? '' : format(strings.yourReviewHint, gemini, you, replies);
 		postRequest.replaceChildren(el('span', undefined, n === 1 ? strings.postAndRequestOne : format(strings.postAndRequestMany, n)));
 		postOnly.replaceChildren(el('span', undefined, n === 1 ? strings.postOne : format(strings.postMany, n)));
 		approve.replaceChildren(icon('check'), el('span', undefined, view.approvedByMe && !n ? strings.approved : !n ? strings.approve : n === 1 ? strings.postAndApproveOne : format(strings.postAndApproveMany, n)));
@@ -605,17 +613,22 @@ function review(view: ReviewView): ReturnType<typeof dialog> {
 	}
 	if (view.state === 'unparsed') {
 		main.append(el('div', 'flow-note', strings.unparsed), button('secondary', strings.readAgain, () => act('readAgain'), 'refresh'));
-	} else if (view.state === 'ready' && !view.comments.length) {
+	} else if (view.state === 'ready' && !view.comments.length && !view.author) {
 		main.append(el('p', 'hint', strings.noFindings));
 	}
 	for (const c of view.comments) {
 		main.append(commentCard(c, view, syncPost));
 	}
-	if (view.state !== 'preparing') {
+	if (view.state !== 'preparing' && !view.author) {
 		main.append(button('flow-add', strings.addReviewComment, () => act('addComment'), 'add'));
 	}
 	if (view.threads.length || view.resolvedThreads) {
-		main.append(heading(strings.threads, el('span', 'hint', format(strings.threadCounts, view.threads.filter(t => !t.reply).length, view.resolvedThreads))));
+		const threadsHead = heading(strings.threads, el('span', 'hint', format(strings.threadCounts, view.threads.filter(t => !t.reply).length, view.resolvedThreads)));
+		// One turn for all of them: comments about linked code are fixed together.
+		if (view.author && view.threads.filter(t => !t.reply && !t.fixing).length > 1) {
+			threadsHead.append(el('span', 'grow'), button('link', strings.fixAllWithGemini, () => act('fixAll'), 'sparkle'));
+		}
+		main.append(threadsHead);
 		for (const t of view.threads) {
 			main.append(threadCard(t, view, syncPost));
 		}
@@ -637,8 +650,13 @@ function review(view: ReviewView): ReturnType<typeof dialog> {
 		}
 		side.append(line);
 	}
-	side.append(el('h2', undefined, strings.yourReview));
-	actions.append(postRequest, postOnly, approve);
+	side.append(el('h2', undefined, view.author ? strings.yourReplies : strings.yourReview));
+	if (view.author) {
+		postOnly.className = 'primary wide';
+		actions.append(postOnly);
+	} else {
+		actions.append(postRequest, postOnly, approve);
+	}
 	side.append(hint, actions);
 	if (view.done) {
 		const done = el('div', 'flow-done');

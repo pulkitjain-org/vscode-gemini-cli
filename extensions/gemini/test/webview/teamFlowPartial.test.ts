@@ -78,13 +78,67 @@ describe('partial counts and unread checks', () => {
 	});
 });
 
+describe('Address Comments: the Review page for the author of a merge request', () => {
+	const thread = (id: string, extra: object = {}) => ({ id, onLine: true, resolvable: true, where: 'src/limit.ts:4', notes: [{ author: 'tom', body: `Thread ${id}`, when: 'Dec 3' }], url: 'https://gitlab.example.com/x', ...extra });
+	const mine: ReviewView = {
+		kind: 'review', author: true, project: 'shop/api', state: 'ready', summary: '', comments: [], resolvedThreads: 0, rev: 0, approvedByMe: false,
+		mr: review.mr, side: [], files: review.files,
+		threads: [
+			thread('d1'),
+			thread('d2', { fixing: true }),
+			thread('d3', { reply: { id: 'f1-0', by: 'gemini', text: 'Trimmed in 4f2a91c0.', resolve: true, checked: true } }),
+			thread('d4', { fixNote: 'Gemini pushed nothing for this thread: it made no commit. Its chat says why.' }),
+		],
+	};
+
+	it('offers Fix with Gemini, Reply and Resolve on a thread, says which one is being fixed, and posts with one button', () => {
+		posted.length = 0;
+		sendToPage({ type: 'state', state: { view: mine } });
+		const cards = [...document.querySelectorAll('.flow-thread')] as HTMLElement[];
+		const labels = (card: HTMLElement) => [...card.querySelectorAll('button')].map(button => button.textContent?.trim()).filter(text => !!text && text !== 'Open in Diff');
+		(cards[0].querySelectorAll('button')[1] as HTMLElement).click();
+		buttonNamed('Post 1 Comment')?.click();
+		const text = document.body.textContent ?? '';
+		expect({
+			open: labels(cards[0]),
+			fixing: [labels(cards[1]), cards[1].textContent?.includes('Gemini is fixing this.')],
+			note: cards[3].textContent?.includes('it made no commit'),
+			heading: text.includes('Your replies'),
+			reviewer: { approve: text.includes('Approve'), request: text.includes('Request Changes'), add: text.includes('Add comment'), nothing: text.includes('Nothing to raise.') },
+			actions: posted.filter(message => message.type === 'act').map(message => [message.action, message.value]),
+		}).toEqual({
+			open: ['Fix with Gemini', 'Reply', 'Resolve'],
+			fixing: [[], true],
+			note: true,
+			heading: true,
+			reviewer: { approve: false, request: false, add: false, nothing: false },
+			actions: [['fix', 'd1'], ['post', 'comments']],
+		});
+	});
+
+	it('offers Fix All with Gemini while more than one thread waits, and sends them in one go', () => {
+		posted.length = 0;
+		sendToPage({ type: 'state', state: { view: mine } });
+		buttonNamed('Fix All with Gemini')?.click();
+		const all = posted.filter(message => message.type === 'act').map(message => message.action);
+		sendToPage({ type: 'state', state: { view: { ...mine, threads: mine.threads.slice(0, 3) } } });
+		expect({ all, oneLeft: !!buttonNamed('Fix All with Gemini') }).toEqual({ all: ['fixAll'], oneLeft: false });
+	});
+
+	it('keeps Fix with Gemini off a reviewer\'s page', () => {
+		const { author: _author, ...theirs } = mine;
+		sendToPage({ type: 'state', state: { view: theirs } });
+		expect({ fix: !!buttonNamed('Fix with Gemini') || !!buttonNamed('Fix All with Gemini'), approve: (document.body.textContent ?? '').includes('Approve') }).toEqual({ fix: false, approve: true });
+	});
+});
+
 describe('the merge card in the Changes panel', () => {
 	it('shows a check GitLab didn\'t answer as pending, with Retry', async () => {
 		const { renderTeam } = await startScript('mrPanel') as { renderTeam: (view: unknown, post: (message: unknown) => void) => HTMLElement };
 		const sent: unknown[] = [];
 		const card = renderTeam({
 			mr: {
-				iid: 482, heading: '!482 Rate limit', target: 'into main', url: 'https://gitlab.example.com/x', openIn: 'Open in GitLab', rows: [],
+				iid: 482, heading: '!482 Rate limit', target: 'into main', url: 'https://gitlab.example.com/x', openIn: 'Open in GitLab', address: 'Address Comments', rows: [],
 				merge: {
 					heading: 'Merge !482', readAt: 'read live 2 s ago', ready: false, button: 'Merge...', note: '',
 					squash: { label: 'Squash', on: false }, removeSourceBranch: { label: 'Delete', on: true }, request: { path: '/merge_requests/482/merge', sha: 'abc1234' },
@@ -94,7 +148,9 @@ describe('the merge card in the Changes panel', () => {
 		}, message => sent.push(message));
 		const retry = [...card.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Retry');
 		retry?.click();
-		expect({ pending: !!card.querySelector('.mr-check.pending'), sent }).toEqual({ pending: true, sent: [{ type: 'team', action: 'retry' }] });
+		// Address Comments opens the threads on the Review page.
+		([...card.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Address Comments') as HTMLElement | undefined)?.click();
+		expect({ pending: !!card.querySelector('.mr-check.pending'), sent }).toEqual({ pending: true, sent: [{ type: 'team', action: 'retry' }, { type: 'team', action: 'address' }] });
 	});
 	it('is one card: the pipeline and review threads show once, as their checks, with the failed job and open thread under them', async () => {
 		const { renderTeam } = await startScript('mrPanel') as { renderTeam: (view: unknown, post: (message: unknown) => void) => HTMLElement };

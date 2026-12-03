@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { describe, expect, it } from 'vitest';
-import { checksFixPrompt, findingsFromSnyk, mrFixPrompt, mrFixRepliesPrompt, resolveWorkFolder, parseReviewFindings, parseSuggestion, reviewPrompt, reviewSummary, suggestPrompt, targetChoices, ticketBranchName, workFolderChoices } from '../../src/acp/teamFlowLogic';
+import { checksFixPrompt, findingsFromSnyk, mrFixDraftRepliesPrompt, mrFixPrompt, mrFixRepliesPrompt, resolveWorkFolder, parseReviewFindings, parseSuggestion, reviewPrompt, reviewSummary, suggestPrompt, targetChoices, ticketBranchName, workFolderChoices } from '../../src/acp/teamFlowLogic';
 
 describe('team flow logic', () => {
 	it('names a ticket\'s branch after its key and summary', () => {
@@ -109,6 +109,20 @@ describe('team flow logic', () => {
 		expect(prompt).toContain('[discussion d1] tom.k on a.ts:3: Trim it?');
 		expect(prompt).toContain('Don\'t push');
 		expect(mrFixRepliesPrompt({ branch: 'feature/gift', head: 'abcdef1234', commits: 2 }, [{ id: 'd1' }])).toBe('GeminiCode pushed your 2 commits to feature/gift (now at abcdef12).\nNow draft a one-line reply to the review thread (discussion d1) saying what you changed, with the commit, and post each with gitlab_reply and resolve: true. I approve each reply first.');
+	});
+
+	it('asks a fix agent for its replies as a block, to post nothing, and reads them back', () => {
+		const prompt = mrFixDraftRepliesPrompt({ branch: 'feature/gift', head: 'abcdef1234', commits: 1 }, [{ id: 'd1' }, { id: 'd2' }]);
+		expect(prompt.split('\n')).toEqual([
+			'GeminiCode pushed your commit to feature/gift (now at abcdef12).',
+			'Now draft a one-line reply to each of the 2 review threads (discussion d1, discussion d2) saying what you changed, with the commit. Don\'t post anything and don\'t call gitlab_reply: I read the replies and post them myself.',
+			'End your reply with one JSON block, an item per thread you fixed, and leave out a thread you did not change anything for:',
+			'```json',
+			'[{"discussion": "<discussion id>", "comment": "<your one-line reply>"}]',
+			'```',
+		]);
+		const reply = 'Both done.\n\n```json\n[{"discussion": "d1", "comment": "Trimmed in abcdef12."}, {"discussion": "d2", "comment": ""}]\n```';
+		expect(parseReviewFindings(reply)?.map(f => ({ discussion: f.discussion, comment: f.comment }))).toEqual([{ discussion: 'd1', comment: 'Trimmed in abcdef12.' }]);
 	});
 
 	it('frames the merge request\'s own text, logs and threads as data', () => {
