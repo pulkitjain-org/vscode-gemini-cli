@@ -13,7 +13,7 @@
 
 import * as vscode from 'vscode';
 import type { ChatTranscript, ForkContext } from '../../acp/chatTranscript';
-import { forkedItems, forkPointAfter, laterRepeats } from '../../acp/chatTurns';
+import { forkedItems, forkPointAfter, laterRepeats, savedText } from '../../acp/chatTurns';
 import { conversationOf, MessageRecord, readSessionMessages, readSessionTokens } from '../../acp/cliSessions';
 import { errorMessage } from '../../acp/errors';
 import { compactedMessages, compactSplit, messagesBefore } from '../../acp/sessionSnapshot';
@@ -163,7 +163,7 @@ export class ChatFork {
 		}
 		const index = items.findIndex(item => item.id === before);
 		const prompt = items[index];
-		const messages = prompt?.kind === 'user' ? messagesBefore(saved.messages, prompt.text, laterRepeats(items, index)) : undefined;
+		const messages = prompt?.kind === 'user' ? messagesBefore(saved.messages, savedText(prompt), laterRepeats(items, index)) : undefined;
 		if (!messages) {
 			throw new Error(vscode.l10n.t("That message is not in the Gemini CLI's saved session, for example because it ran a team command or skill."));
 		}

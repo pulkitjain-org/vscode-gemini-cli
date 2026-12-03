@@ -12,6 +12,7 @@ import * as path from 'node:path';
 import type * as acp from '@agentclientprotocol/sdk';
 import type { TranscriptItem } from './chatTranscript';
 import type { StoredCheckpoints } from './checkpoints';
+import { reactedLine } from './reactions';
 import type { SessionSettings } from './sessionSettings';
 
 /** The CLI's Plan and Default mode IDs (gemini-cli 0.63 `ApprovalMode`); Approve Plan shows only when the agent offers both. */
@@ -86,10 +87,22 @@ export function rewindPrompts(items: readonly TranscriptItem[]): Extract<Transcr
 
 /** How many of the user's prompts after the one at `index` say the same: the CLI's messages are found by text. */
 export function laterRepeats(items: readonly TranscriptItem[], index: number): number {
-	const squash = (t: string) => t.replace(/\s+/g, ' ').trim();
 	const prompt = items[index];
-	const text = prompt?.kind === 'user' ? squash(prompt.text) : '';
-	return items.slice(index + 1).filter(item => item.kind === 'user' && squash(item.text) === text).length;
+	const text = prompt ? savedText(prompt) : '';
+	return items.slice(index + 1).filter(item => item.kind === 'user' && savedText(item) === text).length;
+}
+
+/**
+ * The text a user's prompt is found by in the CLI's saved session: what was
+ * typed, or for a prompt that was only a reaction, how its note starts. Empty
+ * for anything else.
+ */
+export function savedText(item: TranscriptItem): string {
+	if (item.kind !== 'user') {
+		return '';
+	}
+	const typed = item.text.replace(/\s+/g, ' ').trim();
+	return typed || (item.reactions?.length ? reactedLine(item.reactions[0]) : '');
 }
 
 /** Whether `stored` covers only turns the chat shows: checkpoints of other turns would undo the wrong ones. */

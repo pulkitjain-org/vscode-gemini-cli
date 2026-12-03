@@ -141,13 +141,18 @@ const noteEnd = '</reaction_note>';
 const ruleStart = '<reaction_rule>';
 const ruleEnd = '</reaction_rule>';
 
+/** How a reaction's note starts, which is also how a prompt that was only a reaction is found in the CLI's saved session. */
+export function reactedLine(reaction: Pick<ReactionRef, 'emoji' | 'name'>): string {
+	return `The user reacted ${reaction.emoji} (${reaction.name}) to your reply`;
+}
+
 /**
  * The hidden note sent for a reaction. `stopped`: it stopped the running turn
  * to be sent, so the agent checks its last step before repeating it.
  */
 export function reactionNote(reaction: ReactionRequest, stopped = false): string {
 	const target = reaction.excerpt ? ` that began: "${reaction.excerpt}"` : '';
-	const lines = [`The user reacted ${reaction.emoji} (${reaction.name}) to your reply${target}.`];
+	const lines = [`${reactedLine(reaction)}${target}.`];
 	if (reaction.unfinished) {
 		lines.push('That turn did not finish.');
 	}

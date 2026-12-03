@@ -344,6 +344,7 @@ export class AgentFeatures {
 				// Not while the chat copies the edits for its own turn ("Include your edits"), busy so nothing else starts.
 				busy: id => !!host.live.get(id)?.activity.busy && !host.live.get(id)?.controller.includingEdits,
 				tell: (id, text) => host.tabs.ensureLive(id)?.controller.addContext(text),
+				restored: (id, edits) => host.tabs.ensureLive(id)?.changes.record(edits),
 				changed: id => {
 					host.projects.refreshThread(id);
 					host.refresh(id);

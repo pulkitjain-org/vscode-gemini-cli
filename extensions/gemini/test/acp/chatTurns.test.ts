@@ -6,7 +6,7 @@
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { TranscriptItem } from '../../src/acp/chatTranscript';
-import { buildModeAfterPlan, defaultStartMode, planBuildChoice, planBuildModels, recommendedMode, checkpointsFit, nextApprovalMode, diffsOf, dropOldest, lastPromptAt, laterRepeats, rewindPrompts, runningStep, forkedItems, forkNote, forkPointAfter, shouldSuggestCompact, turnShape, undoNote, wasCutOff } from '../../src/acp/chatTurns';
+import { buildModeAfterPlan, defaultStartMode, planBuildChoice, planBuildModels, recommendedMode, checkpointsFit, nextApprovalMode, diffsOf, dropOldest, lastPromptAt, laterRepeats, rewindPrompts, savedText, runningStep, forkedItems, forkNote, forkPointAfter, shouldSuggestCompact, turnShape, undoNote, wasCutOff } from '../../src/acp/chatTurns';
 
 const user = (id: string, text: string, at?: number): TranscriptItem => ({ id, kind: 'user', text, ...(at ? { at } : {}) });
 const agent = (id: string, text: string): TranscriptItem => ({ id, kind: 'agent', text });
@@ -66,6 +66,20 @@ describe('rewind', () => {
 			first: laterRepeats(items, 0),
 			last: laterRepeats(items, 5),
 		}).toEqual({ prompts: ['u5', 'u4', 'u3', 'u1'], first: 2, last: 0 });
+	});
+
+	it('finds a prompt that was only a reaction by how its note starts', () => {
+		const reacted = (id: string, emoji: string, name: string): TranscriptItem => ({ id, kind: 'user', text: '', reactions: [{ emoji, name }] });
+		const items = [user('u1', 'go'), agent('a', 'ok'), reacted('r1', '\u{1F44D}', 'thumbs up'), reacted('r2', '\u{2764}', 'heart'), reacted('r3', '\u{1F44D}', 'thumbs up'), user('u2', ' ')];
+		expect({
+			texts: items.map(savedText),
+			first: laterRepeats(items, 2),
+			other: laterRepeats(items, 3),
+		}).toEqual({
+			texts: ['go', '', 'The user reacted \u{1F44D} (thumbs up) to your reply', 'The user reacted \u{2764} (heart) to your reply', 'The user reacted \u{1F44D} (thumbs up) to your reply', ''],
+			first: 1,
+			other: 0,
+		});
 	});
 });
 

@@ -18,6 +18,7 @@
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import type { CompletedEdit } from '../../acp/agentChanges';
 import type { AgentRecord, AgentsModel, AgentTried, DiscardedRepo, TriedRepo } from '../../acp/agents';
 import { errorMessage } from '../../acp/errors';
 import { afterTakeBack, changedKeys, editsToSend, foldersMoved, interruptedTry, keptRepo, paused, settleConflicts, takeBackTree, triedPaths, withProblems } from '../../acp/tryState';
@@ -45,6 +46,8 @@ export interface TriesHost {
 	setResolved(id: string, resolved: boolean): void;
 	/** Removes a plain agent's copy and branch and archives it, once its work is taken (`AgentRemoval.finishAgent`). */
 	finish(id: string): Promise<void>;
+	/** Restore put these edits back in the agent's folder: its changes list them again, which Discard had emptied. */
+	restored(id: string, edits: readonly CompletedEdit[]): void;
 }
 
 /** Where an agent's work is tried: its worktree, the user's checkout it belongs to, and the branch it was made from. */
@@ -540,10 +543,10 @@ export class AgentTries implements vscode.Disposable {
 		}
 		const discard = vscode.l10n.t("Discard Changes");
 		const detail = record.tried?.state === 'trying'
-			? vscode.l10n.t("Its folder goes back to where it started, and its changes are taken out of your workspace. They're saved, so Restore can bring them back. The thread and its conversation stay.")
-			: vscode.l10n.t("Its folder goes back to where it started. The changes are saved, so Restore can bring them back. The thread and its conversation stay.");
+			? vscode.l10n.t("Its folder goes back to where it started, and its changes are taken out of your workspace. They're saved, so Restore can bring them back. Its conversation stays.")
+			: vscode.l10n.t("Its folder goes back to where it started. The changes are saved, so Restore can bring them back. Its conversation stays.");
 		// Work discarded before stays saved, though Restore then brings back this newer work.
-		const earlier = record.discarded?.length ? vscode.l10n.t("The work you discarded before stays saved in git, under refs/geminicode/discarded/, until you remove the thread.") : undefined;
+		const earlier = record.discarded?.length ? vscode.l10n.t("The work you discarded before stays saved in git, under refs/geminicode/discarded/, until you remove it.") : undefined;
 		if (await vscode.window.showWarningMessage(vscode.l10n.t("Discard the changes of \"{0}\"?", record.title), { modal: true, detail: earlier ? `${detail}\n\n${earlier}` : detail }, discard) !== discard) {
 			return false;
 		}
@@ -606,6 +609,7 @@ export class AgentTries implements vscode.Disposable {
 				return false;
 			}
 			const left = [...record.discarded];
+			const edits: CompletedEdit[] = [];
 			try {
 				for (const repo of record.discarded) {
 					await this.host.inRepository(repo.folder, async () => {
@@ -613,6 +617,7 @@ export class AgentTries implements vscode.Disposable {
 							await saveSnapshot(repo.folder, `${discardRef(id, repo.key)}-replaced-${Date.now()}`, `Replaced by Restore of "${record.title}"`);
 						}
 						await restoreSnapshot(repo.folder, repo.commit, repo.head);
+						edits.push(...await restoredEdits(repo).catch(() => []));
 						await deleteRef(repo.folder, discardRef(id, repo.key)).catch(() => undefined);
 					});
 					left.shift();
@@ -621,6 +626,7 @@ export class AgentTries implements vscode.Disposable {
 				this.host.model.setDiscarded(id, left);
 			}
 			this.host.tell(id, 'The user restored the changes they had discarded: your folder has your earlier work again.');
+			this.host.restored(id, edits);
 			void vscode.window.showInformationMessage(vscode.l10n.t("Restored the changes of \"{0}\" in its folder. Preview in Workspace to see them.", record.title));
 			return true;
 		});
@@ -993,6 +999,30 @@ function collect(problems: Problems, result: ApplyResult): void {
 /** Files by name, for a message. */
 function names(files: readonly string[]): string {
 	return files.map(file => path.basename(file)).join(', ');
+}
+
+
+/** The most files Restore lists again as the agent's changes; past it the work is back all the same, and listed as the agent next edits. */
+const maxRestoredEdits = 200;
+
+/**
+ * What Restore put back in `repo`'s folder, as the edits the agent made:
+ * each file that differs between where the folder started and the saved
+ * work, with its text at both. Files that are not text are left out.
+ */
+async function restoredEdits(repo: DiscardedRepo): Promise<CompletedEdit[]> {
+	if (!repo.reset) {
+		return [];
+	}
+	const edits: CompletedEdit[] = [];
+	for (const file of (await changedFiles(repo.folder, repo.reset, repo.commit)).slice(0, maxRestoredEdits)) {
+		const at = (rev: string) => git(repo.folder, ['show', `${rev}:${file}`]).catch(() => undefined);
+		const [oldText, newText] = await Promise.all([at(repo.reset), at(repo.commit)]);
+		if (!(oldText ?? newText ?? '').includes('\0')) {
+			edits.push({ path: path.join(repo.folder, file), oldText: oldText ?? null, newText: newText ?? '' });
+		}
+	}
+	return edits;
 }
 
 /** The ref Discard Changes saves an agent's folder under; work discarded earlier, and newer work Restore replaced, under the same name with a suffix. */
