@@ -54,7 +54,10 @@ import { AgentFeatures } from './agents/agentFeatures';
 import { AgentPersistence, storageKey } from './agents/agentPersistence';
 import { AgentProjects } from './agents/agentProjects';
 import { AgentForks } from './agents/agentForks';
-import { AgentRemoval } from './agents/agentRemoval';
+import type { AgentRemoval } from './agents/agentRemoval';
+import { stopAgent } from './agents/agentStop';
+import type { Reviews } from './reviews';
+import { forgetCommandFolder } from './teamCommands';
 import { AgentSideLinks } from './agents/agentSideLinks';
 import { AgentStarter, type LiveAgent } from './agents/agentStart';
 import { AgentStarts } from './agents/agentStarts';
@@ -164,8 +167,15 @@ export class AgentsView implements vscode.Disposable {
 	private readonly starter: AgentStarter;
 	/** The shared agent tab, the agents' own tabs, and which agent is in front. */
 	private readonly tabs: AgentTabs;
-	/** Stop, Remove, Archive and removing a workspace. */
-	private readonly removal: AgentRemoval;
+	/** Ends an agent's session in this window (agentStop.ts). */
+	private readonly stop: (id: string, save: boolean) => void;
+	/** Remove, Archive and removing a workspace, from dist/agentWork.js with the first removal. */
+	private removalLoaded: AgentRemoval | undefined;
+	private readonly removalHost: () => AgentRemoval;
+
+	private get removal(): AgentRemoval {
+		return this.removalLoaded ??= this.removalHost();
+	}
 	/** The links beside an agent's chat, and its terminals. */
 	private readonly sideLinks: AgentSideLinks;
 	private refreshTimer: ReturnType<typeof setInterval> | undefined;
@@ -233,7 +243,7 @@ export class AgentsView implements vscode.Disposable {
 				const inUse = record?.project?.role === 'thread' ? !!live?.activity.busy || record.tried?.state === 'trying' || this.projectAgents.isSettingUp(id) : !!live;
 				return inUse || !!this.features.loadedMerge?.isMerging(id);
 			},
-			stop: id => this.removal.stop(id, true),
+			stop: id => this.stop(id, true),
 			keptClean: record => this.features.tries.keptClean(record),
 			reviewing: id => !!this.reviewChip?.(id),
 			removeAgent: (id, deleteBranch) => this.removal.removeAgentAndWorktree(id, deleteBranch),
@@ -305,7 +315,7 @@ export class AgentsView implements vscode.Disposable {
 		// What the modules that start, stop and remove agents may ask of this view.
 		const host = {
 			start: (record: AgentRecord, folder: string) => this.starter.start(record, folder),
-			stop: (id: string, save: boolean) => this.removal.stop(id, save),
+			stop: (id: string, save: boolean) => this.stop(id, save),
 			open: (id: string) => this.open(id),
 			ensureLive: (id: string) => void this.tabs.ensureLive(id),
 			refresh: (id?: string) => this.refresh(id),
@@ -327,7 +337,7 @@ export class AgentsView implements vscode.Disposable {
 			open: id => this.open(id),
 			ensureLive: id => this.tabs.ensureLive(id),
 			pickModel: (id, model) => this.starter.pickModel(id, model),
-			archive: id => this.removal.archiveAgent(id),
+			archive: id => { this.stop(id, true); this.model.archive(id); },
 			// A forked thread's card merges it as a thread, so it is resolved once merged.
 			tryChoice: id => this.model.agent(id)?.project?.role === 'thread' ? 'merge' : this.tryChoiceOf(id),
 			mergeBack: async id => {
@@ -401,14 +411,17 @@ export class AgentsView implements vscode.Disposable {
 			refresh: id => this.refresh(id),
 			disposing: () => this.disposing,
 			// Its conversation is saved and its record keeps its session id: opening it again restores it.
-			release: id => this.removal.stop(id, true),
+			release: id => this.stop(id, true),
 		});
 		const leftoverFile = vscode.Uri.joinPath(context.globalStorageUri, 'leftover-folders.json').fsPath;
-		this.removal = new AgentRemoval({
-			model: this.model, live: this.live, tree: this.tree, projects: this.projects, notifier: this.notifier,
+		const stop = { live: this.live, projects: this.projects, notifier: this.notifier, transcripts: this.persistence.transcripts, tabs: this.tabs, review: this.review, settler: this.settler };
+		this.stop = (id, save) => stopAgent(stop, id, save);
+		this.removalHost = () => new (extensionChunk<typeof import('../agentWork')>('agentWork')().AgentRemoval)({
+			model: this.model, live: this.live, tree: this.tree, projects: this.projects, stop: this.stop,
 			transcripts: this.persistence.transcripts, checkpointFiles: this.persistence.checkpointFiles, terminals: this.terminals,
-			review: this.review, settler: this.settler, view: this, features: this.features, tabs: this.tabs,
-			worktrees: this.worktrees, leftoverFile,
+			view: this, features: this.features, worktrees: this.worktrees,
+			rememberLeftover: folder => void extensionChunk<typeof import('../onDemand')>('onDemand')().rememberLeftover(leftoverFile, folder),
+			forgetFolder: forgetCommandFolder,
 		});
 		// Folders a removal could not delete last time are tried again, well after the window's own start; most windows have none.
 		const retry = setTimeout(() => void fsPromises.access(leftoverFile).then(() => extensionChunk<typeof import('../onDemand')>('onDemand')().retryLeftovers(leftoverFile,
@@ -436,7 +449,7 @@ export class AgentsView implements vscode.Disposable {
 				this.refresh();
 			}),
 			// Agents another window added, changed or removed.
-			...(store ? [store, store.watch(this.model, removed => removed.forEach(agent => this.removal.stop(agent.id, false)))] : []),
+			...(store ? [store, store.watch(this.model, removed => removed.forEach(agent => this.stop(agent.id, false)))] : []),
 			vscode.workspace.onDidChangeWorkspaceFolders(() => this.refresh()),
 			vscode.workspace.onDidChangeConfiguration(e => (e.affectsConfiguration(`${configSection}.notifications`) || e.affectsConfiguration(`${configSection}.projects.enabled`)) && this.refresh()),
 			// Relative times go stale; refresh them only while the pane is visible.
@@ -450,7 +463,7 @@ export class AgentsView implements vscode.Disposable {
 			}),
 			...registerAgentCommands({
 				view: this, starts: this.starts, tree: this.tree, changesView: this.changesView, projectAgents: this.projectAgents, projects: this.projects,
-				features: this.features, tabs: this.tabs, sideLinks: this.sideLinks, removal: this.removal,
+				features: this.features, tabs: this.tabs, sideLinks: this.sideLinks, removal: { removeAgent: node => this.removal.removeAgent(node), removeWorkspace: node => this.removal.removeWorkspace(node) },
 			}),
 			// The CLI's default mode can change in Agent Setup or a terminal; read again whenever the agent starts, which a settings change restarts.
 			service.onDidStart(() => void this.refreshCliDefaultMode()),
@@ -589,7 +602,7 @@ export class AgentsView implements vscode.Disposable {
 	}
 
 	/** Starts an agent for the team flows, named `title`; resolves with its id, or undefined when its branch could not be made. */
-	startTeamAgent(options: { readonly folder: string; readonly title: string; readonly text: string; readonly branch?: string; readonly worktree?: AgentWorktree; readonly mode?: string; readonly testFirst?: string }): Promise<string | undefined> {
+	startTeamAgent(options: { readonly folder: string; readonly title: string; readonly text: string; readonly branch?: string; readonly worktree?: AgentWorktree; readonly mode?: string; readonly testFirst?: string; readonly run?: string }): Promise<string | undefined> {
 		return this.starts.startTeamAgent(options);
 	}
 
@@ -667,6 +680,8 @@ export class AgentsView implements vscode.Disposable {
 
 	/** Starts a second reader's review of an agent's changes, or of the uncommitted changes in a folder (set by the extension: the reviews live there). */
 	readChanges: ((of: LocalChanges) => Promise<void>) | undefined;
+	/** For a Run: a second reader reads agent `id`'s changes, and its findings come back (`Reviews.readFor`). */
+	readFor: Reviews['readFor'] | undefined;
 
 	/** Starts a reader in Plan mode in `folder`; `plan` is false when the mode did not take. */
 	startReader(folder: string, title: string): Promise<{ readonly id: string; readonly plan: boolean }> {
@@ -745,6 +760,11 @@ export class AgentsView implements vscode.Disposable {
 
 	verifyView(id: string): VerifyView | undefined {
 		return this.features.verifyView(id);
+	}
+
+	/** The card of agent `id`'s Run, for its Changes panel. */
+	runView(id: string): VerifyView | undefined {
+		return this.features.runView(id);
 	}
 
 	verifyAct(id: string, action: VerifyAction): Promise<void> {
@@ -1063,7 +1083,7 @@ export class AgentsView implements vscode.Disposable {
 	dispose(): void {
 		this.disposing = true;
 		for (const id of [...this.live.keys()]) {
-			this.removal.stop(id, true);
+			this.stop(id, true);
 		}
 		this.setRefreshing(false);
 		this.spare.dispose();

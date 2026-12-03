@@ -182,7 +182,10 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// (src/agentWork.ts): agentTries.ts, agentMerge.ts and agentVerify.ts with worktreeApply.ts, tryState.ts, verifyRun.ts
 	// and its own copies of the git helpers they share with dist/onDemand.js, about 15 KB. It moved out of
 	// dist/onDemand.js, which was at its budget; what Phase 1 and Runs add to an agent's work lands here.
-	'dist/agentWork.js': 96_000,
+	// Removing an agent (agentRemoval.ts: Remove's dialogs, a project's threads, a workspace's row), about 7.5 KB, moved here from
+	// dist/extension.js, which had 1.5 KB left; ending a session, which every closed tab does, stayed there (agentStop.ts).
+	// Runs (agentRun.ts, agentRunView.ts, run.ts) added about 9 KB: about 99 KB, and the budget went up by 6 KB for them.
+	'dist/agentWork.js': 102_000,
 	// A merge request's review once it is open, about 50 KB, loaded when the first one opens (src/review.ts):
 	// reviewSession.ts with the draft's logic, the reviewer's prompts and its own copies of the git helpers. It moved
 	// out of dist/extension.js, which was within 6 KB of its budget; what review both ways (Phase 2) adds lands here.

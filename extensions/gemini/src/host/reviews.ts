@@ -153,6 +153,33 @@ export class Reviews implements vscode.Disposable {
 		}
 	}
 
+	/**
+	 * For a Run (agentRun.ts): a second reader reads agent `agent`'s changes anew, and what it found comes back once it has.
+	 * Undefined when nothing is changed or no reader could start. `end` closes the review and removes its reader, without a word.
+	 */
+	async readFor(agent: string): Promise<{ readonly tree?: string; readonly read: boolean; readonly findings: SavedReview['draft']['comments']; end(): Promise<void> } | undefined> {
+		const project = localProject({ agent });
+		const key = reviewKey(project, 1);
+		const end = async () => {
+			const live = this.sessions.get(key);
+			const reader = live?.agentId ?? this.saved.find(r => r.project === project && r.iid === 1)?.agentId;
+			if (reader) {
+				this.endedReviewers.set(key, reader);
+			}
+			this.sessions.delete(key);
+			await (live ? live.end(true) : this.deps.tools.reviews.remove(project, 1));
+			await this.reload();
+			await this.removeReviewer(project, 1).catch(() => false);
+		};
+		// An earlier reading is of an earlier version of the files.
+		if (this.sessions.has(key) || await this.deps.tools.reviews.get(project, 1)) {
+			await end();
+		}
+		await this.openLocal({ agent });
+		const review = this.sessions.get(key)?.review;
+		return review && { ...review.refs ? { tree: review.refs.headSha } : {}, read: review.state === 'ready', findings: review.draft.comments, end };
+	}
+
 	/** The review of merge request `iid` in progress, if any. */
 	find(project: string, iid: number): ReviewInProgress | undefined {
 		return this.inProgress.find(r => r.project === project && r.iid === iid);

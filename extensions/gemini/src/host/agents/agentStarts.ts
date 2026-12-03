@@ -7,6 +7,7 @@
 // task from Agent Home, the team flows, the browser's New Agent dialog and
 // Review My Changes. Each adds the agent to the list and opens its tab.
 
+import { newRun } from '../../acp/run';
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
@@ -168,7 +169,7 @@ export class AgentStarts {
 	 * `text` unless it is empty. Resolves with its id; undefined when its
 	 * branch could not be made (the user has been told).
 	 */
-	async startTeamAgent(options: { readonly folder: string; readonly title: string; readonly text: string; readonly branch?: string; readonly worktree?: AgentWorktree; readonly mode?: string; readonly testFirst?: string }): Promise<string | undefined> {
+	async startTeamAgent(options: { readonly folder: string; readonly title: string; readonly text: string; readonly branch?: string; readonly worktree?: AgentWorktree; readonly mode?: string; readonly testFirst?: string; readonly run?: string }): Promise<string | undefined> {
 		let worktree = options.worktree;
 		// A checkout made for the flow (a review, a release merge) is GeminiCode's own, never trusted for the repository: no question.
 		const trusted = !!worktree || await this.host.trust.ask(options.folder);
@@ -190,6 +191,10 @@ export class AgentStarts {
 			this.model.setTestFirst(agent.id, { key: options.testFirst, stage: 'tests' });
 			// Its first session is the tests' step: it lists the tools that read the ticket, and no other.
 			this.model.setPhase(agent.id, 'tests');
+		}
+		if (options.run) {
+			// A Run on ticket `run`: after its gates, the checks, a second reader and the fix rounds follow by themselves (run.ts).
+			this.model.setRun(agent.id, newRun(options.run, !!options.testFirst));
 		}
 		const live = this.host.start(agent, worktree?.cwd ?? options.folder);
 		if (options.mode) {

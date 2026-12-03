@@ -45,6 +45,7 @@ function setUp(options: { own?: boolean; maxRounds?: number; busy?: boolean; tes
 	const sent: string[] = [];
 	const reports: string[] = [];
 	const steps: { phase: string; handoff: string }[] = [];
+	const settled: (string | undefined)[] = [];
 	const stored = new Map<string, unknown>();
 	let changed = 0;
 	const host: AgentVerifyHost = {
@@ -60,6 +61,7 @@ function setUp(options: { own?: boolean; maxRounds?: number; busy?: boolean; tes
 		risky: () => false,
 		maxRounds: () => options.maxRounds ?? 2,
 		changed: () => { changed++; },
+		settled: (_id, result) => { settled.push(result?.status); },
 		report: (_id, text) => reports.push(text),
 		log: () => undefined,
 	};
@@ -67,7 +69,7 @@ function setUp(options: { own?: boolean; maxRounds?: number; busy?: boolean; tes
 	entry.config = { commands: [check], protected: defaultProtected(), afterTurn: 'ask' };
 	entry.own = options.own ?? true;
 	entry.folder = repo;
-	return { verify: new AgentVerify(host), state, entry, sent, reports, stored, changes: () => changed, testFirst: () => testFirst, steps };
+	return { verify: new AgentVerify(host), state, entry, sent, reports, stored, changes: () => changed, testFirst: () => testFirst, steps, settled };
 }
 
 /** The agent's next turn, as the pane reports it: it starts, edits or not, and ends. */
@@ -190,6 +192,41 @@ describe('keep going until checks pass', () => {
 		window.showWarningMessage = async () => { asked++; return undefined; };
 		await verify.askGoal('a');
 		expect([asked, state.view('a')!.state, state.view('a')!.goal?.on, sent.length, entry.own]).toEqual([0, 'failed', true, 1, true]);
+	});
+});
+
+describe('when the checks come to rest', () => {
+	it('says so once they pass or no round is left, and not while failures are sent back', async () => {
+		const { verify, entry, settled } = setUp({ maxRounds: 1 });
+		await verify.act('a', 'goal');
+		// Failed, and sent back: nothing is at rest.
+		const sentBack = [...settled];
+		entry.sent = true;
+		await turn(verify, () => fs.writeFile(path.join(repo, 'total.txt'), '3\n'));
+		const spent = [...settled];
+		// The user's own prompt starts the rounds over: failed and sent back again, then a turn that fixes it.
+		await turn(verify, () => fs.writeFile(path.join(repo, 'total.txt'), '4\n'));
+		entry.sent = true;
+		await turn(verify, () => fs.writeFile(path.join(repo, 'total.txt'), '2\n'));
+		// A turn that changed nothing, with the checks passed: what stands is said again.
+		await turn(verify);
+		expect([sentBack, spent, settled]).toEqual([[], ['failed'], ['failed', 'passed', 'passed']]);
+	});
+
+	it('says they did not run when the user did not allow them, or the workspace is not trusted', async () => {
+		const declined = setUp({ own: false });
+		declined.entry.goal = { rounds: 0 };
+		await turn(declined.verify, async () => undefined);
+		const untrusted = setUp();
+		(workspace as { isTrusted: boolean }).isTrusted = false;
+		await untrusted.verify.act('a', 'run');
+		expect([declined.settled, untrusted.settled]).toEqual([[undefined], [undefined]]);
+	});
+
+	it('says how a single run ended when nothing keeps going', async () => {
+		const { verify, settled } = setUp();
+		await verify.act('a', 'run');
+		expect(settled).toEqual(['failed']);
 	});
 });
 

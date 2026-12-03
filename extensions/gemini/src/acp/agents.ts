@@ -9,6 +9,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { isRunPhase, type RunPhase } from './runPhase';
+import { isRunState, type RunState } from './run';
 import { isTestFirstState, type TestFirstState } from './testFirst';
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
@@ -53,6 +54,8 @@ export interface AgentRecord {
 	readonly phase?: RunPhase;
 	/** Started on a ticket with Test First: where it stands (testFirst.ts). */
 	readonly testFirst?: TestFirstState;
+	/** Started as a Run: its step, where it stopped and what it has to show (run.ts). */
+	readonly run?: RunState;
 	/** The agent this one was forked from (Fork Agent), which it is listed under. */
 	readonly forkedFrom?: AgentFork;
 	/**
@@ -543,6 +546,11 @@ export class AgentsModel {
 		this.update(id, a => ({ ...a, phase }));
 	}
 
+	/** Agent `id`'s Run as it stands now; undefined ends it. */
+	setRun(id: string, run: RunState | undefined): void {
+		this.update(id, a => ({ ...a, run }));
+	}
+
 	/** Where an agent started with Test First stands; undefined ends it. */
 	setTestFirst(id: string, testFirst: TestFirstState | undefined): void {
 		this.update(id, a => ({ ...a, testFirst }));
@@ -738,6 +746,7 @@ function isAgentRecord(value: unknown): value is AgentRecord {
 		&& (a.repos === undefined || (Array.isArray(a.repos) && a.repos.every(r => typeof r?.key === 'string' && typeof r.folder === 'string' && typeof r.repository === 'string' && typeof r.branch === 'string')))
 		&& (a.forkedFrom === undefined || (typeof a.forkedFrom.agent === 'string' && typeof a.forkedFrom.at === 'number' && (a.forkedFrom.sharedFolder === undefined || (typeof a.forkedFrom.sharedFolder === 'string' && path.isAbsolute(a.forkedFrom.sharedFolder)))))
 		&& (a.testFirst === undefined || isTestFirstState(a.testFirst))
+		&& (a.run === undefined || isRunState(a.run))
 		&& (a.phase === undefined || isRunPhase(a.phase))
 		&& (a.contained === undefined || typeof a.contained === 'boolean')
 		&& (a.project === undefined || (a.project.role === 'coordinator' && (a.project.model === undefined || typeof a.project.model === 'string')) || (a.project.role === 'thread' && typeof a.project.coordinator === 'string'));

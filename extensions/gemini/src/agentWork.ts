@@ -20,3 +20,8 @@ export { AgentMerge } from './host/agents/agentMerge';
 export { AgentTries } from './host/agents/agentTries';
 // Verify: running a repository's checks on an agent's work, and sending their failures back.
 export { AgentVerify } from './host/agents/agentVerify';
+// Runs: what takes an agent from its build through the checks, a second reader and the fix rounds.
+export { AgentRun } from './host/agents/agentRun';
+export { runView } from './host/agents/agentRunView';
+// Remove and its dialogs: an agent's copy and branch, a project with its threads, a workspace's row.
+export { AgentRemoval } from './host/agents/agentRemoval';

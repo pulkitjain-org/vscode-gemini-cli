@@ -28,6 +28,8 @@ export interface ChangesSource {
 	busy(): boolean;
 	/** The repository's checks on the agent's work (Verify), when it names any. */
 	verify?(): VerifyView | undefined;
+	/** The agent's Run, as a card like the checks'. */
+	run?(): VerifyView | undefined;
 	verifyAct?(action: VerifyAction): Promise<void>;
 	/** The agent's own branch, when it works in a worktree. */
 	readonly branch?: string;

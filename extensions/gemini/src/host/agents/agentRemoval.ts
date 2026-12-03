@@ -3,10 +3,12 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-// Taking agents out of this window: ending an agent's session (stop),
-// Remove and its dialogs (forks, unreviewed changes, an agent's own branch),
-// Remove's Archive, removing a workspace from the list, and the removal the
-// team flows, Merge Back and Clean Up share (`removeAgentAndWorktree`).
+// Taking agents out of this window: Remove and its dialogs (forks,
+// unreviewed changes, an agent's own branch), Remove's Archive, removing a
+// workspace from the list, and the removal the team flows, Merge Back and
+// Clean Up share (`removeAgentAndWorktree`). Loaded from dist/agentWork.js
+// the first time an agent is removed; ending an agent's session, which every
+// closed tab does, is agentStop.ts in the extension's own bundle.
 
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
@@ -16,17 +18,11 @@ import { errorMessage } from '../../acp/errors';
 import type { CheckpointStore } from '../../acp/checkpointStore';
 import type { TranscriptStore } from '../../acp/transcriptStore';
 import { AgentWorktree, coordinatorHome, removeThreadFolder, removeWorktree, repositoryRoot, threadsHome, worktreeStatus } from '../../acp/worktrees';
-import { extensionChunk } from '../lazyFeature';
-import type { AgentNotifier } from '../agentNotifier';
 import type { AgentTerminals } from '../agentTerminals';
-import type { ReviewController } from '../reviewController';
-import type { CommitSettler } from '../commitSettler';
 import { tildify } from '../displayText';
-import { forgetCommandFolder } from '../teamCommands';
 import type { Projects } from '../projects';
 import type { AgentsView } from '../agentsView';
 import type { AgentFeatures } from './agentFeatures';
-import type { AgentTabs } from './agentTabs';
 import type { AgentTree, AgentTreeNode } from './agentTree';
 import type { LiveAgent } from './agentStart';
 import type { AgentWorktrees } from './agentWorktrees';
@@ -34,28 +30,27 @@ import type { AgentWorktrees } from './agentWorktrees';
 /** How long a removed agent's running turn gets to end, and its command with it, before its folder is removed anyway. */
 const turnEndMs = 3_000;
 
-/** What removing, archiving and stopping agents reach into the Agents pane for. */
+/** What removing and archiving agents reach into the Agents pane for. */
 export interface AgentRemovalHost {
 	readonly model: AgentsModel;
-	/** The agents running in this window; a stopped agent leaves. */
-	readonly live: Map<string, LiveAgent>;
+	/** The agents running in this window. */
+	readonly live: ReadonlyMap<string, LiveAgent>;
+	/** Ends the agent's session in this window and closes its tab; with `save`, keeps its conversation for later (agentStop.ts). */
+	stop(id: string, save: boolean): void;
 	readonly tree: Pick<AgentTree, 'view'>;
-	readonly projects: Pick<Projects, 'detach' | 'threadRemoved'>;
-	readonly notifier: Pick<AgentNotifier, 'clear'>;
+	readonly projects: Pick<Projects, 'threadRemoved'>;
 	readonly transcripts: Pick<TranscriptStore, 'load' | 'save' | 'delete'>;
 	readonly checkpointFiles: Pick<CheckpointStore, 'delete'>;
 	readonly terminals: Pick<AgentTerminals, 'closeAgent'>;
-	readonly review: Pick<ReviewController, 'refresh'>;
-	readonly settler: Pick<CommitSettler, 'update'>;
 	/** The pane's own surface: what activate sets on it (the browser, the team tools, the index), read when an agent goes. */
 	readonly view: Pick<AgentsView, 'browser' | 'teamTools' | 'index'>;
 	/** The agents' Files pages, once loaded, and Try in Workspace, loaded once first needed. */
 	readonly features: Pick<AgentFeatures, 'loadedAgentFiles' | 'tries'>;
-	/** The agents' tabs: a stopped agent's leaves the Changes view. */
-	readonly tabs: Pick<AgentTabs, 'unfocus'>;
 	readonly worktrees: Pick<AgentWorktrees, 'stopSetups'>;
-	/** The file that lists the folders a removal left behind (worktreeCleanup.ts). */
-	readonly leftoverFile: string;
+	/** Keeps `folder`, which could not be removed, to try again at the next start (worktreeCleanup.ts). */
+	rememberLeftover(folder: string): void;
+	/** Forgets a removed folder's commands and skills, with their watchers (teamCommands.ts, whose store is the extension bundle's). */
+	forgetFolder(cwd: string): void;
 }
 
 export class AgentRemoval {
@@ -94,7 +89,7 @@ export class AgentRemoval {
 				]);
 			}
 		}
-		this.stop(id, false);
+		this.host.stop(id, false);
 		if (record) {
 			this.forkGone(record);
 			host.projects.threadRemoved(record);
@@ -143,14 +138,14 @@ export class AgentRemoval {
 		if (folder && (record.repos?.length || repository)) {
 			await (record.repos?.length ? removeThreadFolder(record.repos, folder, deleteBranch) : removeWorktree(repository!, record.worktree!, deleteBranch)).catch(err => {
 				// Remembered, so the next start tries again and Clean Up lists it.
-				void extensionChunk<typeof import('../../onDemand')>('onDemand')().rememberLeftover(host.leftoverFile, folder);
+				host.rememberLeftover(folder);
 				void vscode.window.showWarningMessage(failed(folder, err));
 			});
 		}
 		if (record.worktree) {
 			// The worktree is gone: its index with it, and the watchers on its commands and skills.
-			forgetCommandFolder(record.worktree.cwd);
-			forgetCommandFolder(record.worktree.folder);
+			host.forgetFolder(record.worktree.cwd);
+			host.forgetFolder(record.worktree.folder);
 			void host.view.index?.remove(record.worktree.cwd).catch(() => undefined);
 		}
 	}
@@ -210,7 +205,7 @@ export class AgentRemoval {
 		if (answer === archive) {
 			this.archiveAgent(node.record.id);
 		} else if (answer === remove) {
-			this.stop(node.record.id, false);
+			this.host.stop(node.record.id, false);
 			this.forkGone(node.record);
 			host.projects.threadRemoved(node.record);
 			host.model.removeAgent(node.record.id);
@@ -260,7 +255,7 @@ export class AgentRemoval {
 				return;
 			}
 		}
-		this.stop(record.id, false);
+		this.host.stop(record.id, false);
 		host.model.removeAgent(record.id);
 		void host.transcripts.delete(record.id);
 		void host.checkpointFiles.delete(record.id);
@@ -280,7 +275,7 @@ export class AgentRemoval {
 	 * Its session ends, with the chat saved; opening it brings it back.
 	 */
 	archiveAgent(id: string): void {
-		this.stop(id, true);
+		this.host.stop(id, true);
 		this.host.model.archive(id);
 	}
 
@@ -328,7 +323,7 @@ export class AgentRemoval {
 		const detail = branches ? vscode.l10n.t("Agents on their own branches keep their branches and folders in ~/.geminicode/worktrees. To delete those, remove the agents first.") : undefined;
 		if (await vscode.window.showWarningMessage(message, { modal: true, detail }, remove) === remove) {
 			for (const agent of host.model.removeWorkspace(node.record.id)) {
-				this.stop(agent.id, false);
+				this.host.stop(agent.id, false);
 				void host.transcripts.delete(agent.id);
 				void host.checkpointFiles.delete(agent.id);
 				host.view.browser?.closeAgent(agent.id);
@@ -338,31 +333,5 @@ export class AgentRemoval {
 				host.view.index?.forgetAgent(agent.id);
 			}
 		}
-	}
-
-	/** Ends the agent's session in this window and closes its tab; with `save`, keeps its conversation for later. */
-	stop(id: string, save: boolean): void {
-		const host = this.host;
-		const live = host.live.get(id);
-		if (!live) {
-			return;
-		}
-		host.live.delete(id);
-		host.projects.detach(id);
-		host.notifier.clear(id);
-		// Saved already unless a save is pending or a turn runs.
-		if (save && (live.saveTimer !== undefined || live.activity.busy)) {
-			void host.transcripts.save(id, { items: live.controller.conversation, changes: live.changes.files });
-		}
-		clearTimeout(live.saveTimer);
-		host.tabs.unfocus(id);
-		live.panel?.dispose();
-		void live.session.cancel();
-		vscode.Disposable.from(...live.disposables).dispose();
-		live.controller.dispose();
-		live.changes.dispose();
-		live.session.dispose();
-		host.review.refresh();
-		host.settler.update();
 	}
 }

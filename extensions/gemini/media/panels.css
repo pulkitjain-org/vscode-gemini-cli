@@ -225,6 +225,7 @@ button .codicon {
 
 .verify-detail {
 	margin: 0;
+	white-space: pre-line;
 	color: var(--gemini-muted);
 	line-height: var(--gc-leading-body);
 	overflow-wrap: anywhere;
