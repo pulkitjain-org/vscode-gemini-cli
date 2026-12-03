@@ -116,16 +116,18 @@ function renderVerify(view: VerifyView): HTMLElement {
 	}
 	const actions = el('div', 'verify-actions');
 	for (const action of view.actions) {
-		const act = button(action.id === 'send' ? 'primary' : 'secondary', action.label, () => post({ type: 'verify', action: action.id }));
+		const act = button(action.id === 'send' || action.id === 'approve' ? 'primary' : 'secondary', action.label, () => post({ type: 'verify', action: action.id }));
 		actions.append(action.tip ? tip(act, action.tip) : act);
 	}
-	const goal = el('label', 'verify-goal');
-	const box = el('input');
-	box.type = 'checkbox';
-	box.checked = view.goal.on;
-	box.addEventListener('change', () => post({ type: 'verify', action: 'goal' }));
-	goal.append(box, view.goal.label);
-	actions.append(tip(goal, view.goal.tip));
+	if (view.goal) {
+		const goal = el('label', 'verify-goal');
+		const box = el('input');
+		box.type = 'checkbox';
+		box.checked = view.goal.on;
+		box.addEventListener('change', () => post({ type: 'verify', action: 'goal' }));
+		goal.append(box, view.goal.label);
+		actions.append(tip(goal, view.goal.tip));
+	}
 	card.append(actions);
 	return card;
 }

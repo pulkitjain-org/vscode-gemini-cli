@@ -18,6 +18,7 @@
 
 import { external } from './externalText';
 import { commandReport } from './runCommands';
+import type { TestSummary } from './testReport';
 
 /** One command of a run: how it ended and the end of what it printed. */
 export interface CheckRun {
@@ -51,6 +52,15 @@ export interface VerifyResult {
 	readonly originalRuns?: readonly CheckRun[];
 	/** Why there was no second pass although protected files changed: the scratch copy could not be made. */
 	readonly overlaySkipped?: string;
+	/** What the first pass's test report says, when the repository names one and the run wrote it. */
+	readonly tests?: TestSummary;
+	/** The same for the second pass, where the approved tests ran as approved. */
+	readonly originalTests?: TestSummary;
+	/** Test First, before approval: the test files the agent wrote, and what else it changed. */
+	readonly testFiles?: readonly string[];
+	readonly outsideTests?: readonly string[];
+	/** Test First, after approval: the approved test files the agent changed. */
+	readonly approvedTouched?: readonly string[];
 }
 
 export function allPassed(runs: readonly CheckRun[]): boolean {

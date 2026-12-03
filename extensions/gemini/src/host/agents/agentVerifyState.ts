@@ -14,6 +14,8 @@
 
 import * as vscode from 'vscode';
 import type { ChecksConfig } from '../../acp/checksConfig';
+import type { TestFirstState } from '../../acp/testFirst';
+import type { TestSummary } from '../../acp/testReport';
 import { failedRun, runSeconds, type GoalState, type VerifyResult } from '../../acp/verify';
 import type { VerifyView } from '../panelProtocol';
 
@@ -41,6 +43,31 @@ export interface VerifyEntry {
 	allowedOnce?: string;
 	/** The user said Don't Run for the repository's commands: not asked again by a turn's end in this window. */
 	declined?: boolean;
+}
+
+/** A few names in a line, and how many more there are. */
+function names(list: readonly string[], total = list.length, shown = 5): string {
+	const some = list.slice(0, shown).join(', ');
+	return total > shown ? vscode.l10n.t("{0} and {1} more", some, total - shown) : some;
+}
+
+/** What a run's test report adds to the row: the failing tests' names and, after Test First's approval, where the approved tests stand. */
+function testDetails(tests: TestSummary | undefined, failed: boolean): string[] {
+	if (!tests) {
+		return [];
+	}
+	const named = tests.named;
+	if (!named) {
+		return failed && tests.failedCount ? [vscode.l10n.t("Failing tests: {0}.", names(tests.failed, tests.failedCount))] : [];
+	}
+	const total = named.passed + named.failed.length + named.missing.length;
+	const others = tests.failed.filter(name => !named.failed.includes(name));
+	return [
+		...total ? [vscode.l10n.t("Approved tests: {0} of {1} pass.", named.passed, total)] : [],
+		...named.failed.length ? [vscode.l10n.t("Still failing: {0}.", names(named.failed))] : [],
+		...named.missing.length ? [vscode.l10n.t("Not run, or not in the report: {0}.", names(named.missing))] : [],
+		...others.length ? [vscode.l10n.t("Other failing tests: {0}.", names(others, tests.failedCount - named.failed.length))] : [],
+	];
 }
 
 export class AgentVerifyState {
@@ -76,9 +103,56 @@ export class AgentVerifyState {
 		return false;
 	}
 
-	/** The row the Changes panel shows, or undefined when the agent has no checks to run. */
-	view(id: string): VerifyView | undefined {
+	/**
+	 * Test First, while the agent's tests wait for approval: whether they were
+	 * run, what failed (they should), and Approve Tests. Nothing here sends
+	 * failures back, and approving is never refused.
+	 */
+	private testsView(entry: VerifyEntry | undefined): VerifyView {
+		const approve = { id: 'approve' as const, label: vscode.l10n.t("Approve Tests"), tip: vscode.l10n.t("Keeps these tests as the ones the work must pass, and tells the agent to build. To change them first, ask the agent in its chat.") };
+		const output = { id: 'output' as const, label: vscode.l10n.t("Show Output") };
+		if (!entry?.config) {
+			return {
+				state: 'none', text: vscode.l10n.t("Test first: this repository names no checks, so the tests were not run"),
+				detail: vscode.l10n.t("Name the commands in checks.commands of .gemini/geminicode-tools.json, or approve the tests as they are."), actions: [approve],
+			};
+		}
+		const commands = entry.config.commands.join(' && ');
+		if (entry.stop) {
+			return { state: 'running', text: vscode.l10n.t("Running the new tests: {0}", commands), actions: [{ id: 'stop', label: vscode.l10n.t("Stop") }, output] };
+		}
+		const result = entry.result;
+		if (!result || result.status === 'stopped') {
+			return {
+				state: 'none', text: vscode.l10n.t("Test first: the tests are not run yet: {0}", commands), ...entry.note ? { detail: entry.note } : {},
+				actions: [{ id: 'run', label: vscode.l10n.t("Run Tests"), tip: vscode.l10n.t("Runs the repository's checks in the agent's folder. The new tests should fail: what they describe is not built.") }, approve],
+			};
+		}
+		const tests = result.tests;
+		const failing = result.status !== 'passed';
+		const text = !failing
+			? vscode.l10n.t("The checks pass with the new tests: nothing fails yet, so they do not describe the change")
+			: tests?.failedCount
+				? tests.failedCount === 1 ? vscode.l10n.t("1 test fails, as it should before anything is built") : vscode.l10n.t("{0} tests fail, as they should before anything is built", tests.failedCount)
+				: vscode.l10n.t("The checks fail with the new tests, as they should (exit code {0})", failedRun(result)?.exitCode ?? -1);
+		const details = [
+			...entry.stale ? [vscode.l10n.t("This is an earlier version: the agent changed files since.")] : [],
+			...tests?.failedCount ? [vscode.l10n.t("Failing: {0}.", names(tests.failed, tests.failedCount))] : [],
+			...tests?.alreadyPass?.length ? [vscode.l10n.t("Already passing, so they do not describe the change: {0}.", names(tests.alreadyPass))] : [],
+			...failing && !tests ? [vscode.l10n.t("Which tests failed is not known: only the exit code says so. Name the JUnit report in checks.report to see them.")] : [],
+			...result.testFiles?.length ? [vscode.l10n.t("Test files: {0}.", names(result.testFiles))] : [vscode.l10n.t("It changed no test file.")],
+			...result.outsideTests?.length ? [vscode.l10n.t("It also changed files that are not tests: {0}.", names(result.outsideTests))] : [],
+			...entry.note ? [entry.note] : [],
+		];
+		return { state: failing ? 'none' : 'weakened', text, detail: details.join(' '), actions: [approve, { id: 'run', label: vscode.l10n.t("Run Again") }, output] };
+	}
+
+	/** The row the Changes panel shows, or undefined when the agent has no checks to run. `testFirst` is where an agent started with Test First stands. */
+	view(id: string, testFirst?: TestFirstState): VerifyView | undefined {
 		const entry = this.entries.get(id);
+		if (testFirst?.stage === 'tests') {
+			return this.testsView(entry);
+		}
 		if (!entry?.config) {
 			return undefined;
 		}
@@ -110,6 +184,9 @@ export class AgentVerifyState {
 		const details = [
 			...entry.stale ? [result.status === 'passed' ? vscode.l10n.t("Checks passed on an earlier version: the agent changed files since.") : vscode.l10n.t("This is an earlier version: the agent changed files since.")] : [],
 			...result.status === 'weakened' ? [vscode.l10n.t("It changed: {0}", result.protectedChanged.join(', '))] : [],
+			...result.status !== 'weakened' && result.approvedTouched?.length ? [vscode.l10n.t("It changed the approved tests: {0}.", names(result.approvedTouched))] : [],
+			// Where the approved tests ran as approved, that pass is the one that counts.
+			...testDetails(result.originalTests ?? result.tests, result.status !== 'passed'),
 			...result.status === 'passed' && result.protectedChanged.length && result.originalRuns ? [vscode.l10n.t("Also passes with the original version of the {0} test files it changed.", result.protectedChanged.length)] : [],
 			...result.overlaySkipped ? [vscode.l10n.t("Not run with the original tests: the copy could not be made ({0}).", result.overlaySkipped)] : [],
 			...entry.note ? [entry.note] : [],

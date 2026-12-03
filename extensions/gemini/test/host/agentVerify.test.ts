@@ -9,6 +9,7 @@ import * as path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('vscode', () => import('./vscodeStub'));
 import { defaultProtected } from '../../src/acp/checksConfig';
+import type { TestFirstState } from '../../src/acp/testFirst';
 import { commitAll, git } from '../../src/acp/worktrees';
 import { AgentVerify, type AgentVerifyHost } from '../../src/host/agents/agentVerify';
 import { AgentVerifyState } from '../../src/host/agents/agentVerifyState';
@@ -38,7 +39,8 @@ beforeEach(async () => {
 afterEach(() => fs.rm(root, { recursive: true, force: true }));
 
 /** Verify for one agent, "a", in the repository, with what it sent, reported and stored. */
-function setUp(options: { own?: boolean; maxRounds?: number; busy?: boolean } = {}) {
+function setUp(options: { own?: boolean; maxRounds?: number; busy?: boolean; testFirst?: TestFirstState } = {}) {
+	let testFirst = options.testFirst;
 	const state = new AgentVerifyState();
 	const sent: string[] = [];
 	const reports: string[] = [];
@@ -49,6 +51,8 @@ function setUp(options: { own?: boolean; maxRounds?: number; busy?: boolean } = 
 		globalState: { keys: () => [...stored.keys()], get: (key: string, fallback?: unknown) => stored.get(key) ?? fallback, update: async (key: string, value: unknown) => { stored.set(key, value); } } as AgentVerifyHost['globalState'],
 		place: () => ({ folder: repo, title: 'Fix the total' }),
 		busy: () => !!options.busy,
+		testFirst: () => testFirst,
+		setTestFirst: (_id, next) => { testFirst = next; },
 		send: (_id, text) => (sent.push(text), true),
 		errors: async () => undefined,
 		risky: () => false,
@@ -61,7 +65,7 @@ function setUp(options: { own?: boolean; maxRounds?: number; busy?: boolean } = 
 	entry.config = { commands: [check], protected: defaultProtected(), afterTurn: 'ask' };
 	entry.own = options.own ?? true;
 	entry.folder = repo;
-	return { verify: new AgentVerify(host), state, entry, sent, reports, stored, changes: () => changed };
+	return { verify: new AgentVerify(host), state, entry, sent, reports, stored, changes: () => changed, testFirst: () => testFirst };
 }
 
 /** The agent's next turn, as the pane reports it: it starts, edits or not, and ends. */
@@ -141,7 +145,7 @@ describe('keep going until checks pass', () => {
 		const second = sent.length;
 		await turn(verify, () => fs.writeFile(path.join(repo, 'total.txt'), '2\n'));
 		const view = state.view('a')!;
-		expect([first, second, sent.length, view.state, view.goal.on, view.detail]).toEqual([1, 2, 2, 'passed', true, undefined]);
+		expect([first, second, sent.length, view.state, view.goal?.on, view.detail]).toEqual([1, 2, 2, 'passed', true, undefined]);
 	});
 
 	it('stops when the rounds are spent, and starts over with the user\'s own prompt', async () => {
@@ -173,7 +177,7 @@ describe('keep going until checks pass', () => {
 	it('waits for a running turn before its first run', async () => {
 		const { verify, state } = setUp({ busy: true });
 		await verify.act('a', 'goal');
-		expect([state.view('a')!.state, state.view('a')!.goal.on]).toEqual(['none', true]);
+		expect([state.view('a')!.state, state.view('a')!.goal?.on]).toEqual(['none', true]);
 	});
 
 	it('takes a command the user names in the composer, with no question about a repository\'s commands', async () => {
@@ -183,7 +187,7 @@ describe('keep going until checks pass', () => {
 		let asked = 0;
 		window.showWarningMessage = async () => { asked++; return undefined; };
 		await verify.askGoal('a');
-		expect([asked, state.view('a')!.state, state.view('a')!.goal.on, sent.length, entry.own]).toEqual([0, 'failed', true, 1, true]);
+		expect([asked, state.view('a')!.state, state.view('a')!.goal?.on, sent.length, entry.own]).toEqual([0, 'failed', true, 1, true]);
 	});
 });
 
@@ -246,5 +250,85 @@ describe('a run in progress', () => {
 		verify.turnStarted('a');
 		await running;
 		expect([during.state, during.actions.map(action => action.id), state.view('a')!.state]).toEqual(['running', ['stop', 'output'], 'none']);
+	});
+});
+
+describe('Test First in the Verify row', () => {
+	// The check passes when gift.txt exists, and reports the one test by name.
+	const suite = 'sh run.sh';
+	beforeEach(async () => {
+		await fs.writeFile(path.join(repo, 'run.sh'), [
+			'if [ -e gift.txt ]; then echo "<testsuite><testcase classname=\\"test/gift.t\\" name=\\"exists\\"/></testsuite>" > report.xml',
+			'else echo "<testsuite><testcase classname=\\"test/gift.t\\" name=\\"exists\\"><failure/></testcase></testsuite>" > report.xml; exit 1; fi',
+		].join('\n'));
+		await fs.writeFile(path.join(repo, '.gitignore'), 'report.xml\n');
+		await commitAll(repo, 'A runner that reports');
+	});
+
+	function start() {
+		const set = setUp({ testFirst: { key: 'ACME-1', stage: 'tests' } });
+		set.entry.config = { commands: [suite], protected: ['test/**'], afterTurn: 'ask', report: ['report.xml'] };
+		return set;
+	}
+	const row = (set: ReturnType<typeof start>) => {
+		const view = set.state.view('a', set.testFirst());
+		return view && { state: view.state, text: view.text, detail: view.detail, actions: view.actions.map(each => each.id), goal: !!view.goal };
+	};
+
+	it('runs the tests the agent wrote when its turn ends, shows that they fail as they should, and sends nothing back', async () => {
+		const set = start();
+		expect(row(set)).toEqual({ state: 'none', text: 'Test first: the tests are not run yet: sh run.sh', detail: undefined, actions: ['run', 'approve'], goal: false });
+		await turn(set.verify, () => fs.writeFile(path.join(repo, 'test', 'gift.t'), 'gift.txt\n'));
+		expect([row(set), set.sent, set.reports]).toEqual([
+			{
+				state: 'none', text: '1 test fails, as it should before anything is built',
+				detail: 'Failing: test/gift.t > exists. Test files: test/gift.t.', actions: ['approve', 'run', 'output'], goal: false,
+			},
+			[], [],
+		]);
+	});
+
+	it('approves them: the agent is told to build, and the row then says where the approved tests stand', async () => {
+		const set = start();
+		await turn(set.verify, () => fs.writeFile(path.join(repo, 'test', 'gift.t'), 'gift.txt\n'));
+		await set.verify.act('a', 'approve');
+		const approved = set.testFirst();
+		expect([approved?.stage, approved?.files, approved?.named, set.sent.length, set.sent[0]?.split('\n')[0]]).toEqual([
+			'approved', ['test/gift.t'], ['test/gift.t > exists'], 1, 'The tests for ACME-1 are approved. Now build what they describe.',
+		]);
+
+		// It builds, and edits the approved test on the way.
+		await fs.writeFile(path.join(repo, 'gift.txt'), 'hello\n');
+		await fs.appendFile(path.join(repo, 'test', 'gift.t'), '');
+		await set.verify.act('a', 'run');
+		expect(row(set)).toMatchObject({ state: 'passed', detail: 'Approved tests: 1 of 1 pass.', actions: ['run', 'output'], goal: true });
+
+		await fs.rm(path.join(repo, 'gift.txt'));
+		await set.verify.act('a', 'run');
+		expect(row(set)).toMatchObject({ state: 'failed', detail: 'Approved tests: 0 of 1 pass. Still failing: test/gift.t > exists.' });
+	});
+
+	it('says so when the new tests pass already, or when the agent wrote none', async () => {
+		const set = start();
+		await fs.writeFile(path.join(repo, 'gift.txt'), 'there already\n');
+		await turn(set.verify, () => fs.writeFile(path.join(repo, 'notes.md'), 'questions\n'));
+		expect(row(set)).toMatchObject({
+			state: 'weakened', text: 'The checks pass with the new tests: nothing fails yet, so they do not describe the change',
+			detail: 'It changed no test file. It also changed files that are not tests: gift.txt, notes.md.',
+		});
+		const messages: string[] = [];
+		(window as { showInformationMessage: (message: string) => Promise<undefined> }).showInformationMessage = async message => { messages.push(message); return undefined; };
+		await set.verify.act('a', 'approve');
+		expect([set.testFirst()?.stage, set.sent, messages]).toEqual(['tests', [], ['The agent changed no test file, so there is nothing to approve. Ask it in its chat to write the tests.']]);
+	});
+
+	it('offers approval with no checks to run, and names the failing tests of any agent whose repository reports them', async () => {
+		const state = new AgentVerifyState();
+		expect(state.view('b', { key: 'ACME-2', stage: 'tests' })).toMatchObject({ state: 'none', text: 'Test first: this repository names no checks, so the tests were not run', actions: [{ id: 'approve' }] });
+
+		const plain = setUp();
+		plain.entry.config = { commands: [suite], protected: ['test/**'], afterTurn: 'ask', report: ['report.xml'] };
+		await plain.verify.act('a', 'run');
+		expect(plain.state.view('a')).toMatchObject({ state: 'failed', detail: 'Failing tests: test/gift.t > exists.' });
 	});
 });

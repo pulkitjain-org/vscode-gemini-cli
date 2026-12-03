@@ -23,6 +23,7 @@ import {
 	CheckFinding, checksFixPrompt, findingsFromLocalSonar, findingsFromSnyk, findingsFromSonar, isUsualTarget, jiraCommentRequest, mrDescriptionRequest, mrFixPrompt,
 	mrFixDraftRepliesPrompt, mrFixRepliesPrompt, MrThreadForFix, resolveWorkFolder, targetChoices, ticketBranchName, ticketStartPrompt, WorkFolder, workFolderChoices,
 } from '../acp/teamFlowLogic';
+import { testFirstPrompt } from '../acp/testFirst';
 import { gitlabProjectOf } from '../acp/teamTools';
 import type { FoundClone } from '../acp/cloneSearch';
 import { pickAssignee } from './assigneePicker';
@@ -317,11 +318,18 @@ export class TeamFlows implements vscode.Disposable {
 		if (!folder) {
 			return;
 		}
+		const plan = { label: vscode.l10n.t("Plan First"), detail: vscode.l10n.t("The agent reads the ticket, writes a short plan and waits for your OK before it changes anything.") };
+		const tests = { label: vscode.l10n.t("Test First"), detail: vscode.l10n.t("The agent writes only the tests the acceptance criteria describe, and stops. They should fail; you approve them in the Changes panel, and then it builds.") };
+		const how = await vscode.window.showQuickPick([plan, tests], { title: vscode.l10n.t("Start on {0}", issue.key), placeHolder: vscode.l10n.t("How should the agent start?") });
+		if (!how) {
+			return;
+		}
 		const id = await this.agents.startTeamAgent({
 			folder,
 			title: `${issue.key} ${issue.summary}`,
 			branch: ticketBranchName(issue.key, issue.summary),
-			text: ticketStartPrompt(issue.key, issue.summary),
+			text: how === tests ? testFirstPrompt(issue.key, issue.summary) : ticketStartPrompt(issue.key, issue.summary),
+			...how === tests ? { testFirst: issue.key } : {},
 		});
 		if (id && issue.statusCategory === 'new') {
 			await this.moveTicket(issue.url, id, 'start');

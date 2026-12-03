@@ -19,6 +19,8 @@ export const promptVersions = {
 	research: 1,
 	/** Prompt enhancement (promptEnhancer.ts) and the quick edits (quickPrompts.ts). */
 	enhance: 1,
+	/** The first prompt of an agent started on a ticket, and Test First's two (teamFlowLogic.ts, testFirst.ts). */
+	ticket: 1,
 } as const;
 
 export type PromptVersions = typeof promptVersions;

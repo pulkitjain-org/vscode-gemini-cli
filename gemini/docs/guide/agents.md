@@ -190,9 +190,21 @@ When a repository's [team defaults](team-tools.md#team-defaults) name its checks
 - **An earlier version.** A result belongs to the files as they were when the checks ran. Once the agent changes files, the card says **Checks passed on an earlier version**. Preview in Workspace, Merge into Your Branch and Open Merge Request are never held back by a result: the card is there for you to read first.
 - **Send Failures to Agent** sends the failing command, its exit code and the last 200 lines of its output to the agent, with the editor's errors in the files it changed when there are any. The output is marked as text to read, not as instructions.
 - **Keep going until checks pass** does that by itself: after each turn it runs the checks and sends the failures back, until they pass, a round changes no file, or the rounds in `gemini.verify.maxRounds` are spent (2 by default). Each round is an ordinary turn, with its tokens shown as any turn's. Your own next message starts the count over.
+- **Failing tests by name.** An exit code says that something failed, not what. When the checks write a JUnit XML report and `checks.report` says where (`"report": ["junit.xml"]`, or a folder of `.xml` files), a failed result lists the failing tests. Only a report written by that run is read. Most runners can write one, such as `vitest --reporter=junit --outputFile=junit.xml`, `jest-junit`, `pytest --junitxml=junit.xml` and Maven's `target/surefire-reports`.
 - **Show Output** opens the whole output in the **Gemini Checks** output channel. **Stop** ends a run; so does the agent's next turn.
 
 In a repository that names no checks, or to hold an agent to one command, choose **Keep Going Until Checks Pass...** in the chat's **+** menu and type the command, such as `npm test -- cart`. Choose it again to turn it off or change the command.
+
+### Test First
+
+Starting an agent on a Jira ticket asks how it should start. **Plan First** is the usual way. **Test First** has the agent write the tests before anything else:
+
+1. **The agent writes only tests**, the ones the ticket's acceptance criteria describe, and stops. When the ticket has nothing a test could check, it writes no tests and lists the questions that would make it testable, for you to answer or have it post on the ticket.
+2. **GeminiCode runs them** when the turn ends, with the repository's checks. They should fail, since nothing is built: the Verify card says **2 tests fail, as they should before anything is built** and names them. It also says which new tests already pass (they do not describe the change), which files the agent changed that are not tests, and when only the exit code is known because the repository names no report.
+3. **You approve them** with **Approve Tests** on the card, or ask the agent in its chat to change them first. Approving is never refused, whatever the run said.
+4. **The agent builds.** From then on the approved tests are protected for this agent as you approved them. After each turn that changes files the card says how many approved tests pass and which still fail, names other tests that broke, and says when the agent changed an approved test. When the checks pass only with its changed version, the result is **Passes with the agent's test changes, fails with the original tests**, as for any protected file.
+
+What you approved is kept with the agent's branch and removed with it. In a repository that names no checks the card still offers **Approve Tests**, but nothing is run.
 
 A result lasts until the window reloads. In a [project](projects.md), a thread's checks run when its repository says `always`, and the coordinator is told the result in place of the thread's own word for it. A thread in several repositories is checked in none yet.
 
