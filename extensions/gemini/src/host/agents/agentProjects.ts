@@ -236,7 +236,7 @@ export class AgentProjects {
 	async resumeThread(id: string): Promise<void> {
 		const record = this.model.agent(id);
 		const folder = record && this.model.folderOf(record);
-		if (!folder || (!this.live.has(id) && !await pathExists(folder))) {
+		if (!folder || (!this.live.has(id) && !await this.hasCopy(record, folder))) {
 			return;
 		}
 		if (!this.live.has(id)) {
@@ -247,6 +247,19 @@ export class AgentProjects {
 		if (pending?.brief && !this.settingUp.has(id) && this.live.has(id)) {
 			this.briefAfterSetup(id, pending.brief, pending.from, this.setUpAgain(record));
 		}
+	}
+
+	/**
+	 * Whether a thread still has a copy to run in. One in several repositories
+	 * keeps its own folder when Clean Up removes the copies inside it, so that
+	 * folder being there says nothing: without a copy its session would start
+	 * in the bare folder, and opening it would then not put the copies back.
+	 */
+	private async hasCopy(record: AgentRecord, folder: string): Promise<boolean> {
+		if (!record.repos?.length) {
+			return pathExists(folder);
+		}
+		return (await Promise.all(record.repos.map(repo => pathExists(repo.folder)))).some(Boolean);
 	}
 
 	/**
