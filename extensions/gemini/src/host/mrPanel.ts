@@ -53,7 +53,7 @@ export class MrPanel implements vscode.Disposable {
 	private readonly onDidChangeEmitter = new vscode.EventEmitter<void>();
 	readonly onDidChange = this.onDidChangeEmitter.event;
 
-	constructor(private readonly tools: TeamConnections, private readonly agents: AgentsView, private readonly checks: (agentId: string) => string | undefined) { }
+	constructor(private readonly tools: TeamConnections, private readonly agents: AgentsView, private readonly checks: (agentId: string) => string | undefined, private readonly fixInAgent: (agentId: string, project: string, iid: number, text: string, threads: readonly { readonly id: string }[]) => Promise<void>) { }
 
 	dispose(): void {
 		this.onDidChangeEmitter.dispose();
@@ -210,9 +210,10 @@ export class MrPanel implements vscode.Disposable {
 			void vscode.window.showInformationMessage(vscode.l10n.t("{0} is working. Try again when it finishes its turn.", source.title));
 			return;
 		}
-		await this.agents.open(source.agentId);
-		void this.agents.controllerOf(source.agentId)?.send(mrFixPrompt({ iid: state.mr.iid, url: state.mr.url }, jobs, threads));
-		// Read again after the agent pushes.
+		// The prompt tells the agent its commits are pushed when its turn ends: this does it, and reads the merge request again after.
+		void this.fixInAgent(source.agentId, project, state.mr.iid, mrFixPrompt({ iid: state.mr.iid, url: state.mr.url }, jobs, threads), threads)
+			.catch(err => void vscode.window.showErrorMessage(errorMessage(err)))
+			.finally(() => this.states.set(source.agentId, { ...this.states.get(source.agentId) ?? state, at: 0 }));
 		this.states.set(source.agentId, { ...state, at: 0 });
 	}
 

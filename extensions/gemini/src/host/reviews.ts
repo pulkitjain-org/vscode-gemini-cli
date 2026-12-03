@@ -48,18 +48,22 @@ export class Reviews implements vscode.Disposable {
 	private readonly onDidChangeEmitter = new vscode.EventEmitter<void>();
 	/** A review started, changed, was posted or discarded. */
 	readonly onDidChange = this.onDidChangeEmitter.event;
+	private readonly onDidPostEmitter = new vscode.EventEmitter<void>();
+	/** A review posted to GitLab: Home's merge request rows are read again, so a row never offers what was just done. */
+	readonly onDidPost = this.onDidPostEmitter.event;
 	private changedTimer: ReturnType<typeof setTimeout> | undefined;
-	private readonly disposables: vscode.Disposable[] = [this.diffs, this.comments, this.onDidChangeEmitter];
+	private readonly disposables: vscode.Disposable[] = [this.diffs, this.comments, this.onDidChangeEmitter, this.onDidPostEmitter];
 	private readonly deps: ReviewDeps;
 	/** A review's page, threads and reviewer (reviewSession.ts), from dist/review.js the first time a review opens. */
 	private readonly chunk = extensionChunk<typeof import('../review')>('review');
 
-	constructor(deps: Omit<ReviewDeps, 'diffs' | 'comments' | 'changed' | 'ended' | 'removeReviewer' | 'removeReviewerNow'>) {
+	constructor(deps: Omit<ReviewDeps, 'diffs' | 'comments' | 'changed' | 'posted' | 'ended' | 'removeReviewer' | 'removeReviewerNow'>) {
 		this.deps = {
 			...deps,
 			diffs: this.diffs,
 			comments: this.comments,
 			changed: () => this.changed(),
+			posted: () => this.onDidPostEmitter.fire(),
 			ended: session => this.forget(session),
 			removeReviewer: async session => {
 				const { project, iid } = session.review;

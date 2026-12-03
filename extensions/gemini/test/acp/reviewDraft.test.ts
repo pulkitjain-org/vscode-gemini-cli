@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-	addFixReplies, commentableRanges, evidenceLine, mergeFindings as mergeReaderFindings, commentBody, DraftComment, editableText, fileLabels, foldFields, inOneHunk, lineInDiff, mergeFindings, moveDraft, parseHunks,
+	addFixReplies, commentableRanges, evidenceLine, findingsToSend, mergeFindings as mergeReaderFindings, commentBody, DraftComment, editableText, fileLabels, foldFields, inOneHunk, lineInDiff, mergeFindings, moveDraft, parseHunks,
 	postItems, relocate, ReviewDraft, shortPath, splitSuggestion, threadPlace, threadsToFix, withoutPosted,
 } from '../../src/acp/reviewDraft';
 
@@ -203,6 +203,14 @@ describe('threadsToFix', () => {
 			],
 		};
 		expect(threadsToFix(threads, draft, new Set(['d5']))).toEqual(['d1', 'd6']);
+	});
+});
+
+describe('findingsToSend', () => {
+	it('sends an agent only the ticked findings that say something', () => {
+		const finding = (id: string, checked: boolean, comment: string): DraftComment => ({ id, by: 'gemini', kind: 'bug', title: id, comment, checked });
+		const draft: ReviewDraft = { comments: [finding('a', true, 'Off by one.'), finding('b', false, 'A nit.'), finding('c', true, '  ')], replies: [] };
+		expect(findingsToSend(draft).map(c => c.id)).toEqual(['a']);
 	});
 });
 

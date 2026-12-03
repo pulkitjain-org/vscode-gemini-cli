@@ -8,7 +8,7 @@ import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { benchComparison, benchResultsFileName, BenchSummary, BenchTask, readBenchTasks, readBenchVariants, runBenchmark, protectedToRestore } from '../../src/acp/benchmark';
+import { benchComparison, benchResultsFileName, BenchSummary, BenchTask, readBenchTasks, readBenchVariants, runBenchmark, protectedToRestore, workTrustRules } from '../../src/acp/benchmark';
 import { promptVersions } from '../../src/acp/promptVersions';
 import { fakeAgentCommand } from '../helpers';
 
@@ -179,5 +179,12 @@ describe('benchmark', () => {
 			['src/limit.ts', 'test/limit.test.ts', 'test/other.test.ts', 'package.json', 'vitest.config.ts', '"test/with space.test.ts"', 'old.test.ts -> test/moved.test.ts'],
 			['src/limit.ts', 'test/limit.test.ts'],
 		)).toEqual(['test/other.test.ts', 'package.json', 'vitest.config.ts', 'test/with space.test.ts', 'test/moved.test.ts']);
+	});
+
+	it('trusts its own work folder by both of its paths, in a trust file of its own', () => {
+		expect([workTrustRules('/tmp/bench', '/private/tmp/bench'), workTrustRules('/work', '/work')]).toEqual([
+			{ '/tmp/bench': 'TRUST_FOLDER', '/private/tmp/bench': 'TRUST_FOLDER' },
+			{ '/work': 'TRUST_FOLDER' },
+		]);
 	});
 });

@@ -150,6 +150,8 @@ export interface ReviewThreadView {
 	readonly reply?: { readonly id: string; readonly by: 'gemini' | 'you'; readonly text: string; readonly resolve: boolean; readonly checked: boolean };
 	/** Address Comments: an agent is fixing it, or it waits for the one that is. */
 	readonly fixing?: boolean;
+	/** The user's own checkout, as they name it, when the agent fixes there and not in a copy of its own. */
+	readonly fixingIn?: string;
 	/** Address Comments: what came of the last fix when no reply did, as a sentence. */
 	readonly fixNote?: string;
 }
@@ -290,6 +292,9 @@ export interface TeamFlowStrings {
 	/** "Ticked: {0} from Gemini · {1} from you · {2} in threads" */
 	readonly yourReviewHint: string;
 	readonly postOne: string;
+	/** The post button on your own merge request, where everything posted is a reply. */
+	readonly postReplyOne: string;
+	readonly postReplyMany: string;
 	readonly postMany: string;
 	readonly postAndRequestOne: string;
 	readonly postAndRequestMany: string;
@@ -314,6 +319,8 @@ export interface TeamFlowStrings {
 	readonly threads: string;
 	/** "Open: {0} · Resolved: {1}" */
 	readonly threadCounts: string;
+	/** The same with the threads that have a reply drafted and not yet posted: they are still open in GitLab. */
+	readonly threadCountsDrafted: string;
 	readonly outdated: string;
 	readonly removedLine: string;
 	readonly reply: string;
@@ -333,6 +340,7 @@ export interface TeamFlowStrings {
 	readonly readerFindings: string;
 	readonly readerReading: string;
 	readonly fixingThread: string;
+	readonly fixingThreadYours: string;
 	readonly yourReplies: string;
 	readonly yourReply: string;
 	readonly geminiReply: string;

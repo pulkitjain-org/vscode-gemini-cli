@@ -212,6 +212,11 @@ export function evidenceLine(lines: readonly string[] | undefined, evidence: str
 	return best;
 }
 
+/** The findings Send hands to an agent: the ticked ones that say something. An unticked or emptied finding is never sent. */
+export function findingsToSend(draft: ReviewDraft): DraftComment[] {
+	return draft.comments.filter(c => c.checked && !!c.comment.trim());
+}
+
 /**
  * The threads Fix All sends to the agent: those still open that the user has
  * not answered or marked to resolve in the draft, and that no agent is fixing.

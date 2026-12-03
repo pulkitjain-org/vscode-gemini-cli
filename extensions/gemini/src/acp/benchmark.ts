@@ -198,13 +198,14 @@ export async function runBenchmark(options: BenchOptions): Promise<BenchSummary>
 	const work = options.workDir ?? await fs.mkdtemp(path.join(tmpdir(), 'geminicode-bench-'));
 	const results: BenchResult[] = [];
 	try {
+		const trust = await trustWork(work);
 		for (const [index, task] of options.tasks.entries()) {
 			if (options.signal?.aborted) {
 				break;
 			}
 			options.onTask?.(task, index);
 			log(`== ${task.key}`);
-			const result = await runTask(task, path.join(work, task.key), options, await variantEnv(options.variant, work));
+			const result = await runTask(task, path.join(work, task.key), options, { ...await variantEnv(options.variant, work), ...trust });
 			results.push(result);
 			log(`${task.key}: ${result.completed ? 'completed' : 'not completed'}, ${result.turns} turn${result.turns === 1 ? '' : 's'}, ${result.requests} requests, ${result.tokensIn} in / ${result.tokensOut} out, first text ${result.firstTextMs ?? '-'} ms, ${Math.round(result.wallMs / 1000)} s${result.error ? `, error: ${result.error}` : ''}`);
 			await fs.rm(path.join(work, task.key), { recursive: true, force: true });
@@ -277,6 +278,25 @@ function runShell(command: string, cwd: string, timeoutMs: number, signal: Abort
 }
 
 /** The agent process: one per task, so a task starts cold, as a developer's first prompt of the day does. */
+/** The rules that trust the benchmark's work folder, by the path given and by the one it resolves to (a temporary folder is often a link). */
+export function workTrustRules(work: string, real: string): Record<string, 'TRUST_FOLDER'> {
+	return Object.fromEntries([...new Set([work, real])].map(folder => [folder, 'TRUST_FOLDER' as const]));
+}
+
+/**
+ * The CLI refuses Auto Edit in a folder it does not trust ("Cannot enable
+ * privileged approval modes in an untrusted folder"), and a fresh clone in a
+ * temporary folder is one. The benchmark trusts its own work folder in a
+ * trust file of its own, inside that folder, and points the CLI at it: the
+ * user's trust file is neither read nor changed.
+ */
+async function trustWork(work: string): Promise<NodeJS.ProcessEnv> {
+	await fs.mkdir(work, { recursive: true });
+	const file = path.join(work, 'bench-trusted-folders.json');
+	await fs.writeFile(file, JSON.stringify(workTrustRules(work, await fs.realpath(work).catch(() => work)), null, '\t'));
+	return { GEMINI_CLI_TRUSTED_FOLDERS_PATH: file };
+}
+
 function startAgent(command: BenchAgentCommand, cwd: string, env: NodeJS.ProcessEnv) {
 	const child = spawn(command.command, [...command.args], { cwd, env: { ...command.env, ...env }, shell: command.shell, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
 	let firstText: number | null = null;
@@ -336,7 +356,11 @@ async function runTask(task: BenchTask, repo: string, options: BenchOptions, env
 		});
 		// The process is killed once the task ends, which rejects this after every race is over.
 		exited.catch(() => { });
-		const ask = <T>(method: string, params: unknown) => Promise.race([agent!.request(method, params) as Promise<T>, exited]);
+		// The CLI answers a refused call with a bare "Internal error": the result says which call it was, and what the CLI added.
+		const ask = <T>(method: string, params: unknown) => Promise.race([(agent!.request(method, params) as Promise<T>).catch((err: unknown) => {
+			const data = (err as { data?: unknown } | undefined)?.data;
+			throw new Error(`${method}: ${err instanceof Error ? err.message : String(err)}${data ? ` (${typeof data === 'string' ? data : JSON.stringify(data)})`.slice(0, 400) : ''}`);
+		}), exited]);
 		await ask('initialize', { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } });
 		const session = await ask<{ sessionId: string; modes?: { availableModes?: { id: string }[] } }>('session/new', { cwd: repo, mcpServers: [] });
 		const autoEdit = session.modes?.availableModes?.find(m => /auto/i.test(m.id))?.id;

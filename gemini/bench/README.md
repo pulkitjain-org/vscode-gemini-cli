@@ -102,7 +102,7 @@ The numbers above only show the table's shape. Run the variants on the sign-in a
 For each task, the run:
 
 1. clones the repository at `baseSha` into a temporary folder;
-2. starts `gemini --acp` with your saved sign-in and the project ID you use;
+2. starts `gemini --acp` with your saved sign-in and the project ID you use, pointed at a trust file of the run's own that trusts only its temporary folder (the CLI refuses Auto Edit in a folder it does not trust; your own trust file is not read or changed);
 3. opens a session there in Auto Edit mode on the named model and sends the prompt;
 4. allows the agent's tool calls;
 5. puts the tests and test setup back as `baseSha` has them, except the files the task's author changed too (`touchedFiles`), then runs the grader when the turn ends.

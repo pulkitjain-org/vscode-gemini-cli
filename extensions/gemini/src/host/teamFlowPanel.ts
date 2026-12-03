@@ -117,6 +117,15 @@ export class TeamFlowPanel<V extends TeamFlowView> implements vscode.Disposable 
 		return this.state.view as V | undefined;
 	}
 
+	/**
+	 * Shows `view` in place of the one there, keeping what the page is busy
+	 * with. For a view built whole each time: merged into the old one
+	 * (`update`), a part that no longer applies, such as a banner, would stay.
+	 */
+	show(view: V): void {
+		this.replace({ ...this.state, loading: undefined, view });
+	}
+
 	/** Changes the view and re-renders. */
 	update(change: Partial<V>): void {
 		const view: V = Object.assign({}, this.state.view as V, change);
@@ -290,6 +299,8 @@ function shell(): PageShell {
 		yourReviewHint: vscode.l10n.t("Ticked: {0} from Gemini \u00b7 {1} from you \u00b7 {2} in threads. Posted as you, on their lines."),
 		postOne: vscode.l10n.t("Post 1 Comment"),
 		postMany: vscode.l10n.t("Post {0} Comments"),
+		postReplyOne: vscode.l10n.t("Post 1 Reply"),
+		postReplyMany: vscode.l10n.t("Post {0} Replies"),
 		postAndRequestOne: vscode.l10n.t("Post 1 Comment and Request Changes"),
 		postAndRequestMany: vscode.l10n.t("Post {0} Comments and Request Changes"),
 		postAndApproveOne: vscode.l10n.t("Post 1 Comment and Approve"),
@@ -312,6 +323,7 @@ function shell(): PageShell {
 		suggestionHint: vscode.l10n.t("The author can apply it in GitLab with one click."),
 		threads: vscode.l10n.t("Threads"),
 		threadCounts: vscode.l10n.t("Open: {0} \u00b7 Resolved: {1}"),
+		threadCountsDrafted: vscode.l10n.t("Open: {0} \u00b7 Reply drafted: {1} \u00b7 Resolved: {2}"),
 		outdated: vscode.l10n.t("Outdated"),
 		removedLine: vscode.l10n.t("On a removed line"),
 		reply: vscode.l10n.t("Reply"),
@@ -329,6 +341,7 @@ function shell(): PageShell {
 		readerFindings: vscode.l10n.t("Findings"),
 		readerReading: vscode.l10n.t("A second agent is reading the changes, in Plan mode..."),
 		fixingThread: vscode.l10n.t("Gemini is fixing this. Its commits are pushed first, then its reply appears here."),
+		fixingThreadYours: vscode.l10n.t("Gemini is fixing this in your own checkout, {0}, which already has the branch. Its commits are pushed first, then its reply appears here."),
 		yourReplies: vscode.l10n.t("Your replies"),
 		yourReply: vscode.l10n.t("Your reply"),
 		geminiReply: vscode.l10n.t("Gemini's reply"),

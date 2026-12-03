@@ -964,6 +964,26 @@ export class TeamFlows implements vscode.Disposable {
 	}
 
 	/**
+	 * The Changes panel's Fix on an agent's own merge request: `text` goes to
+	 * that agent, and what it commits is pushed when its turn ends, as the
+	 * prompt tells it; then it is asked for the replies to `threads`.
+	 */
+	async fixInAgent(agentId: string, project: string, iid: number, text: string, threads: readonly Pick<MrThreadForFix, 'id'>[]): Promise<void> {
+		const gitlab = this.gitlab();
+		const mr = await gitlab.mr(project, iid, false);
+		const cwd = this.agents.agentPlace(agentId)?.cwd;
+		if (!cwd) {
+			throw new Error(vscode.l10n.t("The agent isn't running."));
+		}
+		const remote = (await gitlabProjectOf(cwd, gitlab.url).catch(() => undefined))?.remote ?? 'origin';
+		const { controller, turn } = await this.startTurn(agentId, text);
+		const pushed = await this.pushFix(agentId, cwd, remote, mr.sourceBranch, turn);
+		if (pushed && threads.length) {
+			void controller.send(mrFixRepliesPrompt({ branch: mr.sourceBranch, ...pushed }, threads));
+		}
+	}
+
+	/**
 	 * Address Comments' Fix with Gemini: an agent on the merge request's
 	 * branch fixes `threads` and commits, GeminiCode pushes, and the agent
 	 * drafts a reply for each thread without posting any. Resolves once that
@@ -971,14 +991,14 @@ export class TeamFlows implements vscode.Disposable {
 	 * to read the replies into the author's draft; with no `prompt` when
 	 * nothing was pushed, and undefined when the user cancelled.
 	 */
-	async fixThreads(project: string, iid: number, threads: readonly MrThreadForFix[], started: (agentId: string) => void): Promise<{ readonly agentId: string; readonly prompt?: string } | undefined> {
+	async fixThreads(project: string, iid: number, threads: readonly MrThreadForFix[], started: (agentId: string, yours?: string) => void): Promise<{ readonly agentId: string; readonly prompt?: string } | undefined> {
 		const gitlab = this.gitlab();
 		const mr = await gitlab.mr(project, iid, false);
 		const fix = await this.startFix(mr, mrFixPrompt({ iid, url: mr.url }, [], threads), gitlab);
 		if (!fix) {
 			return undefined;
 		}
-		started(fix.id);
+		started(fix.id, fix.yours);
 		const pushed = await this.pushFix(fix.id, fix.cwd, fix.remote, mr.sourceBranch, fix.turn);
 		if (!pushed) {
 			return { agentId: fix.id };
@@ -993,7 +1013,7 @@ export class TeamFlows implements vscode.Disposable {
 	 * source branch already, else a new one in a checkout of that branch.
 	 * Undefined when the user cancelled the question of where the clone is.
 	 */
-	private async startFix(mr: GitLabMr, text: string, gitlab: GitLabClient): Promise<{ readonly id: string; readonly cwd: string; readonly remote: string; readonly controller: { send(text: string): Promise<void> }; readonly turn: Promise<void> } | undefined> {
+	private async startFix(mr: GitLabMr, text: string, gitlab: GitLabClient): Promise<{ readonly id: string; readonly cwd: string; readonly remote: string; readonly controller: { send(text: string): Promise<void> }; readonly turn: Promise<void>; /** The user's own checkout, when the agent works in it. */ readonly yours?: string } | undefined> {
 		const { project, iid } = mr;
 		const existing = await this.agentOnBranch(project, mr.sourceBranch, gitlab);
 		if (existing) {
@@ -1022,7 +1042,7 @@ export class TeamFlows implements vscode.Disposable {
 			throw new Error(vscode.l10n.t("The agent couldn't start."));
 		}
 		const { controller, turn } = await this.startTurn(id, text);
-		return { id, cwd: worktree.cwd, remote: clone.remote, controller, turn };
+		return { id, cwd: worktree.cwd, remote: clone.remote, controller, turn, ...ours ? {} : { yours: worktree.folder } };
 	}
 
 	/** An agent on `branch` in a clone of `project`: the same branch name in another repository is another branch. */
