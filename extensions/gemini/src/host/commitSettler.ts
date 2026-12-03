@@ -5,6 +5,9 @@
 
 // Agents' changes leave the review list once they are committed, however the
 // commit was made: from Source Control, the terminal, or by the agent itself.
+// That is for agents in the user's folder. One in its own copy keeps its list
+// through its commits, until its work is merged: the copy's branch is not the
+// user's, and the list is what its card counts and offers to preview and take.
 // Only folders with changes to review are watched, and Git runs only after
 // the repository's HEAD or a branch moved.
 
@@ -23,7 +26,7 @@ export class CommitSettler implements vscode.Disposable {
 	private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
 
 	constructor(
-		/** The change lists of the agents running in this window. */
+		/** The change lists of the agents running in this window in the user's folders. */
 		private readonly sources: () => Iterable<AgentChanges>,
 		private readonly log: (message: string) => void,
 	) { }

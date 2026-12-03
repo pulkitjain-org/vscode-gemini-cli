@@ -358,7 +358,8 @@ export class AgentsView implements vscode.Disposable {
 			serving: () => [!!this.browser?.serving, !!this.teamTools?.serving, !!this.index?.serving],
 		});
 		this.review = new ReviewController(() => [...this.live.entries()].map(([id, live]) => ({ id, title: vscode.l10n.t("the agent \"{0}\"", this.model.agent(id)?.title ?? ''), changes: live.changes })));
-		this.settler = new CommitSettler(() => [...this.live.values()].map(live => live.changes), message => this.service.writeLog(message));
+		// Not for an agent in its own copy: a commit there is still its work to preview and take, so its card keeps the count.
+		this.settler = new CommitSettler(() => [...this.live.entries()].filter(([id]) => !this.model.agent(id)?.worktree).map(([, live]) => live.changes), message => this.service.writeLog(message));
 		this.indicators = new AgentIndicators(context.extensionUri, this.model, this.live, this.tree.view, this.notifier);
 		this.disposables.push(this.indicators.markCopies());
 		this.features = new AgentFeatures({

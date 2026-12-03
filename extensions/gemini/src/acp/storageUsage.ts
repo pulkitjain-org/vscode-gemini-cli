@@ -90,6 +90,8 @@ export interface CleanupItem {
 	readonly agent?: string;
 	/** For a worktree: the repository it is a worktree of and the worktree, which `runCleanup` hands to `removeWorktree`. */
 	readonly worktree?: { readonly repository: string; readonly worktree: AgentWorktree };
+	/** For a worktree: its work was taken into the user's checkout, not merged. */
+	readonly taken?: boolean;
 }
 
 /** A worktree Clean Up may offer, with what git says about it; undefined when git couldn't say. */
@@ -98,6 +100,8 @@ export interface WorktreeCandidate {
 	readonly agent: string;
 	/** Unset: a merged thread's. */
 	readonly kind?: WorktreeKind;
+	/** Its work was taken into the user's checkout, not merged. */
+	readonly taken?: boolean;
 	readonly repository: string;
 	readonly worktree: AgentWorktree;
 	readonly status: WorktreeStatus | undefined;
@@ -141,7 +145,8 @@ export async function cleanupPlan(input: CleanupInput): Promise<CleanupItem[]> {
 			if (!name.endsWith('.json')) {
 				continue;
 			}
-			const id = name.slice(0, -'.json'.length);
+			// `<id>.json`, and an agent's change list beside its chat, `<id>.changes.json`.
+			const id = name.slice(0, -'.json'.length).replace(/\.changes$/, '');
 			if (!agents.has(id)) {
 				await add({ area, path: file, reason: 'orphaned', agent: id });
 			} else if (dropMerged && merged.has(id)) {
@@ -176,7 +181,7 @@ export async function cleanupPlan(input: CleanupInput): Promise<CleanupItem[]> {
 		// Never a worktree with uncommitted changes, or work its repository doesn't have.
 		if (candidate.status && !candidate.status.uncommitted && candidate.status.commits === 0) {
 			// A left-over folder is no worktree: it goes as plain files.
-			await add({ area: 'worktrees', path: candidate.worktree.folder, reason: worktreeReasons[candidate.kind ?? 'merged'], agent: candidate.agent, ...candidate.kind === 'leftover' ? {} : { worktree: { repository: candidate.repository, worktree: candidate.worktree } } });
+			await add({ area: 'worktrees', path: candidate.worktree.folder, reason: worktreeReasons[candidate.kind ?? 'merged'], agent: candidate.agent, ...candidate.taken ? { taken: true } : {}, ...candidate.kind === 'leftover' ? {} : { worktree: { repository: candidate.repository, worktree: candidate.worktree } } });
 		}
 	}
 	return items;

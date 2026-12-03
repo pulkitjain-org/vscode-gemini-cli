@@ -49,14 +49,15 @@ export async function cleanupWorktrees(agents: CleanupAgents, home: string = os.
 		const project = record.project;
 		if (project?.role === 'thread' && project.resolved) {
 			// Taken into the user's checkout rather than merged: nothing is left over when the copy holds only what was taken.
-			const taken = record.tried?.state === 'kept' && !!await agents.keptClean?.(record).catch(() => false);
+			const kept = record.tried?.state === 'kept';
+			const taken = kept && !!await agents.keptClean?.(record).catch(() => false);
 			const parts = record.repos?.length
 				? record.repos.filter(repo => !repo.merged).map(repo => ({ repository: repo.repository as string | undefined, worktree: repo as AgentWorktree }))
 				: record.worktree ? [{ repository: await agents.repositoryOf(record), worktree: record.worktree }] : [];
 			for (const { repository, worktree } of parts) {
 				if (repository && await pathExists(worktree.folder)) {
 					// Merged into what its repository has checked out, with nothing left over.
-					found.push({ agent: record.id, kind: 'merged', repository, worktree, status: taken ? { uncommitted: 0, commits: 0 } : await statusOf(worktree, await currentBranch(repository).catch(() => undefined)) });
+					found.push({ agent: record.id, kind: 'merged', ...kept ? { taken: true } : {}, repository, worktree, status: taken ? { uncommitted: 0, commits: 0 } : await statusOf(worktree, await currentBranch(repository).catch(() => undefined)) });
 				}
 			}
 		} else if (!project && record.resolved && record.worktree && !record.repos?.length && !record.worktree.branch.startsWith('review/')) {
@@ -66,7 +67,7 @@ export async function cleanupWorktrees(agents: CleanupAgents, home: string = os.
 				// Merged in GitLab at the commit the copy is still on: nothing is left over, though the local target may lack the merge (not pulled yet, or squashed).
 				const sha = record.resolved.sha;
 				const there = sha ? await Promise.all([git(record.worktree.folder, ['rev-parse', 'HEAD']), git(record.worktree.folder, ['status', '--porcelain'])]).then(([tip, changes]) => mergedElsewhere(sha, tip.trim(), changes.split('\n').filter(Boolean).length), () => false) : false;
-				found.push({ agent: record.id, kind: 'merged', repository, worktree: record.worktree, status: there ? { uncommitted: 0, commits: 0 } : await statusOf(record.worktree, await currentBranch(repository).catch(() => undefined)) });
+				found.push({ agent: record.id, kind: 'merged', ...record.resolved.kind === 'kept' ? { taken: true } : {}, repository, worktree: record.worktree, status: there ? { uncommitted: 0, commits: 0 } : await statusOf(record.worktree, await currentBranch(repository).catch(() => undefined)) });
 			}
 		} else if (record.worktree?.branch.startsWith('review/') && !agents.reviewing(record.id)) {
 			const repository = await agents.repositoryOf(record);

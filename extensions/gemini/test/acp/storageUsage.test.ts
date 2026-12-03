@@ -42,6 +42,9 @@ describe('storage usage', () => {
 		const { root, globalStorage, put } = await storage();
 		await put('agents/kept.json');
 		await put('agents/gone.json');
+		// An agent's change list goes with its chat, and stays with it.
+		await put('agents/kept.changes.json');
+		await put('agents/gone.changes.json');
 		await put('checkpoints/kept.json');
 		await put('checkpoints/merged.json');
 		await put('agents/merged.json');
@@ -72,6 +75,7 @@ describe('storage usage', () => {
 		});
 		expect(plan.map(item => [item.area, path.relative(root, item.path), item.reason]).sort()).toEqual([
 			['auditLog', 'global/audit/2026-01-01.jsonl', 'oldLog'],
+			['chats', 'global/agents/gone.changes.json', 'orphaned'],
 			['chats', 'global/agents/gone.json', 'orphaned'],
 			['chats', 'global/agents/x.json.broken', 'broken'],
 			['checkpoints', 'global/checkpoints/merged.json', 'merged'],
@@ -83,7 +87,7 @@ describe('storage usage', () => {
 		const removedWorktrees: string[] = [];
 		expect(await runCleanup(plan, async (_repository, tree) => void removedWorktrees.push(tree.folder))).toEqual([]);
 		expect(removedWorktrees).toEqual([path.join(root, 'clean')]);
-		expect((await readdir(path.join(globalStorage, 'agents'))).sort()).toEqual(['kept.json', 'merged.json']);
+		expect((await readdir(path.join(globalStorage, 'agents'))).sort()).toEqual(['kept.changes.json', 'kept.json', 'merged.json']);
 		expect(await readdir(path.join(globalStorage, 'checkpoints'))).toEqual(['kept.json']);
 	});
 
