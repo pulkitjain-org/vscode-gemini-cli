@@ -22,8 +22,8 @@ import type { AgentTree, AgentTreeNode } from './agentTree';
 /** What the commands act on: the Agents pane, and the modules behind some of them. */
 export interface AgentCommandsHost {
 	/** The pane's own surface. */
-	readonly view: Pick<AgentsView, 'chooseTry' | 'tryAction' | 'pickReview' | 'open' | 'activeAgentId' | 'openChanges' | 'summaries' | 'openAsMarkdown' | 'stopTurn' | 'moveToBranch'>;
-	readonly starts: Pick<AgentStarts, 'newAgent' | 'reviewChanges' | 'addWorkspace'>;
+	readonly view: Pick<AgentsView, 'chooseTry' | 'tryAction' | 'pickReview' | 'reviewChanges' | 'open' | 'activeAgentId' | 'openChanges' | 'summaries' | 'openAsMarkdown' | 'stopTurn' | 'moveToBranch'>;
+	readonly starts: Pick<AgentStarts, 'newAgent' | 'addWorkspace'>;
 	readonly tree: Pick<AgentTree, 'view'>;
 	readonly changesView: Pick<ChangesView, 'openFile'>;
 	readonly projectAgents: Pick<AgentProjects, 'newProject'>;
@@ -50,7 +50,7 @@ export function registerAgentCommands(view: AgentCommandsHost): vscode.Disposabl
 		vscode.commands.registerCommand('gemini.agents.fork', (node?: AgentTreeNode) => view.tabs.fork(node)),
 		// From a row's More menu with the agent, or from the agent tab's title bar: the agent in front.
 		vscode.commands.registerCommand('gemini.agents.moveToBranch', (node?: AgentTreeNode) => view.view.moveToBranch(node?.kind === 'agent' ? node.record.id : view.view.activeAgentId())),
-		vscode.commands.registerCommand('gemini.reviewChanges', (source?: { readonly rootUri?: vscode.Uri }) => view.starts.reviewChanges(source)),
+		vscode.commands.registerCommand('gemini.reviewChanges', (source?: { readonly rootUri?: vscode.Uri }) => view.view.reviewChanges(source)),
 		vscode.commands.registerCommand('gemini.review', () => view.view.pickReview()),
 		vscode.commands.registerCommand('gemini.agents.addWorkspace', () => view.starts.addWorkspace()),
 		// From a row's click or menu with the agent; from the keyboard (Cmd+Down on a Mac, where Return renames as in Finder) the selected agent.

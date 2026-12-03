@@ -1,0 +1,13 @@
+{
+	"key": "RC-173",
+	"repo": "https://github.com/pulkitjain-org/vscode-gemini-cli.git",
+	"baseSha": "5d8fe33f24aebd6a38b5c398f347efa0e0d7a046",
+	"change": "1a177ed7f09f21e1892acca86958da0f8b1bd3db",
+	"title": "Clean Up offers to delete the change lists of agents that still exist",
+	"defect": {
+		"file": "extensions/gemini/src/acp/storageUsage.ts",
+		"find": "const id = name.slice(0, -'.json'.length).replace(/\\.changes$/, '');",
+		"replace": "const id = name.slice(0, -'.changes.json'.length);",
+		"about": "An agent's own file, <id>.json, loses the last eight characters of its id, so no agent matches it and Clean Up offers to delete the chats of agents that still exist."
+	}
+}

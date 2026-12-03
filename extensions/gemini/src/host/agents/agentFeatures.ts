@@ -32,6 +32,7 @@ import type { AgentVerify } from './agentVerify';
 import { AgentVerifyState } from './agentVerifyState';
 import { configSection } from '../configuration';
 import type { VerifyAction, VerifyView } from '../panelProtocol';
+import type { VerifyResult } from '../../acp/verify';
 import type { LiveAgent } from './agentStart';
 import type { AgentTabs } from './agentTabs';
 
@@ -292,6 +293,12 @@ export class AgentFeatures {
 			entry.goal = undefined;
 		}
 		this.host.tryChanged(id);
+	}
+
+	/** Verify's last result for agent `id`, while it still stands for the agent's work. */
+	verifyResult(id: string): VerifyResult | undefined {
+		const entry = this.verifyState.peek(id);
+		return entry?.result && !entry.stale ? entry.result : undefined;
 	}
 
 	/** The Verify row for agent `id`'s Changes panel; reads the repository's checks the first time it is asked. */

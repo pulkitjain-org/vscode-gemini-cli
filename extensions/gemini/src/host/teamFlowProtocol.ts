@@ -128,6 +128,11 @@ export interface ReviewCommentView {
 	readonly suggesting?: boolean;
 	/** Why Gemini's last suggestion didn't come. */
 	readonly suggestNote?: string;
+	/** A second reader's finding: what makes it happen, and the code it rests on. */
+	readonly trigger?: string;
+	readonly evidence?: string;
+	/** The code the reader quoted is not in the file as git has it. */
+	readonly unchecked?: boolean;
 }
 
 /** One of the merge request's threads, with the user's draft reply. */
@@ -153,6 +158,15 @@ export interface ReviewView {
 	readonly kind: 'review';
 	/** Address Comments: the user's own merge request. Threads, Fix with Gemini and replies; no reviewer, no Approve. */
 	readonly author?: boolean;
+	/**
+	 * A second reader's review of an agent's changes or the user's own: no
+	 * merge request, so Send to Agent and Dismiss stand where Post does.
+	 * `title` heads the page; `sendTo` names the agent the findings go to (a
+	 * new one when absent).
+	 */
+	readonly local?: { readonly title: string; readonly sendTo?: string };
+	/** The changed files the reader said it left unread. */
+	readonly notReviewed?: readonly string[];
 	readonly project: string;
 	readonly mr: { readonly iid: number; readonly title: string; readonly url: string; readonly author: string; readonly source: string; readonly target: string; readonly files: number; readonly head?: string };
 	readonly state: 'preparing' | 'reviewing' | 'ready' | 'unparsed';
@@ -164,7 +178,7 @@ export interface ReviewView {
 	/** Bumped when the host replaces the draft, so the page takes its text over what the user typed. */
 	readonly rev: number;
 	/** `retry`: the row couldn't be read, so it counts as pending until Retry reads it again. */
-	readonly side: readonly { readonly tool: FlowTool | 'people'; readonly label: string; readonly detail?: string; readonly pill?: FlowPill; readonly retry?: boolean }[];
+	readonly side: readonly { readonly tool: FlowTool | 'people' | 'review'; readonly label: string; readonly detail?: string; readonly pill?: FlowPill; readonly retry?: boolean }[];
 	readonly files: readonly { readonly path: string; readonly dir: string; readonly name: string; readonly added: number; readonly removed: number; readonly comments: number }[];
 	/** Changed files GitLab didn't list, beyond its first 100. */
 	readonly moreFiles?: number;
@@ -307,6 +321,17 @@ export interface TeamFlowStrings {
 	readonly resolveThread: string;
 	readonly fixWithGemini: string;
 	readonly fixAllWithGemini: string;
+	readonly sendToAgent: string;
+	/** "Send to {0}" */
+	readonly sendToNamed: string;
+	readonly dismiss: string;
+	readonly trigger: string;
+	readonly evidence: string;
+	readonly uncheckedFinding: string;
+	/** "The reader left these unread: {0}" */
+	readonly notReviewed: string;
+	readonly readerFindings: string;
+	readonly readerReading: string;
 	readonly fixingThread: string;
 	readonly yourReplies: string;
 	readonly yourReply: string;

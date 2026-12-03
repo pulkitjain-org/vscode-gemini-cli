@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as vscode from 'vscode';
-import { newReview, reviewKey, type SavedReview } from '../acp/reviewStore';
+import { type LocalChanges, localProject, newReview, reviewKey, type SavedReview } from '../acp/reviewStore';
 import { draftCounts } from '../acp/reviewDraft';
 import { ReviewComments } from './reviewComments';
 import { ReviewDiffs } from './reviewDiffs';
@@ -25,6 +25,8 @@ export interface ReviewInProgress {
 	readonly updatedAt: string;
 	/** The folder of the clone it reads from. */
 	readonly repository: string;
+	/** A second reader's review of an agent's changes or the user's own, not of a merge request. */
+	readonly local?: boolean;
 }
 
 /**
@@ -90,19 +92,61 @@ export class Reviews implements vscode.Disposable {
 	get inProgress(): readonly ReviewInProgress[] {
 		const live = new Map([...this.sessions.values()].map(s => [s.key, s]));
 		// The user's reviews of others' merge requests: their own, opened with Address Comments, are found from Home's Mine rows.
-		const reviews = this.saved.map(r => live.get(reviewKey(r.project, r.iid))?.review ?? r).filter(r => !r.mode);
-		return reviews.map(r => {
+		return this.all(live).filter(r => !r.mode && !r.local).map(r => this.inProgressOf(r, live));
+	}
+
+	private all(live = new Map([...this.sessions.values()].map(s => [s.key, s]))): SavedReview[] {
+		return this.saved.map(r => live.get(reviewKey(r.project, r.iid))?.review ?? r);
+	}
+
+	private inProgressOf(r: SavedReview, live = new Map([...this.sessions.values()].map(s => [s.key, s]))): ReviewInProgress {
+		{
 			const counts = draftCounts(live.get(reviewKey(r.project, r.iid))?.draft ?? r.draft);
 			return {
 				project: r.project, iid: r.iid, title: r.title, comments: counts.comments + counts.replies, updatedAt: r.updatedAt, repository: r.repository,
 				...r.agentId ? { agentId: r.agentId } : {},
+				...r.local ? { local: true } : {},
 			};
-		});
+		}
 	}
 
-	/** The review agent `agentId` works on, when it is a reviewer. */
+	/** The review agent `agentId` works on, when it is a reviewer: of a merge request, or a second reader of local changes. */
 	forAgent(agentId: string): ReviewInProgress | undefined {
-		return this.inProgress.find(r => r.agentId === agentId);
+		const review = this.all().find(r => !r.mode && r.agentId === agentId);
+		return review && this.inProgressOf(review);
+	}
+
+	/**
+	 * A second reader's review of an agent's changes, or of the uncommitted
+	 * changes in a repository's folder: the one in progress where it was
+	 * left, else a new one, whose reader starts in Plan mode.
+	 */
+	async openLocal(of: LocalChanges): Promise<void> {
+		const project = localProject(of);
+		const store = this.deps.tools.reviews;
+		if (this.sessions.has(reviewKey(project, 1)) || await store.get(project, 1)) {
+			return this.open(project, 1);
+		}
+		let start;
+		try {
+			start = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: vscode.l10n.t("Reading the changes...") }, () => this.chunk().localReviewStart(of, this.deps.agents));
+		} catch (err) {
+			void vscode.window.showErrorMessage(vscode.l10n.t("Could not read the changes: {0}", err instanceof Error ? err.message : String(err)));
+			return;
+		}
+		if (!start) {
+			void vscode.window.showInformationMessage(vscode.l10n.t("There are no changes to review."));
+			return;
+		}
+		const session = this.add(new (this.chunk().ReviewSession)(await store.save(start), this.deps));
+		this.changed();
+		await session.show();
+		try {
+			await session.load();
+			await session.startReviewer();
+		} catch (err) {
+			session.fail(err);
+		}
 	}
 
 	/** The review of merge request `iid` in progress, if any. */

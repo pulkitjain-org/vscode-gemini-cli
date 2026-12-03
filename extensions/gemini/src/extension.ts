@@ -270,8 +270,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	// A reviewer agent's chat has a chip that opens its review.
 	agentsView.reviewChip = agentId => {
 		const review = reviews.forAgent(agentId);
-		return review && { label: vscode.l10n.t("Review !{0}", review.iid), tip: vscode.l10n.t("Open the review of !{0}: {1}", review.iid, review.title) };
+		return review && (review.local
+			? { label: vscode.l10n.t("Review"), tip: vscode.l10n.t("Open this reader's review: {0}", review.title) }
+			: { label: vscode.l10n.t("Review !{0}", review.iid), tip: vscode.l10n.t("Open the review of !{0}: {1}", review.iid, review.title) });
 	};
+	// Review My Changes and Review > An Agent's Changes: a second reader, whose findings open as a review.
+	agentsView.readChanges = of => reviews.openLocal(of);
 	agentsView.openReview = agentId => void vscode.commands.executeCommand('gemini.team.openReview', agentId);
 	context.subscriptions.push(reviews.onDidChange(() => agentsView.refreshChats()));
 	const traceFolder = vscode.Uri.joinPath(context.globalStorageUri, 'traces').fsPath;

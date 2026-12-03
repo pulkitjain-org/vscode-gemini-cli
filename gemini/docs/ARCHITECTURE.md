@@ -39,7 +39,7 @@ extensions/gemini/
                     the app), and the measurements FINDINGS.md quotes: perf-real.mts (a real account),
                     perf-first-reply.mts and perf-threads.mts and probe-enhance.mts,
                     probe-sandbox.mts (the CLI's sandboxes on macOS),
-                    bench-review.mts (what a reviewer costs on the benchmark's tasks),
+                    bench-review.mts (what a reviewer costs on the benchmark's tasks, and the second reader's review cases),
                     and startup-log.mts, which reads the app's own startup lines across launches.
   test/             Vitest unit tests, a scripted fake ACP agent and MCP server, real-CLI tests,
                     performance budgets, and theme and webview tests.
@@ -1059,7 +1059,11 @@ The usage meter (`usageMeter.ts`) makes the same `retrieveUserQuota` request the
 
 ### Review My Changes and Approve Plan
 
-**Review My Changes** (`reviewPrompt.ts`, `AgentsView.reviewChanges`) starts an ordinary agent whose session opens in Plan mode (`setModeOnNextSession('plan')`), so the CLI itself refuses edits. The `git diff HEAD` (cut at 100,000 characters) goes as an `uncommitted.diff` document attachment, which keeps the chat bubble short and reaches the model as an embedded resource.
+**Review My Changes** and **Review > An Agent's Changes** start a second reader (`AgentStarts.startReader`): an ordinary agent whose session opens in Plan mode (`setModeOnNextSession('plan')`), so the CLI itself refuses edits, in the folder that has the changes. A reader whose mode is not `plan` once its session is ready is sent nothing. Its findings are a review like a merge request's, in the same `ReviewSession` and page, saved with `SavedReview.local` under a project no GitLab project can have (`localProject`: `local:<agent id>` or `local:mine:<folder>`):
+
+- `localReviewStart` (in `dist/review.js`, so the git work stays out of the startup bundle) takes the base from `startOf` for an agent with a branch, else `HEAD`, and the head from `snapshotTree`: a tree, so uncommitted work counts. `git show <tree>:<file>` and `git diff <base> <tree>` read it as they read a commit. The session builds a stand-in `GitLabMr` from the saved review, so the page, the diffs and the draft need no second path.
+- `localReviewPrompt` asks for `trigger` and `evidence` on each finding and a `Not reviewed:` line. `mergeFindings` takes the file's lines for a local review: `evidenceLine` finds the quoted code whatever its indentation, moves the finding to that line, and marks one whose code is absent (or that quotes none) `unchecked`, unticked. Verify's result (`verifyForReview`) goes in the prompt only when its tree is the review's head.
+- `send` hands the ticked findings (`findingsForAgent`, in an `<external>` frame) to the agent that wrote the changes, or to a new agent for the user's own; `dismiss` drops the review. Both remove the saved review and the reader and close the page, so none piles up. Local reviews are left out of `Reviews.inProgress` (Home's list is of merge requests) but found by `forAgent`, so a reader's team tools are read-only and its chat has the chip that reopens its review.
 
 **Approve Plan** appears on the latest turn end when the session's mode is `plan` and the agent offers `default`. It sets the mode with `session/set_mode` and sends a short prompt. Its chevron is the CLI's own approval dialog in the CLI's words: "Yes, automatically accept edits" (Auto Edit), "Yes, manually accept edits" (Default), "Edit or comment the plan first" (Plan Review, when the turn wrote a plan file) and "Not yet"; a mode the approval settings turn off is left out. When the CLI itself asks through `exit_plan_mode`, its request's own options show on the permission card as they arrive. A thread card's Approve Plan and the thumbs-up reaction call the same handler. `/plan [goal]` switches to Plan mode and sends the goal, `/plan copy` copies the latest plan file to the clipboard.
 
@@ -1165,7 +1169,7 @@ What upstream's AI needs only to run is left out of the app. Release builds dele
   - `perf-first-reply.mts`: the same against a stand-in API;
   - `probe-enhance.mts`: Enhance prompt's routes;
   - `probe-sandbox.mts`: what the CLI's two sandboxes allow and refuse on macOS, against a stand-in API;
-  - `bench-review.mts`: the model calls and tokens of one review of each benchmark task's own change, on a real account.
+  - `bench-review.mts`: the model calls and tokens of one review of each benchmark task's own change, on a real account. With `--cases` it grades the second reader on `gemini/bench/review-cases` instead: each change is read clean and with a planted defect, and the case passes when the defect is raised where it is and nothing is raised there on the clean change (`src/acp/benchReview.ts`).
 - **Time limits in tests** go through `test/timing.ts`: `medianMs` takes the middle of a few runs and `limitMs` widens a limit four times under CI, where a hosted runner is slower and shares its cores. A limit is there to catch work that became many times slower, never to measure a machine. A test that waits for work to finish waits for that work (a promise the test resolves, `waitFor`), never for a fixed time.
 - **Site checks** (`gemini/site/check-a11y.mts`, `check-lighthouse.mts`) run axe-core on every built page and Lighthouse on the landing and docs pages, in Gemini CI on the sample build and in the Pages workflow before a deploy.
 - **Theme tests** (`test/themes`) check that every text colour pair in GeminiCode Dark and Light reads at 4.5:1, and that nothing blurs.

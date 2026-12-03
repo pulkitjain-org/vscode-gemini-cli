@@ -1,0 +1,13 @@
+{
+	"key": "RC-131",
+	"repo": "https://github.com/pulkitjain-org/vscode-gemini-cli.git",
+	"baseSha": "48e73f5557f245278b62e90222cbd3ab45759684",
+	"change": "4347283724472298acb19db5c61f272331aee0ac",
+	"title": "Keep GeminiCode's MCP servers connected and stop false MCP warnings",
+	"defect": {
+		"file": "extensions/gemini/src/acp/localMcpServer.ts",
+		"find": "\t\t\t\tclearInterval(keepAlive);\n",
+		"replace": "",
+		"about": "The keep-alive timer is never cleared when the stream closes, so every closed stream leaves a timer that writes to an ended response for as long as the app runs."
+	}
+}

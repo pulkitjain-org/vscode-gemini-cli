@@ -1,0 +1,13 @@
+{
+	"key": "RC-133",
+	"repo": "https://github.com/pulkitjain-org/vscode-gemini-cli.git",
+	"baseSha": "34f3169611a26bf4f5aa23e4190632f19097d1e1",
+	"change": "a18a888001f6831c0f35a11288de27c52f70680b",
+	"title": "Sync design-system pages whose Figma names end in a space",
+	"defect": {
+		"file": "extensions/gemini/src/acp/designSystem.ts",
+		"find": "missing: names.filter(name => !found.has(key(name))) };",
+		"replace": "missing: names.filter(name => !found.has(name)) };",
+		"about": "The missing names are looked up as written, not by their normalised key, so a page that was matched and synced is still reported as missing whenever its name differs in case or spacing."
+	}
+}

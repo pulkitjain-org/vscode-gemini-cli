@@ -1,0 +1,45 @@
+{
+	"ranAt": "2026-12-03T10:13:02.317Z",
+	"model": "gemini-3.1-pro-preview",
+	"cases": 1,
+	"passed": 1,
+	"found": 1,
+	"falsePositives": 0,
+	"requestsPerReading": 14,
+	"tokensInPerReading": 465316.5,
+	"tokensOutPerReading": 1559.5,
+	"runs": [
+		{
+			"key": "RC-173",
+			"found": true,
+			"falsePositive": false,
+			"passed": true,
+			"place": {
+				"file": "extensions/gemini/src/acp/storageUsage.ts",
+				"line": 149,
+				"endLine": 149
+			},
+			"clean": {
+				"requests": 9,
+				"tokensIn": 399862,
+				"tokensOut": 1358,
+				"wallMs": 587546,
+				"stopReason": "end_turn",
+				"findings": 1
+			},
+			"withDefect": {
+				"requests": 19,
+				"tokensIn": 530771,
+				"tokensOut": 1761,
+				"wallMs": 664059,
+				"stopReason": "end_turn",
+				"findings": 2,
+				"at": {
+					"kind": "bug",
+					"line": 149,
+					"title": "Clean Up deletes active agents' chats due to incorrect slice length"
+				}
+			}
+		}
+	]
+}
