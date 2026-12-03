@@ -267,6 +267,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	});
 	// A reviewer only reads, after a restart too: its writes would go out before the user chose what to post.
 	teamTools.readOnlyBy(agent => !!reviews.forAgent(agent));
+	// An agent whose work goes in steps lists only its step's team tools, after a restart too.
+	teamTools.phaseBy(agent => agentsView.phaseOf(agent));
 	// A reviewer agent's chat has a chip that opens its review.
 	agentsView.reviewChip = agentId => {
 		const review = reviews.forAgent(agentId);

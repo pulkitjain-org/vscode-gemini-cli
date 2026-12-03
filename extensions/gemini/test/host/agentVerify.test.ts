@@ -44,6 +44,7 @@ function setUp(options: { own?: boolean; maxRounds?: number; busy?: boolean; tes
 	const state = new AgentVerifyState();
 	const sent: string[] = [];
 	const reports: string[] = [];
+	const steps: { phase: string; handoff: string }[] = [];
 	const stored = new Map<string, unknown>();
 	let changed = 0;
 	const host: AgentVerifyHost = {
@@ -52,6 +53,7 @@ function setUp(options: { own?: boolean; maxRounds?: number; busy?: boolean; tes
 		place: () => ({ folder: repo, title: 'Fix the total' }),
 		busy: () => !!options.busy,
 		testFirst: () => testFirst,
+		nextStep: async (_id, phase, _notice, handoff, text) => { steps.push({ phase, handoff }); sent.push(text); return true; },
 		setTestFirst: (_id, next) => { testFirst = next; },
 		send: (_id, text) => (sent.push(text), true),
 		errors: async () => undefined,
@@ -65,7 +67,7 @@ function setUp(options: { own?: boolean; maxRounds?: number; busy?: boolean; tes
 	entry.config = { commands: [check], protected: defaultProtected(), afterTurn: 'ask' };
 	entry.own = options.own ?? true;
 	entry.folder = repo;
-	return { verify: new AgentVerify(host), state, entry, sent, reports, stored, changes: () => changed, testFirst: () => testFirst };
+	return { verify: new AgentVerify(host), state, entry, sent, reports, stored, changes: () => changed, testFirst: () => testFirst, steps };
 }
 
 /** The agent's next turn, as the pane reports it: it starts, edits or not, and ends. */
@@ -296,6 +298,17 @@ describe('Test First in the Verify row', () => {
 		expect([approved?.stage, approved?.files, approved?.named, set.sent.length, set.sent[0]?.split('\n')[0]]).toEqual([
 			'approved', ['test/gift.t'], ['test/gift.t > exists'], 1, 'The tests for ACME-1 are approved. Now build what they describe.',
 		]);
+		// The build is a step of its own: a new session, told where the tests are.
+		expect(set.steps).toEqual([{
+			phase: 'implement', handoff: [
+				'Handoff note from GeminiCode. This is a new session: the steps before it ran in other sessions, and what they left is listed here by path. Read what you need; nothing below is a file\'s contents.',
+				'This step builds: make the change, and run the tests that cover it.',
+				'Ticket: ACME-1. Read it with jira_get_issue if you need its words.',
+				'Approved tests, which you must not change:\n  - test/gift.t',
+				'They failed when approved, as they should, and must pass when you are done:\n  - test/gift.t > exists',
+				'Last check result: sh run.sh exited with 1 on the approved tests, before anything was built.',
+			].join('\n\n'),
+		}]);
 
 		// It builds, and edits the approved test on the way.
 		await fs.writeFile(path.join(repo, 'gift.txt'), 'hello\n');

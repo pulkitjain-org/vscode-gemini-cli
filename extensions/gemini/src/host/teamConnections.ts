@@ -29,6 +29,7 @@ import { configSection, getApprovalPolicy } from './configuration';
 import { background } from './background';
 import { findToolRefs } from '../acp/toolLinks';
 import type { Attachment } from '../acp/attachments';
+import type { RunPhase } from '../acp/runPhase';
 
 /** Runs the tools' own MCP servers as children of the team tools; set by Take Over Both Servers in Connections. */
 export const runTeamServersSetting = 'team.runTeamServers';
@@ -102,6 +103,7 @@ export class TeamConnections implements vscode.Disposable {
 	/** Folders whose agents' team tools only read: a review's worktree, marked before its reviewer's session opens. */
 	private readonly readOnlyFolders = new Set<string>();
 	private readOnlyWhen: ((agent: string) => boolean) | undefined;
+	private phaseOf: ((agent: string) => RunPhase | undefined) | undefined;
 	/** Agents whose task needs the team tools; the others' sessions list none (`enabledFor`). */
 	private readonly enabledAgents = new Set<string>();
 
@@ -117,6 +119,7 @@ export class TeamConnections implements vscode.Disposable {
 			defaults: folder => this.defaults(folder),
 			children: () => this.children,
 			readOnly: agent => this.isReadOnly(agent),
+			phase: agent => this.phaseOf?.(agent),
 			enabledFor: agent => !!agent && this.enabledAgents.has(agent),
 			childUnavailable: (server, reason) => this.log.warn(`The ${server} server didn't start, so the call went to ${server === 'jira' ? 'Jira' : 'GitLab'} directly: ${reason}`),
 			allowShell: () => getApprovalPolicy().allowShell,
@@ -206,6 +209,18 @@ export class TeamConnections implements vscode.Disposable {
 	/** Also treats as read-only the agents `when` names, such as every review's reviewer after a restart. */
 	readOnlyBy(when: (agent: string) => boolean): void {
 		this.readOnlyWhen = when;
+	}
+
+	/** Asks `of` which step an agent's session is for (its record says), so the session lists only that step's team tools. */
+	phaseBy(of: (agent: string) => RunPhase | undefined): void {
+		this.phaseOf = of;
+	}
+
+	/** `agent`'s step changed: its running session hears that its tools did. A session opened after lists the new step's from the start. */
+	phaseChanged(agent: string): void {
+		if (this.enabledAgents.has(agent) && this.connectedSet.size) {
+			this.server.notifyToolsChanged(agent);
+		}
 	}
 
 	isReadOnly(agent: string): boolean {

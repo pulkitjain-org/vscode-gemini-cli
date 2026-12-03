@@ -530,6 +530,11 @@ export class ChatController implements vscode.Disposable {
 		return this.turn.includingEdits;
 	}
 
+	/** Starts the next step of the agent's work in a new session that is given `handoff` in place of the conversation so far (`ChatTurn.freshSession`). */
+	freshSession(notice: string, handoff: string): Promise<boolean> {
+		return this.turn.freshSession(notice, handoff);
+	}
+
 	/** Sends `text` to the agent ahead of the next prompt, without showing it in the chat. */
 	addContext(text: string): void {
 		this.turn.addContext(text);

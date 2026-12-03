@@ -8,6 +8,7 @@
 // can move onto it later. Plain data, so the host can persist it as JSON.
 
 import { randomUUID } from 'node:crypto';
+import { isRunPhase, type RunPhase } from './runPhase';
 import { isTestFirstState, type TestFirstState } from './testFirst';
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
@@ -46,6 +47,8 @@ export interface AgentRecord {
 	readonly project?: AgentProjectRole;
 	/** The last checks run on the agent's branch, in a line, for Open Merge Request's attachment; kept across restarts. */
 	readonly checks?: { readonly summary: string; readonly at: number };
+	/** The step its current session is for, when its work goes in steps (runPhase.ts): the session lists that step's team tools only. */
+	readonly phase?: RunPhase;
 	/** Started on a ticket with Test First: where it stands (testFirst.ts). */
 	readonly testFirst?: TestFirstState;
 	/** The agent this one was forked from (Fork Agent), which it is listed under. */
@@ -528,6 +531,11 @@ export class AgentsModel {
 		this.update(id, a => ({ ...a, checks: { summary, at: this.now() } }));
 	}
 
+	/** The step agent `id`'s session is for; undefined when its work no longer goes in steps. */
+	setPhase(id: string, phase: RunPhase | undefined): void {
+		this.update(id, a => ({ ...a, phase }));
+	}
+
 	/** Where an agent started with Test First stands; undefined ends it. */
 	setTestFirst(id: string, testFirst: TestFirstState | undefined): void {
 		this.update(id, a => ({ ...a, testFirst }));
@@ -723,5 +731,6 @@ function isAgentRecord(value: unknown): value is AgentRecord {
 		&& (a.repos === undefined || (Array.isArray(a.repos) && a.repos.every(r => typeof r?.key === 'string' && typeof r.folder === 'string' && typeof r.repository === 'string' && typeof r.branch === 'string')))
 		&& (a.forkedFrom === undefined || (typeof a.forkedFrom.agent === 'string' && typeof a.forkedFrom.at === 'number' && (a.forkedFrom.sharedFolder === undefined || (typeof a.forkedFrom.sharedFolder === 'string' && path.isAbsolute(a.forkedFrom.sharedFolder)))))
 		&& (a.testFirst === undefined || isTestFirstState(a.testFirst))
+		&& (a.phase === undefined || isRunPhase(a.phase))
 		&& (a.project === undefined || (a.project.role === 'coordinator' && (a.project.model === undefined || typeof a.project.model === 'string')) || (a.project.role === 'thread' && typeof a.project.coordinator === 'string'));
 }
