@@ -11,7 +11,7 @@
 
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
-import type { DiffRefs } from './gitlab';
+import type { DiffRefs, GitLabMr } from './gitlab';
 import type { ReviewDraft } from './reviewDraft';
 import type { AgentWorktree } from './worktrees';
 import { quarantine, writeJsonAtomic } from './fsUtil';
@@ -39,6 +39,20 @@ export interface SavedReview {
 	readonly rev: number;
 	readonly createdAt: string;
 	readonly updatedAt: string;
+}
+
+/** The review's key: project and number. */
+export function reviewKey(project: string, iid: number): string {
+	return `${project}!${iid}`;
+}
+
+/** A review that just started: what it is about, before its first save. */
+export function newReview(mr: GitLabMr, clone: { readonly folder: string; readonly remote: string }): Omit<SavedReview, 'createdAt' | 'updatedAt'> & { readonly createdAt?: string } {
+	return {
+		project: mr.project, iid: mr.iid, title: mr.title, url: mr.url, author: mr.author, source: mr.sourceBranch, target: mr.targetBranch,
+		repository: clone.folder, remote: clone.remote, ...mr.diffRefs ? { refs: mr.diffRefs } : {},
+		summary: '', state: 'reviewing', draft: { comments: [], replies: [] }, rev: 0,
+	};
 }
 
 /** How long an untouched review is kept. */

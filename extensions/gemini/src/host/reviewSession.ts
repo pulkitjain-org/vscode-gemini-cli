@@ -13,9 +13,9 @@ import {
 	commentableRanges, draftFieldPattern, editableText, fileLabels, foldFields, Hunk, inOneHunk, lineInDiff, mergeFindings, moveDraft, parseHunks,
 	postItems, ReviewDraft, shortPath, splitSuggestion, threadPlace, withoutPosted,
 } from '../acp/reviewDraft';
-import type { SavedReview } from '../acp/reviewStore';
+import { reviewKey, type SavedReview } from '../acp/reviewStore';
 import { parseReviewFindings, parseSuggestion, reviewPrompt, reviewSummary, suggestPrompt } from '../acp/teamFlowLogic';
-import { git, inRepository } from '../acp/worktrees';
+import { git, type inRepository } from '../acp/worktrees';
 import type { AgentsView } from './agentsView';
 import type { ChatController } from './chatController';
 import { agentColumn } from './editorPlacement';
@@ -23,7 +23,6 @@ import { DiffThread, ReviewComments, ReviewDiffHost } from './reviewComments';
 import { ReviewDiffs, reviewDiffTitle } from './reviewDiffs';
 import type { TeamConnections } from './teamConnections';
 import type { TeamFlowPanel } from './teamFlowPanel';
-import { extensionChunk } from './lazyFeature';
 import type { ReviewCommentView, ReviewThreadView, ReviewView } from './teamFlowProtocol';
 import { openTeamLink } from './teamLinks';
 import { showError } from './errorNotice';
@@ -48,15 +47,14 @@ export interface ReviewDeps {
 	removeReviewer(session: ReviewSession): Promise<void>;
 	/** An approval ends the review for good: removes its reviewer agent with its checkout and review/ branch, and leaves the page open. Resolves whether there was one to remove. */
 	removeReviewerNow(session: ReviewSession): Promise<boolean>;
+	/** The extension bundle's repository lock: this class loads from dist/review.js, which has its own copy of the module. */
+	readonly inRepository: typeof inRepository;
+	/** The pages' bundle, as the extension bundle loads it. */
+	pages(): typeof import('../pages');
 }
 
 /** How long after the last keystroke on the page the draft is saved and the diff's threads redrawn. */
 const typingDelayMs = 500;
-
-/** The review's key: project and number. */
-export function reviewKey(project: string, iid: number): string {
-	return `${project}!${iid}`;
-}
 
 /** The local branch a review of merge request `iid` checks out: GeminiCode's own, so it may be reset to a new head. */
 function reviewBranch(iid: number, sourceBranch: string): string {
@@ -99,8 +97,6 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 
 	readonly key: string;
 	private flow: TeamFlowPanel<ReviewView> | undefined;
-	/** The bundle the review's page comes from (src/pages.ts), loaded when the review opens. */
-	private readonly pages = extensionChunk<typeof import('../pages')>('pages');
 	private mr: GitLabMr | undefined;
 	private files: readonly GitLabDiffFile[] = [];
 	private readonly hunks = new Map<string, Hunk[]>();
@@ -200,7 +196,7 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		// One in the agents' trusted worktrees folder is made again in the untrusted reviews folder, unless an agent's record still has it.
 		const branch = reviewBranch(iid, mr.sourceBranch);
 		const inUse = (folder: string) => this.deps.agents.summaries().some(a => !!a.worktree && samePath(a.worktree.folder, folder));
-		const worktree = await inRepository(repository, () => reviewWorktree(repository, remote, mr.sourceBranch, branch, { inUse }));
+		const worktree = await this.deps.inRepository(repository, () => reviewWorktree(repository, remote, mr.sourceBranch, branch, { inUse }));
 		// Read-only from its session's first tool list: what the reviewer finds goes out only when the user posts it.
 		this.deps.tools.markReadOnlyFolder(worktree.cwd);
 		// The reviewer of an earlier review of this merge request works there already: it reviews again, so no second agent shares its folder.
@@ -386,7 +382,7 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 	private openPanel(): void {
 		const { iid } = this.saved;
 		// A tab in the active group (Home's), not a split beside Home; it moves beside its reviewer once that runs.
-		const flow = new (this.pages().TeamFlowPanel<ReviewView>)(this.deps.extensionUri, vscode.l10n.t("Review !{0}", iid), 'gitlab', vscode.l10n.t("Reading !{0}...", iid), (action, value) => this.act(action, value), vscode.ViewColumn.Active);
+		const flow = new (this.deps.pages().TeamFlowPanel<ReviewView>)(this.deps.extensionUri, vscode.l10n.t("Review !{0}", iid), 'gitlab', vscode.l10n.t("Reading !{0}...", iid), (action, value) => this.act(action, value), vscode.ViewColumn.Active);
 		this.flow = flow;
 		this.viewRev++;
 		flow.onDidSetField(name => {
@@ -867,15 +863,6 @@ function leftoverOf(place: { readonly branch?: string } | false | undefined | ''
 		return {};
 	}
 	return { leftover: place.branch ? vscode.l10n.t("The reviewer agent and its checkout ({0}) are still on this Mac.", place.branch) : vscode.l10n.t("The reviewer agent and its checkout are still on this Mac.") };
-}
-
-/** A review that just started: what it is about, before its first save. */
-export function newReview(mr: GitLabMr, clone: { readonly folder: string; readonly remote: string }): Omit<SavedReview, 'createdAt' | 'updatedAt'> & { readonly createdAt?: string } {
-	return {
-		project: mr.project, iid: mr.iid, title: mr.title, url: mr.url, author: mr.author, source: mr.sourceBranch, target: mr.targetBranch,
-		repository: clone.folder, remote: clone.remote, ...mr.diffRefs ? { refs: mr.diffRefs } : {},
-		summary: '', state: 'reviewing', draft: { comments: [], replies: [] }, rev: 0,
-	};
 }
 
 /** The Jira ticket the merge request names, among the team's Jira projects. */

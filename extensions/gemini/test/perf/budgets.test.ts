@@ -122,7 +122,10 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// The team flows (teamFlows.ts with checksBranch.ts and what only they use of teamFlowLogic.ts and releaseMerge.ts), about 45 KB,
 	// moved to dist/onDemand.js, loaded with their first command: about 974 KB. The reviews in progress stay here.
 	// Phase 1 of 2.0 brought it to 999 KB; Make It Yours (appearance.ts) moved to dist/pages.js, about 9 KB: about 991 KB.
-	'dist/extension.js': 1_000_000,
+	// An open merge request review (reviewSession.ts with what only it uses of reviewDraft.ts, teamFlowLogic.ts and
+	// releaseMerge.ts), about 33 KB, moved to dist/review.js, loaded when the first review opens: about 962 KB, and the
+	// budget came down with it.
+	'dist/extension.js': 975_000,
 	// The agent's connection with the ACP SDK and zod (English messages only), and the benchmark's own ACP client,
 	// about 254 KB (src/connection.ts), loaded when the first agent process starts, seconds after activation.
 	// ACP SDK 2.7.0 took it to about 154 KB.
@@ -179,6 +182,10 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// and its own copies of the git helpers they share with dist/onDemand.js, about 15 KB. It moved out of
 	// dist/onDemand.js, which was at its budget; what Phase 1 and Runs add to an agent's work lands here.
 	'dist/agentWork.js': 96_000,
+	// A merge request's review once it is open, about 50 KB, loaded when the first one opens (src/review.ts):
+	// reviewSession.ts with the draft's logic, the reviewer's prompts and its own copies of the git helpers. It moved
+	// out of dist/extension.js, which was within 6 KB of its budget; what review both ways (Phase 2) adds lands here.
+	'dist/review.js': 72_000,
 	// The indexer process, about 66 KB: parsing, SQLite queries and docs conversion, forked on first use, never
 	// loaded in the extension host.
 	'dist/indexer.js': 120_000,
