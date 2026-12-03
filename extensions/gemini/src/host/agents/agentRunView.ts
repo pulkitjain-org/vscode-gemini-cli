@@ -1,0 +1,87 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pulkit Jain. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+// A Run's card in the Changes panel, drawn as the checks' card is. Everything
+// on it comes from the agent's record (run.ts), so it is there after a
+// restart. In dist/agentWork.js with what drives a Run (agentRun.ts): only a
+// window that shows a Run's agent loads it. The step's name on the agent's
+// row is agentRunLabel.ts, in the extension's own bundle.
+
+import * as vscode from 'vscode';
+import { findingLine, openFindings, sentFindings, type RunState, type RunStop } from '../../acp/run';
+import type { VerifyView } from '../panelProtocol';
+
+function stopText(why: RunStop): string {
+	switch (why) {
+		case 'checks': return vscode.l10n.t("Run stopped: the checks still fail");
+		case 'limit': return vscode.l10n.t("Run stopped: the reader still finds faults after the last fix round");
+		case 'unchanged': return vscode.l10n.t("Run stopped: the fix round changed no file");
+		case 'reader': return vscode.l10n.t("Run stopped: the second reader could not read the changes");
+		case 'unchecked': return vscode.l10n.t("Run stopped: the checks did not run");
+	}
+}
+
+/** What the Run has to show, a line each: the checks, the reader, and what is left for the user. */
+function evidence(run: RunState): string[] {
+	const lines: string[] = [];
+	const checks = run.checks;
+	if (checks) {
+		const commands = checks.commands?.join(' && ') ?? '';
+		const tests = checks.tests ? ` ${vscode.l10n.t("({0} tests passed, {1} failed)", checks.tests.passed, checks.tests.failed)}` : '';
+		lines.push((checks.status === 'none'
+			? vscode.l10n.t("Checks: this repository names none, so none ran.")
+			: checks.status === 'passed'
+				? vscode.l10n.t("Checks passed: {0}", commands)
+				: checks.status === 'weakened'
+					? vscode.l10n.t("Checks pass only with the agent's changes to the tests: {0}", commands)
+					: vscode.l10n.t("Checks failed: {0}", commands)) + tests);
+	}
+	const readings = run.readings?.length ?? 0;
+	if (readings) {
+		const open = openFindings(run);
+		lines.push(vscode.l10n.t("Second reader: read {0} times, {1} findings sent to the agent to fix, {2} left for you.", readings, sentFindings(run), open.length));
+		lines.push(...open.slice(0, 8).map(finding => `- ${findingLine(finding)}`));
+		if (open.length > 8) {
+			lines.push(vscode.l10n.t("- and {0} more", open.length - 8));
+		}
+	}
+	if (run.changedSince) {
+		lines.push(vscode.l10n.t("The agent's files changed after this: run it again to check them."));
+	}
+	return lines;
+}
+
+/** The Run's card: its step while it goes, and what it has to show once it ended. */
+export function runView(run: RunState): VerifyView {
+	const end = { id: 'end' as const, label: vscode.l10n.t("End Run"), tip: vscode.l10n.t("Takes this card away and stops the steps that follow. The agent, its chat and its work stay.") };
+	const findings = openFindings(run).length ? [{ id: 'findings' as const, label: vscode.l10n.t("Open Findings"), tip: vscode.l10n.t("The second reader's review of these changes; a new one when the last was closed") }] : [];
+	const detail = evidence(run).join('\n');
+	const more = detail ? { detail } : {};
+	switch (run.step) {
+		case 'plan':
+			return { state: 'none', text: vscode.l10n.t("Run: approve the plan in the chat, and the agent builds. The checks and a second reader follow by themselves."), ...more, actions: [end] };
+		case 'tests':
+			return { state: 'none', text: vscode.l10n.t("Run: approve the tests below, and the agent builds. The checks and a second reader follow by themselves."), ...more, actions: [end] };
+		case 'implement':
+			return { state: 'none', text: vscode.l10n.t("Run: the agent builds. The checks run when its turn ends."), ...more, actions: [end] };
+		case 'fix':
+			return { state: 'running', text: vscode.l10n.t("Run: the agent fixes what the second reader found (round {0}).", run.rounds), ...more, actions: [end] };
+		case 'verify':
+		case 'review': {
+			const again = { id: 'resume' as const, label: vscode.l10n.t("Start This Step Again"), tip: vscode.l10n.t("For a step that was cut off, by a restart or a closed chat") };
+			return { state: 'running', text: run.step === 'verify' ? vscode.l10n.t("Run: checking the agent's work.") : vscode.l10n.t("Run: a second agent reads the changes, in Plan mode."), ...more, actions: [again, end] };
+		}
+		case 'ready':
+			return {
+				state: 'passed', text: vscode.l10n.t("Run ready: checked and read by a second agent."), ...more,
+				actions: [...findings, { id: 'resume', label: vscode.l10n.t("Run Again"), tip: vscode.l10n.t("The checks and the second reader again, on the files as they are now") }, end],
+			};
+		case 'stopped':
+			return {
+				state: 'failed', text: run.stopped ? stopText(run.stopped.why) : vscode.l10n.t("Run stopped"), ...more,
+				actions: [{ id: 'resume', label: vscode.l10n.t("Resume"), tip: vscode.l10n.t("From the checks, with the fix rounds anew") }, ...findings, end],
+			};
+	}
+}

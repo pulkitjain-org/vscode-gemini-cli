@@ -49,7 +49,10 @@ export interface ChangedFileView {
 export type TryChoice = 'try' | 'merge' | 'mr';
 
 /** What the Verify row's buttons ask for: run the checks, stop them, send their failures to the agent, show their output, flip "Keep going until checks pass", or approve the tests of an agent started with Test First. */
-export type VerifyAction = 'run' | 'stop' | 'send' | 'output' | 'goal' | 'approve';
+export type VerifyAction = 'run' | 'stop' | 'send' | 'output' | 'goal' | 'approve' | RunCardAction;
+
+/** What a Run's card asks for: go on from the checks, open the reader's findings, or end the Run (its card goes; the agent and its work stay). */
+export type RunCardAction = 'resume' | 'findings' | 'end';
 
 /** The repository's checks on the agent's work (src/host/agents/agentVerifyState.ts): every word comes from the host. */
 export interface VerifyView {
@@ -83,6 +86,8 @@ export interface ChangesPanelView {
 	readonly team?: ChangesTeamView;
 	/** The repository's checks, when it names any or the agent has a goal command. */
 	readonly verify?: VerifyView;
+	/** The agent's Run (src/host/agents/agentRunView.ts): its step, or what it has to show once it ended. Drawn as the checks are. */
+	readonly run?: VerifyView;
 }
 
 export type ToChangesPanel = { readonly type: 'view'; readonly view: ChangesPanelView };

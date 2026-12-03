@@ -28,10 +28,13 @@ import type { AgentFilesPages } from '../agentFilesPage';
 import type { PlanReviews } from '../planReviewPage';
 import type { AgentMerge } from './agentMerge';
 import type { AgentTries } from './agentTries';
+import type { AgentRun } from './agentRun';
 import type { AgentVerify } from './agentVerify';
 import { AgentVerifyState } from './agentVerifyState';
 import { configSection } from '../configuration';
 import type { VerifyAction, VerifyView } from '../panelProtocol';
+import { runActive } from '../../acp/run';
+import type { RunPhase } from '../../acp/runPhase';
 import type { VerifyResult } from '../../acp/verify';
 import type { LiveAgent } from './agentStart';
 import type { AgentTabs } from './agentTabs';
@@ -45,7 +48,7 @@ export interface AgentFeaturesHost {
 	readonly projects: Pick<Projects, 'refreshThread' | 'setThreadKept' | 'threadChecked'>;
 	readonly diffPreview: Pick<DiffPreview, 'show'>;
 	/** The pane's own surface the features call back into. */
-	readonly view: Pick<AgentsView, 'open' | 'direct' | 'focusedSource' | 'index' | 'teamTools'>;
+	readonly view: Pick<AgentsView, 'open' | 'direct' | 'focusedSource' | 'index' | 'teamTools' | 'readFor' | 'readChanges'>;
 	/** The pane's disposables, which a loaded feature joins. */
 	readonly disposables: vscode.Disposable[];
 	/** An agent started or ended a turn, for Plan Review. */
@@ -80,6 +83,8 @@ export class AgentFeatures {
 	/** What Verify knows of each agent; what runs the checks loads from dist/agentWork.js the first time they run. */
 	readonly verifyState = new AgentVerifyState();
 	private verifyLoaded: AgentVerify | undefined;
+	/** What drives a Run between turns, from dist/agentWork.js with the first Run's first turn end. */
+	private runLoaded: AgentRun | undefined;
 
 	constructor(private readonly host: AgentFeaturesHost) { }
 
@@ -244,20 +249,13 @@ export class AgentFeatures {
 				},
 				busy: id => !!host.live.get(id)?.activity.busy,
 				testFirst: id => host.model.agent(id)?.testFirst,
-				nextStep: async (id, phase, notice, handoff, text) => {
-					const live = host.tabs.ensureLive(id);
-					if (!live) {
-						return false;
+				nextStep: (id, phase, notice, handoff, text) => this.nextStep(id, phase, notice, handoff, text),
+				setTestFirst: (id, testFirst) => {
+					host.model.setTestFirst(id, testFirst);
+					if (testFirst.stage === 'approved' && host.model.agent(id)?.run) {
+						void this.run.testsApproved(id);
 					}
-					host.model.setPhase(id, phase);
-					// Without a new session the step goes on in the one it has, which knows what the note would say.
-					if (!await live.controller.freshSession(notice, handoff)) {
-						host.view.teamTools?.phaseChanged(id);
-					}
-					void live.controller.send(text, [], undefined, 'queue').catch(err => host.log(`Verify: ${err instanceof Error ? err.message : String(err)}`));
-					return true;
 				},
-				setTestFirst: (id, testFirst) => host.model.setTestFirst(id, testFirst),
 				send: (id, text) => {
 					const live = host.tabs.ensureLive(id);
 					// After a running turn, as a queued message goes.
@@ -271,12 +269,75 @@ export class AgentFeatures {
 				risky: (command, folder) => !!runRisk(command, folder, os.homedir()),
 				maxRounds: () => vscode.workspace.getConfiguration(configSection).get<number>('verify.maxRounds', 2),
 				changed: id => host.tryChanged(id),
+				settled: (id, result) => {
+					if (runActive(host.model.agent(id)?.run)) {
+						void this.run.checked(id, result);
+					}
+				},
 				report: (id, text) => host.projects.threadChecked(id, text),
 				log: message => host.log(message),
 			});
 			host.disposables.push(this.verifyLoaded);
 		}
 		return this.verifyLoaded;
+	}
+
+	/**
+	 * Starts agent `id`'s next step (runPhase.ts): a new session that lists that step's tools and is given `handoff` in place
+	 * of the conversation so far, then `text` as its first prompt. False when the agent has no chat here.
+	 */
+	private async nextStep(id: string, phase: RunPhase, notice: string, handoff: string, text: string): Promise<boolean> {
+		const host = this.host;
+		const live = host.tabs.ensureLive(id);
+		if (!live) {
+			return false;
+		}
+		host.model.setPhase(id, phase);
+		// Without a new session the step goes on in the one it has, which knows what the note would say.
+		if (!await live.controller.freshSession(notice, handoff)) {
+			host.view.teamTools?.phaseChanged(id);
+		}
+		void live.controller.send(text, [], undefined, 'queue').catch(err => host.log(`Next step: ${err instanceof Error ? err.message : String(err)}`));
+		return true;
+	}
+
+	get run(): AgentRun {
+		if (!this.runLoaded) {
+			const host = this.host;
+			this.runLoaded = new (this.agentWork().AgentRun)({
+				run: id => host.model.agent(id)?.run,
+				setRun: (id, run) => host.model.setRun(id, run),
+				title: id => host.model.agent(id)?.title ?? '',
+				maxRounds: () => vscode.workspace.getConfiguration(configSection).get<number>('verify.maxRounds', 2),
+				check: async (id, edited) => {
+					await this.primeVerify(id);
+					const entry = this.verifyState.of(id);
+					if (!entry.config) {
+						return false;
+					}
+					// A Run keeps going until the checks pass, within Verify's rounds.
+					entry.goal ??= { rounds: 0 };
+					await this.verify.turnEnded(id, edited);
+					return true;
+				},
+				commands: id => this.verifyState.peek(id)?.config?.commands,
+				read: async id => await host.view.readFor?.(id),
+				showFindings: async id => { await host.view.readChanges?.({ agent: id }); },
+				changedFiles: id => host.live.get(id)?.changes.files.map(file => file.path) ?? [],
+				nextStep: (id, phase, notice, handoff, text) => this.nextStep(id, phase, notice, handoff, text),
+				planMode: id => host.live.get(id)?.session.client.settings.mode?.currentId === 'plan',
+				open: id => void host.view.open(id),
+				changed: id => host.tryChanged(id),
+				log: message => host.log(message),
+			});
+		}
+		return this.runLoaded;
+	}
+
+	/** The card of agent `id`'s Run for its Changes panel, from its record alone. */
+	runView(id: string): VerifyView | undefined {
+		const run = this.host.model.agent(id)?.run;
+		return run && this.agentWork().runView(run);
 	}
 
 	/**
@@ -325,6 +386,9 @@ export class AgentFeatures {
 	}
 
 	verifyAct(id: string, action: VerifyAction): Promise<void> {
+		if (action === 'resume' || action === 'findings' || action === 'end') {
+			return this.run.act(id, action);
+		}
 		return this.verify.act(id, action);
 	}
 
@@ -332,6 +396,11 @@ export class AgentFeatures {
 	verifyEdited(id: string): void {
 		const entry = this.verifyState.of(id);
 		entry.editedThisTurn = true;
+		const run = this.host.model.agent(id)?.run;
+		if (run && !runActive(run) && !run.changedSince) {
+			// What the Run's card shows is of the files before this edit.
+			this.host.model.setRun(id, { ...run, changedSince: true });
+		}
 		if (this.verifyState.edited(id)) {
 			this.host.tryChanged(id);
 		}
@@ -351,6 +420,11 @@ export class AgentFeatures {
 		const edited = !!entry.editedThisTurn;
 		// The agent may have changed the checks themselves this turn.
 		await this.primeVerify(id, edited);
+		// A Run past its gates goes on from here: the checks, then the reader. Before Approve Tests, the tests run as Test First runs them.
+		const run = this.host.model.agent(id)?.run;
+		if (run && runActive(run) && run.step !== 'tests') {
+			return this.run.turnEnded(id, edited);
+		}
 		// Test First is asked for with the ticket: its tests, and then the work against them, are run without asking each time.
 		const testsWritten = edited && !!this.host.model.agent(id)?.testFirst;
 		if (entry.config && (entry.goal || testsWritten || (edited && entry.config.afterTurn === 'always'))) {

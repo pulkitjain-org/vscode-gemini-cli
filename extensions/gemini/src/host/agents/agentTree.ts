@@ -9,6 +9,7 @@
 // and a clock that ticks only the rows of working agents. Projects that work
 // in several repositories come first, in a Projects section of their own.
 
+import { runLabel } from './agentRunLabel';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { ChangeTotals, formatCounts } from '../../acp/agentChanges';
@@ -385,7 +386,8 @@ export class AgentTree implements vscode.TreeDataProvider<AgentTreeNode>, vscode
 		const branch = await this.branchOf(node.folder).catch(() => undefined);
 		const changes = live?.changes.totals ?? record.changes;
 		const state = agentState(record, live);
-		item.description = rowMeta(record, live, state.kind, changes);
+		// A Run's step comes first: it says what the agent's row is waiting on.
+		item.description = record.run ? `${runLabel(record.run)}, ${rowMeta(record, live, state.kind, changes)}` : rowMeta(record, live, state.kind, changes);
 		item.iconPath = coordinator && (state.kind === 'idle' || state.kind === 'stopped') ? new vscode.ThemeIcon('comment-discussion') : state.icon;
 		const parent = this.model.parentOf(record);
 		const where = record.worktree

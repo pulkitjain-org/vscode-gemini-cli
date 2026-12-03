@@ -197,12 +197,14 @@ export class ChangesPanel implements vscode.WebviewViewProvider, vscode.Disposab
 		const busy = source.busy();
 		const team = this.mrPanel?.view(source);
 		const verify = source.verify?.();
+		const run = source.run?.();
 		return {
 			agent: { title: source.title, busy, ...(source.branch ? { branch: source.branch } : {}), ...(source.trying ? { trying: true } : {}), ...(source.tryChoice?.() && source.tryChoice() !== 'try' ? { tryChoice: source.tryChoice() as 'merge' | 'mr' } : {}), ...(source.mergeInto?.() ? { into: source.mergeInto() } : {}), ...(source.mergeRequests?.() ? { mergeRequests: true } : {}), canCommit: !!source.commit && !busy && files.length > 0 },
 			totals: source.changes.totals,
 			files,
 			...team ? { team } : {},
 			...verify ? { verify } : {},
+			...run ? { run } : {},
 		};
 	}
 

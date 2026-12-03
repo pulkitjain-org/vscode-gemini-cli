@@ -51,6 +51,9 @@ function render(view: ChangesPanelView): void {
 	if (view.team) {
 		list.append(renderTeam(view.team, post));
 	}
+	if (view.run) {
+		list.append(renderVerify(view.run));
+	}
 	if (view.verify) {
 		list.append(renderVerify(view.verify));
 	}
@@ -116,7 +119,7 @@ function renderVerify(view: VerifyView): HTMLElement {
 	}
 	const actions = el('div', 'verify-actions');
 	for (const action of view.actions) {
-		const act = button(action.id === 'send' || action.id === 'approve' ? 'primary' : 'secondary', action.label, () => post({ type: 'verify', action: action.id }));
+		const act = button(action.id === 'send' || action.id === 'approve' || action.id === 'resume' ? 'primary' : 'secondary', action.label, () => post({ type: 'verify', action: action.id }));
 		actions.append(action.tip ? tip(act, action.tip) : act);
 	}
 	if (view.goal) {

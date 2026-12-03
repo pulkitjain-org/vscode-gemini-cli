@@ -61,6 +61,11 @@ export interface AgentVerifyHost {
 	risky(command: string, folder: string): boolean;
 	/** `gemini.verify.maxRounds`. */
 	maxRounds(): number;
+	/**
+	 * The checks came to rest for agent `id`, for a Run to go on from (agentRun.ts): `result` once they passed, or failed with no
+	 * round left or sent; undefined when they could not run or were not allowed to. Not called while failures are sent back.
+	 */
+	settled(id: string, result: VerifyResult | undefined): void;
 	/** A result for a project's thread, in a line for its coordinator. */
 	report(id: string, text: string): void;
 	log(message: string): void;
@@ -188,9 +193,12 @@ export class AgentVerify implements vscode.Disposable {
 		} else if (entry.goal) {
 			if (edited || !entry.result || entry.stale) {
 				await this.run(id, true);
-			} else if (entry.result.status !== 'passed') {
-				entry.note = vscode.l10n.t("Stopped: the last round changed no file.");
-				this.host.changed(id);
+			} else {
+				if (entry.result.status !== 'passed') {
+					entry.note = vscode.l10n.t("Stopped: the last round changed no file.");
+					this.host.changed(id);
+				}
+				this.host.settled(id, entry.result);
 			}
 		} else if (edited && (entry.config.afterTurn === 'always' || this.host.testFirst(id))) {
 			await this.run(id, true);
@@ -265,9 +273,11 @@ export class AgentVerify implements vscode.Disposable {
 		if (!vscode.workspace.isTrusted) {
 			entry.note = vscode.l10n.t("Checks run only in a trusted workspace.");
 			this.host.changed(id);
+			this.host.settled(id, undefined);
 			return;
 		}
 		if (!entry.own && !await this.allowed(entry, automatic)) {
+			this.host.settled(id, undefined);
 			return;
 		}
 		const abort = new AbortController();
@@ -298,6 +308,9 @@ export class AgentVerify implements vscode.Disposable {
 		this.host.changed(id);
 		// Tests that wait for approval are meant to fail: nothing to report to a coordinator, and no failures to send back.
 		if (!result || result.status === 'stopped' || testFirst?.stage === 'tests') {
+			if (testFirst?.stage !== 'tests') {
+				this.host.settled(id, result);
+			}
 			return;
 		}
 		const failed = failedRun(result);
@@ -308,6 +321,8 @@ export class AgentVerify implements vscode.Disposable {
 				: `Checks failed: ${failed?.command ?? ''} exited with ${failed?.exitCode ?? -1}.`);
 		if (entry.goal) {
 			await this.followGoal(id, entry, result);
+		} else {
+			this.host.settled(id, result);
 		}
 	}
 
@@ -317,6 +332,8 @@ export class AgentVerify implements vscode.Disposable {
 			case 'send':
 				if (await this.sendFailures(id, result)) {
 					entry.goal = { rounds: goal.rounds + 1, sentTree: result.tree };
+					this.host.changed(id);
+					return;
 				}
 				break;
 			case 'passed':
@@ -328,8 +345,12 @@ export class AgentVerify implements vscode.Disposable {
 			case 'unchanged':
 				entry.note = vscode.l10n.t("Stopped: the last round changed no file.");
 				break;
+			case 'wait':
+				this.host.changed(id);
+				return;
 		}
 		this.host.changed(id);
+		this.host.settled(id, result);
 	}
 
 	private async sendFailures(id: string, result: VerifyResult): Promise<boolean> {

@@ -23,6 +23,7 @@ import {
 	CheckFinding, checksFixPrompt, findingsFromLocalSonar, findingsFromSnyk, findingsFromSonar, isUsualTarget, jiraCommentRequest, mrDescriptionRequest, mrFixPrompt,
 	mrFixDraftRepliesPrompt, mrFixRepliesPrompt, MrThreadForFix, resolveWorkFolder, targetChoices, ticketBranchName, ticketStartPrompt, WorkFolder, workFolderChoices,
 } from '../acp/teamFlowLogic';
+import { ticketReadiness } from '../acp/run';
 import { testFirstPrompt } from '../acp/testFirst';
 import { gitlabProjectOf } from '../acp/teamTools';
 import type { FoundClone } from '../acp/cloneSearch';
@@ -320,16 +321,31 @@ export class TeamFlows implements vscode.Disposable {
 		}
 		const plan = { label: vscode.l10n.t("Plan First"), detail: vscode.l10n.t("The agent reads the ticket, writes a short plan and waits for your OK before it changes anything.") };
 		const tests = { label: vscode.l10n.t("Test First"), detail: vscode.l10n.t("The agent writes only the tests the acceptance criteria describe, and stops. They should fail; you approve them in the Changes panel, and then it builds.") };
-		const how = await vscode.window.showQuickPick([plan, tests], { title: vscode.l10n.t("Start on {0}", issue.key), placeHolder: vscode.l10n.t("How should the agent start?") });
+		const run = { label: vscode.l10n.t("Run"), detail: vscode.l10n.t("Plan first; once you approve the plan, the agent builds, the repository's checks run, a second agent reads the changes and the agent fixes what it found. It stops when it is ready or needs you.") };
+		const runTests = { label: vscode.l10n.t("Run, Test First"), detail: vscode.l10n.t("The same, starting with the tests: you approve them, and everything after follows by itself.") };
+		const how = await vscode.window.showQuickPick([plan, tests, run, runTests], { title: vscode.l10n.t("Start on {0}", issue.key), placeHolder: vscode.l10n.t("How should the agent start?") });
 		if (!how) {
 			return;
 		}
+		const asRun = how === run || how === runTests;
+		if (asRun && !ticketReadiness(issue.description ?? '').ready) {
+			// A Run is checked against what the ticket says done is: one that does not say gets a question first.
+			const anyway = vscode.l10n.t("Start Anyway");
+			if (await vscode.window.showWarningMessage(vscode.l10n.t("{0} names no acceptance criteria.", issue.key), {
+				modal: true,
+				detail: vscode.l10n.t("Its description has no acceptance criteria, Given/When/Then steps or checklist, so the checks and the second reader have nothing of the ticket's to hold the work to. Add them to the ticket first, or start anyway and say in the chat what done looks like."),
+			}, anyway) !== anyway) {
+				return;
+			}
+		}
+		const testsFirst = how === tests || how === runTests;
 		const id = await this.agents.startTeamAgent({
 			folder,
 			title: `${issue.key} ${issue.summary}`,
 			branch: ticketBranchName(issue.key, issue.summary),
-			text: how === tests ? testFirstPrompt(issue.key, issue.summary) : ticketStartPrompt(issue.key, issue.summary),
-			...how === tests ? { testFirst: issue.key } : {},
+			text: testsFirst ? testFirstPrompt(issue.key, issue.summary) : ticketStartPrompt(issue.key, issue.summary),
+			...testsFirst ? { testFirst: issue.key } : {},
+			...asRun ? { run: issue.key } : {},
 		});
 		if (id && issue.statusCategory === 'new') {
 			await this.moveTicket(issue.url, id, 'start');

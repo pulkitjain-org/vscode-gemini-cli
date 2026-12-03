@@ -220,6 +220,32 @@ The build starts in a **new session**. The chat keeps everything that was said, 
 
 What you approved is kept with the agent's branch and removed with it. In a repository that names no checks the card still offers **Approve Tests**, but nothing is run.
 
+### Runs
+
+A Run takes a ticket to a branch that has been checked, read by a second agent and fixed, and then tells you. Starting an agent on a Jira ticket offers **Run** and **Run, Test First** beside Plan First and Test First.
+
+1. **You approve the plan**, or with Test First the tests. These are the only two stops a Run plans for. When the ticket's description has no acceptance criteria, Given/When/Then steps or checklist, the start asks first: a Run is held to what the ticket says done is.
+2. **The agent builds.** When its turn ends, GeminiCode runs the repository's checks and sends their failures back, as **Keep going until checks pass** does, within `gemini.verify.maxRounds`.
+3. **A second agent reads the changes** in Plan mode, once the checks pass (or at once, in a repository that names none). Its review opens beside the agent.
+4. **The agent fixes what the reader found**, in a new session that is sent the findings and not the conversation so far. Only bugs and should-fixes whose quoted code is in the file are sent. Questions, and faults the review could not check against the file, stay for you; nits are dropped.
+5. **The checks and the reader run again.** This repeats for at most `gemini.verify.maxRounds` fix rounds (2 unless you change it).
+
+The agent's row says where the Run is (**Run: checking**, **Run: being read**, **Run: ready**), and a card above the checks in its Changes panel says the same in a sentence. A notification tells you when it is ready or has stopped.
+
+**Ready** means the checks passed and the reader's last pass found nothing left to send. The card then lists what the Run has to show: the check commands and, where the repository names a test report, how many tests passed; how many times the reader read, how many findings were sent to the agent, and each finding left for you by kind, title and line. **Open Findings** opens the reader's review. From there the work is taken as any agent's is: Preview, Take or Open Merge Request.
+
+A Run **stops** where it needs you, and its card says why:
+
+- the checks still fail after their rounds, or pass only with the agent's changes to the tests;
+- the reader still finds faults after the last fix round, which the card lists;
+- a fix round changed no file;
+- the reader could not start or its reply could not be read;
+- the checks could not run, because the workspace is not trusted or you did not allow the repository's commands.
+
+**Resume** starts again from the checks with the rounds anew, and **Run Again** on a ready card does the same on the files as they are now. **End Run** takes the card away and stops the steps that follow; the agent, its chat and its work stay. When the agent's files change after a Run ended, the card says so.
+
+A Run refuses nothing and locks nothing. You can type to the agent at any step, and Preview, Take and Open Merge Request go ahead whatever the card says. It works only while GeminiCode is open: a step cut off by a restart waits, and **Start This Step Again** on the card picks it up. A turn counts as having changed files when the agent edited them itself; a turn that changed files only through shell commands does not move a Run on, so tell the agent to go on or press **Resume**.
+
 A result lasts until the window reloads. In a [project](projects.md), a thread's checks run when its repository says `always`, and the coordinator is told the result in place of the thread's own word for it. A thread in several repositories is checked in none yet.
 
 ## Fork an agent
