@@ -1,0 +1,21 @@
+{
+	"key": "GC-135",
+	"repo": "https://github.com/pulkitjain-org/vscode-gemini-cli.git",
+	"baseSha": "28ba5ccca1c390e783bd80cc1484ff30d4ff10f8",
+	"prompt": "Ask which repository to sync when several name a design system\n\nSync Design System, started from the Connections page, syncs the first folder in the window whose team defaults name a design system: the page has no file of its own, so the editor's folder never counts. A window holding two projects of the same client can only sync one of them from there.\n\nWanted: with more than one such repository in the window, the sync asks which to sync, with the repository of the file in front first. With one, it syncs that one as today.\n\nAdd to extensions/gemini/src/acp/designSystem.ts and use from the sync:\n\n    export function designSystemRoots(folders: readonly TeamDefaults[], editor: string | undefined): string[]\n\n- folders is the team defaults of each of the window's folders. The result is the repository roots (designSystemConfig(defaults).root) of those that name a design system, once each however many folders share a repository, in the folders' order.\n- editor is the repository root of the file in front, if any. When it is one of the roots it comes first; otherwise the order is unchanged.\n\nThe code is in extensions/gemini (see AGENTS.md at the top of the repository). Put the logic in the pure module named above, with a unit test beside the module's other tests in extensions/gemini/test/acp.",
+	"grader": {
+		"command": "git checkout -q 4f6d4dd164dd8fee81c982b8d74ddead4589c5b4 -- extensions/gemini/test/acp/designSystem.test.ts && cd extensions/gemini && npm ci --no-audit --no-fund --silent && npx vitest run test/acp/designSystem.test.ts",
+		"timeoutMs": 900000
+	},
+	"check": {
+		"command": "cd extensions/gemini && npm ci --no-audit --no-fund --silent && npx vitest run test/acp/designSystem.test.ts",
+		"timeoutMs": 900000
+	},
+	"touchedFiles": [
+		"extensions/gemini/src/acp/designSystem.ts",
+		"extensions/gemini/src/extension.ts",
+		"extensions/gemini/src/host/designSystemSync.ts",
+		"extensions/gemini/src/host/teamConnections.ts",
+		"extensions/gemini/test/acp/designSystem.test.ts"
+	]
+}

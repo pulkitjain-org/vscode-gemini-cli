@@ -99,6 +99,24 @@ Same runs as above.
 - The counts are each call's prompt and candidate tokens summed over the turn's calls. A turn with tool calls therefore counts the conversation once per call, as the terminal's `/stats` does.
 - Over ACP the CLI answers only `/memory`, `/extensions`, `/init`, `/restore`, `/about` and `/help` itself, subcommands included. Anything else, `/stats` among them, would reach the model as a prompt. GeminiCode keeps the counts itself, on each turn's end in the transcript.
 
+## What a ticket costs
+
+Measured on 3 December 2026 with `scripts/bench-run.mts` and `scripts/bench-review.mts`: GeminiCode `main` at `1a177ed`, CLI 0.71.1, `gemini-3.1-pro-preview` on the Code Assist Enterprise sign-in, the six tasks from this repository's own history (`gemini/bench/tasks/GC-*.json`), Auto Edit, one fresh process and session per task. Every number is the CLI's own count. The results are in `gemini/bench/results/` and `gemini/bench/reviews/`.
+
+| Per task | Tasks done | Model calls, mean (least to most) | Input tokens, mean | Output tokens, mean | Median time |
+| --- | --- | --- | --- | --- | --- |
+| The agent's turn (`base`) | 6 of 6 | 27.8 (15 to 52) | 991,323 | 4,822 | 471 s |
+| The same with two check rounds allowed (`verify-2`) | 5 of 6 | 26 (13 to 45) | 792,955 over the five | 3,528 over the five | 506 s over the five |
+| One review of the author's change | 6 of 6 ended | 11.8 (2 to 22) | 285,679 | 1,076 | 202 s |
+
+- **A ticket of this size is about 28 model calls for the change and 12 for one review of it.** The input tokens are high because every call of a turn sends the conversation again (see [Tokens](#tokens)): 991,323 over 27.8 calls is about 35,600 a call.
+- **No check round fired.** In every `verify-2` run that ended, the repository's own check (its type check and existing tests) passed after the first turn, so the two variants ran the same thing and the second measures nothing but the spread between runs. What a fix round costs is not measured: it needs tasks whose first turn fails the check.
+- **The spread between two runs of the same task is wide.** Same task, same settings, calls in the first and the second run: GC-131 21 and 28, GC-133 27 and 21, GC-134 20 and 13, GC-135 52 and 45, GC-173 15 and 23. GC-135's input tokens were 2,433,762 and 1,184,968. With six tasks and one run each, a later change has to move the calls by more than about a third before these numbers can show it.
+- **One turn never ended.** GC-161 under `verify-2` had no end of turn after the 20 minutes the runner allows; the same task ended in 284 s in the first run. Its results row shows no calls, because the runner then counted calls only when a turn ended. It now keeps the calls counted so far.
+- **The agent says nothing until it is done.** The first text came 2 to 3 s before the end of every turn of the first run: with this model a whole ticket is tool calls and thoughts, then one summary.
+- **A review's cost follows the change, not the ticket.** From 2 calls (GC-133, one file) to 22 (GC-131 and GC-161). The six reviews raised 0 to 3 findings each on changes that were merged; whether those findings are right was not checked.
+- **What these numbers are not.** The tasks are small fixes in one repository whose later history is in the clone, on one model, one run each. They are a floor to compare later builds with, not what a team's tickets cost: that needs the tasks `gemini/bench/select.mts` picks from a team's Jira and GitLab.
+
 ## Prompt enhancement: direct requests or the CLI
 
 `probe-enhance.mts --project <id>`, real account: twelve sample drafts, one every 10 seconds, then five at once.
@@ -236,6 +254,52 @@ Read from `AcpFileSystemService` and the tool-confirmation code.
 - The CLI reads its trusted folders once per process (`loadTrustedFolders`), so a folder trusted while it runs counts only after a restart.
 - `general.defaultApprovalMode` (0.66: `default`, `autoEdit` or `plan`; `yolo` is refused on purpose) is the mode `session/new` opens in, and the mode list it returns is the CLI's own: `default`, `autoEdit`, `plan` and, where policy allows it, `yolo`, in that order, with the CLI's names. GeminiCode lists them as they come and reads the default from the same key, so the composer, Agent Setup and the terminal's dialog show one list. The terminal's /model dialog saves its default under `model.name` in the user settings (`saveModelChange`); the model menu's Set as Default for the CLI writes the same key.
 - The CLI's permanent allow (`proceed_always_and_save`, offered only with `security.enablePermanentToolApproval`) writes its policy file with the mode the session is in, and the rule applies there and in every mode that approves more. ACP carries no scope with the option, so GeminiCode adds the scope to the option's label itself (`withPermanentScope`).
+
+## The CLI's sandboxes on macOS
+
+Measured on 3 Dec 2026 with gemini-cli 0.71.1 on macOS 27.2, stand-in, with `probe-sandbox.mts --cli <gemini.js> --root <folder outside the temp folders>`. Each case starts the CLI in ACP mode as GeminiCode does, with a repository, a worktree of it (an agent's own folder), a folder outside both and an MCP server over HTTP on 127.0.0.1 like GeminiCode's own, then has the model call one tool after another. Not tried with a Google sign-in.
+
+The CLI has two sandboxes. Both use macOS's Seatbelt (`sandbox-exec`) and need nothing installed.
+
+| | The whole process: `--sandbox` or `tools.sandbox` | Each shell command: `security.toolSandboxing` |
+| --- | --- | --- |
+| Starts under ACP | Only if the client waits before `initialize` | Yes |
+| Shell commands run | Only with `tools.shell.enableInteractiveShell` off | Yes |
+| Shell writes in the session's folder | Only when it is the folder the process started in | Yes |
+| Shell writes elsewhere | Refused | Refused, except the temp folders |
+| A commit in a worktree | Refused, unless the repository's `.git` is an allowed path | Works |
+| Chat files and the debug log | Not written | Written |
+| GeminiCode's MCP servers on 127.0.0.1 | Work | Work |
+| `grep_search` with the bundled ripgrep | Works | Works |
+| Permission requests in YOLO, of 17 tool calls | 1, for the call that asks for wider permissions (still refused) | 1, for the call that asks for wider permissions |
+
+**The whole-process sandbox does not fit GeminiCode.**
+
+- With a sandbox configured, the CLI's entry point reads its standard input to pass it on as a prompt (`readStdin`) before it starts itself again under `sandbox-exec`. It gives up after 1 s without input. A client that sends `initialize` at once, as GeminiCode does, has the message swallowed and never gets an answer (none in 25 s). Sent 2.5 s after the start, it is answered.
+- Every shell command fails with "grantpt failed: Operation not permitted", since the profile does not let the CLI open a pseudo-terminal when it has none itself. With `tools.shell.enableInteractiveShell` off they run.
+- The profile allows writes in the folder the process started in, its own temp folder, `~/.npm`, `~/.cache` and at most five `--include-directories` folders, fixed when it starts. A session in another folder cannot write to its own folder from the shell, so each agent's copy would need its own process (about 3 s and 280 MB each). `--include-directories` for the copy did not help.
+- It denies every write under `~/.gemini`. The CLI then saves no chat file, so `session/load`, rewind and the usage figures have nothing to read. It cannot write `GEMINI_DEBUG_LOG_FILE` either, which GeminiCode reads for MCP problems.
+- It denies reading any `.env` file, the session folder's too. `git add -A` then fails in a folder that has one ("unable to stat '.env'").
+- A commit in a worktree writes to the repository's `.git/worktrees/<name>`, which is outside the worktree, and is refused. `tools.sandbox.allowedPaths` with the repository's `.git` lets it through, and with it a write to `.git/hooks`. `--sandbox` on the command line replaces the whole setting, so the allowed paths count only when the setting alone turns the sandbox on.
+- The profile also denies reading `~/.gemini/oauth_creds.json` (read from the profile; a Google sign-in was not tried).
+- `SEATBELT_PROFILE=restrictive-open` behaves the same. `strict-open` does not start: Node cannot read the `package.json` above the CLI.
+- `write_file` and `edit` still go through the client's file requests, so they are not contained by either sandbox; GeminiCode's file access rules are what bound them.
+
+**Per-command sandboxing works under ACP**, with limits.
+
+- The CLI itself runs as usual, so the sign-in, chat files, the debug log, MCP servers and file requests are untouched. Only `run_shell_command` is wrapped: `/usr/bin/sandbox-exec -f <profile> -- <command>`, with a profile written per command.
+- The profile's folder is the session's `cwd`, not the process's. One process serves a contained session in an agent's copy next to uncontained ones.
+- The setting counts from the session folder's `.gemini/settings.json` as well as the user's, so it can be on for one agent's folder only. `GEMINI_CLI_SYSTEM_SETTINGS_PATH` with the setting had no effect.
+- A shell write outside the session's folder is refused in Default, Auto Edit and YOLO. The tool answers with a "Sandbox Expansion Request" error that tells the model which permission to ask for.
+- The model can then repeat the command with `additional_permissions` (paths to read or write, or network). That call always asks the client, in YOLO too, and runs once allowed. The request looks like any other shell request: the command as its title, Allow and Reject, and nothing that names the wider permission. In YOLO it is the only shell request there is, which is how a client can tell.
+- In YOLO nothing else asks: the 17 calls of the probe made 1 request, against 17 in Default and 16 in Auto Edit. The sandbox by itself removes no request.
+- A commit in a worktree works: for a command that runs `git`, the profile adds the repository's `.git`. The same rule let `touch "$(git rev-parse --git-common-dir)/hooks/x"` write a hook into the repository.
+- Every command may write to `os.tmpdir()`, `/tmp` and `/private/tmp`.
+- Reads are not contained. The profile allows reading the parent of every `PATH` entry that ends in `/bin`, and `/bin` is on every `PATH`, so the whole disk is readable: a file in the home folder and a `.env` in the session's folder both read.
+- Network is off by the profile outside YOLO and on in YOLO, but not evenly: Node's `fetch` over HTTPS failed in Default and Auto Edit ("ENOTFOUND") and worked in YOLO, `curl` over HTTP worked in every mode, and `curl` over HTTPS failed in every mode and under the whole-process sandbox as well (exit 60, the certificate check). 127.0.0.1 was reachable throughout.
+- MCP tools run in GeminiCode's own process, outside any sandbox.
+
+So containment for an agent in its own copy is per-command sandboxing, turned on by that folder's settings file, with the session in YOLO: shell commands write only in the copy, the temp folders and the repository's `.git`, and a command that wants more stops for a request.
 
 ## The model list
 

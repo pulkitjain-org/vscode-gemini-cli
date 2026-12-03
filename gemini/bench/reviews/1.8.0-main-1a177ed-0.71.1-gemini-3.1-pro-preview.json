@@ -1,0 +1,64 @@
+{
+	"ranAt": "2026-12-03T07:17:52.154Z",
+	"model": "gemini-3.1-pro-preview",
+	"reviews": 6,
+	"requestsPerReview": 11.8,
+	"tokensInPerReview": 285679.3,
+	"tokensOutPerReview": 1076.3,
+	"runs": [
+		{
+			"key": "GC-131",
+			"requests": 22,
+			"tokensIn": 589074,
+			"tokensOut": 2670,
+			"wallMs": 206287,
+			"findings": 1,
+			"stopReason": "end_turn"
+		},
+		{
+			"key": "GC-133",
+			"requests": 2,
+			"tokensIn": 29458,
+			"tokensOut": 596,
+			"wallMs": 128181,
+			"findings": 2,
+			"stopReason": "end_turn"
+		},
+		{
+			"key": "GC-134",
+			"requests": 12,
+			"tokensIn": 240798,
+			"tokensOut": 1196,
+			"wallMs": 248176,
+			"findings": 3,
+			"stopReason": "end_turn"
+		},
+		{
+			"key": "GC-135",
+			"requests": 8,
+			"tokensIn": 156797,
+			"tokensOut": 456,
+			"wallMs": 197871,
+			"findings": 0,
+			"stopReason": "end_turn"
+		},
+		{
+			"key": "GC-161",
+			"requests": 22,
+			"tokensIn": 612514,
+			"tokensOut": 1087,
+			"wallMs": 297861,
+			"findings": 1,
+			"stopReason": "end_turn"
+		},
+		{
+			"key": "GC-173",
+			"requests": 5,
+			"tokensIn": 85435,
+			"tokensOut": 453,
+			"wallMs": 139701,
+			"findings": 0,
+			"stopReason": "end_turn"
+		}
+	]
+}

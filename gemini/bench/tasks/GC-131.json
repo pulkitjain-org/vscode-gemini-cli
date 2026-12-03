@@ -1,0 +1,21 @@
+{
+	"key": "GC-131",
+	"repo": "https://github.com/pulkitjain-org/vscode-gemini-cli.git",
+	"baseSha": "48e73f5557f245278b62e90222cbd3ab45759684",
+	"prompt": "Keep GeminiCode's MCP servers connected and stop false MCP warnings\n\nTwo faults with the MCP servers GeminiCode gives its agents (geminicode-tools, -browser and -index):\n\n1. The Gemini CLI's fetch ends a response body that sends nothing for 5 minutes, so every session loses its notification stream to those servers after 5 quiet minutes, reported as \"MCP ERROR (<server>)\". Each open notification stream (the GET with Accept: text/event-stream, in src/acp/localMcpServer.ts) should get a comment line, \": ping\" followed by a blank line, every minute until it closes. Make the interval an option of the server, streamKeepAliveMs in LocalMcpServerOptions, 60 s by default, so a test can use a short one.\n\n2. gemini-cli 0.66 logs a server that lists nothing yet as a failed discovery (\"Error during discovery for MCP server '<name>': No prompts, tools, or resources found on the server.\"), yet keeps the server and declares the tools it lists later. GeminiCode's team tools start that way for an agent whose task does not need them, and the chat then says the MCP server could not start. parseMcpProblems (src/acp/mcpDiagnostics.ts) should not report that line as a problem.\n\nThe code is in extensions/gemini (see AGENTS.md at the top of the repository). Put the logic in the modules named above, with a unit test beside the module's other tests in extensions/gemini/test/acp.",
+	"grader": {
+		"command": "git checkout -q 4347283724472298acb19db5c61f272331aee0ac -- extensions/gemini/test/acp/localMcpServer.test.ts extensions/gemini/test/acp/mcpDiagnostics.test.ts && cd extensions/gemini && npm ci --no-audit --no-fund --silent && npx vitest run test/acp/localMcpServer.test.ts test/acp/mcpDiagnostics.test.ts",
+		"timeoutMs": 900000
+	},
+	"check": {
+		"command": "cd extensions/gemini && npm ci --no-audit --no-fund --silent && npx vitest run test/acp/localMcpServer.test.ts test/acp/mcpDiagnostics.test.ts",
+		"timeoutMs": 900000
+	},
+	"touchedFiles": [
+		"extensions/gemini/src/acp/localMcpServer.ts",
+		"extensions/gemini/src/acp/mcpDiagnostics.ts",
+		"extensions/gemini/test/acp/localMcpServer.test.ts",
+		"extensions/gemini/test/acp/mcpDiagnostics.test.ts",
+		"extensions/gemini/test/acp/realMcpReload.test.ts"
+	]
+}

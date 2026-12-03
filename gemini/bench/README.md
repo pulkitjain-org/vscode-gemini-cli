@@ -38,6 +38,16 @@ node --experimental-transform-types gemini/bench/select.mts \
 
 It keeps tickets whose merge request merged, changed between 20 and 400 lines (`--min-lines` and `--max-lines` change the range), and touched at least one test file. Read each task file before keeping it: a ticket written for a person may need a line of context an agent will not have.
 
+### Tasks from this repository
+
+The six tasks in `tasks/` (`GC-131` to `GC-173`) are not the team's tickets: they are merged fixes of this repository, numbered by pull request, written on 3 December 2026 for the 2.0 baseline because `select.mts` needs Jira and GitLab tokens. Each one:
+
+- starts at the commit before the fix, with a prompt that states the fault and, where the author's test imports a new function, that function's name and signature;
+- is graded by the author's own test file, which the grader takes from the fix's commit (`git checkout -q <commit> -- <tests>`) before it runs it;
+- has a `check` that runs the tests the module had before the fix (and the type check, from the pnpm commits on), never the author's new test.
+
+Every grader was run on the base commit, where it fails, and on the base with the author's source, where it passes. Two things to know when reading their results: the clone holds the repository's later history, so the fix is in its object store for an agent that goes looking, and the tasks are small (16 to 119 added lines), so they say more about steadiness than about reach. To run them without the network, point git at a local clone: `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.<folder>.insteadOf GIT_CONFIG_VALUE_0=<the tasks' repo>`. The clones are new folders, which the CLI does not trust, and Auto Edit needs a trusted folder: run with `GEMINI_CLI_TRUST_WORKSPACE=true`.
+
 ## Running
 
 In the release build, turn on `gemini.developer.showTools`, then run **Gemini: Run Benchmark...** from the Command Palette or the Gemini status menu.
@@ -85,6 +95,8 @@ verify-2      15/30      50%   2             301       241000            6900   
 node --experimental-transform-types extensions/gemini/scripts/bench-run.mts --cli <gemini.js> --model <id> --variants gemini/bench/variants.example.json
 ```
 
+`variants.baseline.json` holds the two runs of a release's baseline: the tasks as they are, and with two check rounds.
+
 The numbers above only show the table's shape. Run the variants on the sign-in and Google Cloud project your team uses, so they describe the models you have.
 
 For each task, the run:
@@ -96,6 +108,8 @@ For each task, the run:
 5. runs the grader when the turn ends.
 
 It records the tokens the CLI reports for each turn, the number of turns and model calls, the time to the first text and to the end, and the grader's result. Tasks run one at a time. A task takes about 15 requests, so 30 tasks on two models fit in a day's Enterprise quota with room left to work.
+
+`bench-review.mts` beside `bench-run.mts` measures what a reviewer adds: for each task it checks out the author's fix as a merge request against the task's base and sends GeminiCode's review prompt in a fresh session, then reports that turn's model calls and tokens. It grades nothing. Keep its `--out` files in `gemini/bench/reviews/`, not in `results/`, whose files have the benchmark's own shape. What the first runs of both showed is in [FINDINGS.md](../docs/FINDINGS.md#what-a-ticket-costs).
 
 Add the results files to `results/` by pull request. When a stable release is published, the release workflow opens an issue titled `Benchmark <version>` as the reminder; with the repository's Issues off, it leaves a warning on the run instead.
 

@@ -1,0 +1,19 @@
+{
+	"key": "GC-161",
+	"repo": "https://github.com/pulkitjain-org/vscode-gemini-cli.git",
+	"baseSha": "aa594ac869459c8234ffea170a4713bf83adbe9e",
+	"prompt": "Merge a fork into its parent when the parent still holds the uncommitted work the fork started from\n\nA fork copies its parent agent's uncommitted changes. Merging the fork back into the parent's branch then meets those same files uncommitted in the parent's copy, and git refuses with \"local changes would be overwritten\", shown to the user as git's own error, cut short.\n\nWanted: before asking the user, the merge finds the uncommitted files in its target that it would overwrite.\n- In the copy of the agent a fork came from, they are committed on that agent's branch first, and the question says so and names the files.\n- In the user's own folder they are the user's, so the merge is not started, and the notice names the files to commit or put aside.\n\nAdd to extensions/gemini/src/acp/gitHead.ts and use from the merge (src/host/agents/agentMerge.ts):\n\n    export async function mergeWouldOverwrite(repository: string, branch: string, from: string): Promise<string[]>\n\n- repository is the folder the merge runs in (it has the target branch checked out), branch the branch to merge, from the branch's own folder, whose uncommitted work is committed before the merge.\n- The result is the files that are both incoming (changed on the branch since the two parted, or not committed yet in from, untracked files included) and changed but not committed in repository (untracked files included). Paths are from the top of the repository, sorted, each once.\n\nThe code is in extensions/gemini (see AGENTS.md at the top of the repository). Put the logic in the pure module named above, with a unit test beside the module's other tests in extensions/gemini/test/acp.",
+	"grader": {
+		"command": "git checkout -q 4cf01975db1e3527e395d67d1441d989c580ea28 -- extensions/gemini/test/acp/take.test.ts && cd extensions/gemini && pnpm install --frozen-lockfile --prefer-offline --silent && npx vitest run test/acp/take.test.ts",
+		"timeoutMs": 900000
+	},
+	"check": {
+		"command": "cd extensions/gemini && pnpm install --frozen-lockfile --prefer-offline --silent && npx tsc -p tsconfig.json --noEmit && npx vitest run test/acp/take.test.ts",
+		"timeoutMs": 900000
+	},
+	"touchedFiles": [
+		"extensions/gemini/src/acp/gitHead.ts",
+		"extensions/gemini/src/host/agents/agentMerge.ts",
+		"extensions/gemini/test/acp/take.test.ts"
+	]
+}
