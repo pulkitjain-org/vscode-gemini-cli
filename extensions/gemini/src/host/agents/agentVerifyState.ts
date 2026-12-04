@@ -41,6 +41,8 @@ export interface VerifyEntry {
 	editedThisTurn?: boolean;
 	/** The hash of the repository's commands the user allowed with Run Once. */
 	allowedOnce?: string;
+	/** "Keep going until checks pass" is on because a Run turned it on: End Run turns it off again. */
+	byRun?: boolean;
 	/** The user said Don't Run for the repository's commands: not asked again by a turn's end in this window. */
 	declined?: boolean;
 }

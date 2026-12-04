@@ -25,6 +25,7 @@ import type { BenchSummary, BenchVariant } from '../src/acp/benchmark.ts';
 
 // After the hook above: the benchmark's own imports leave out their extension.
 const { benchComparison, benchResultsFileName, readBenchTasks, readBenchVariants, runBenchmark } = await import('../src/acp/benchmark.ts');
+const { benchRunSteps } = await import('../src/acp/benchRun.ts');
 
 const { values: args } = parseArgs({
 	options: {
@@ -72,6 +73,7 @@ for (const variant of variants) {
 	}
 	const summary = await runBenchmark({
 		tasks,
+		runSteps: benchRunSteps,
 		agent: {
 			command: isScript ? process.execPath : cli,
 			args: isScript ? [cli, '--acp'] : ['--acp'],

@@ -314,11 +314,12 @@ export class AgentHome implements vscode.Disposable {
 	/** What a quit cut off, from the team tools' records on disk; nothing without them. */
 	private async unfinished(): Promise<DashboardInput['unfinished']> {
 		const team = this.agents.teamTools;
+		const runs = this.agents.cutOffRuns();
 		if (!team) {
-			return undefined;
+			return runs.length ? { flows: [], intents: [], runs } : undefined;
 		}
 		const [flows, intents] = await Promise.all([team.flows.list().catch(() => []), team.audit.unfinished().catch(() => [])]);
-		return { flows, intents };
+		return { flows, intents, runs };
 	}
 
 	/**

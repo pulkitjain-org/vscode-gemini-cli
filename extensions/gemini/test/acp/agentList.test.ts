@@ -17,8 +17,10 @@ function fixture() {
 	model.addAgent(shop, 'Checkout', undefined, 'checkout');
 	const parent = model.addAgent(shop, 'Search', undefined, 'search');
 	model.addFork(parent, 'Search, again', {}, undefined, undefined);
+	model.setReaderOf(model.addAgent(shop, 'Review of Search', undefined, 'reader').id, 'search');
 	model.addAgent(shop, 'Project', undefined, 'project', { role: 'coordinator' });
 	model.addAgent(shop, 'Refunds', worktree('refunds'), 'refunds', { role: 'thread', coordinator: 'project', byCoordinator: true });
+	model.setReaderOf(model.addAgent(shop, 'Review of Refunds', undefined, 'thread-reader').id, 'refunds');
 	model.addAgent(shop, 'Orphan', worktree('orphan'), 'orphan', { role: 'thread', coordinator: 'gone', byCoordinator: true });
 	model.addAgent(shop, 'Old', undefined, 'old');
 	model.addAgent(shop, 'Older', undefined, 'older');
@@ -39,7 +41,7 @@ describe('workspaceRows', () => {
 			api: workspaceRows(model, api, { projects: true, live: () => false, now: now() }).agents.map(a => a.id),
 		}).toEqual({
 			projects: ['project'],
-			// Threads sit under their project and forks under their parent; a thread whose project is gone is an agent of its own.
+			// Threads sit under their project, forks under their parent and a second reader under the agent it reads; a thread whose project is gone is an agent of its own.
 			agents: ['orphan', 'search', 'checkout'],
 			// Most recently archived first.
 			archived: ['old', 'older'],

@@ -38,7 +38,14 @@ function evidence(run: RunState): string[] {
 					? vscode.l10n.t("Checks pass only with the agent's changes to the tests: {0}", commands)
 					: vscode.l10n.t("Checks failed: {0}", commands)) + tests);
 	}
+	if (checks?.named) {
+		lines.push(vscode.l10n.t("Of the tests that failed when you approved them: {0} pass now, {1} do not.", checks.named.passed, checks.named.failed));
+	}
 	const readings = run.readings?.length ?? 0;
+	const files = run.readings?.at(-1)?.files;
+	if (files !== undefined) {
+		lines.push(vscode.l10n.t("Files changed: {0}", files));
+	}
 	if (readings) {
 		const open = openFindings(run);
 		lines.push(vscode.l10n.t("Second reader: read {0} times, {1} findings sent to the agent to fix, {2} left for you.", readings, sentFindings(run), open.length));

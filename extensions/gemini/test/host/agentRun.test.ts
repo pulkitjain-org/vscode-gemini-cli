@@ -3,6 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { writeFileSync } from 'node:fs';
+import * as path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('vscode', () => import('./vscodeStub'));
 import { newRun, type RunState } from '../../src/acp/run';
@@ -10,19 +12,22 @@ import type { VerifyResult } from '../../src/acp/verify';
 import { AgentRun, type AgentRunHost, type RunReadingHost } from '../../src/host/agents/agentRun';
 import { runLabel } from '../../src/host/agents/agentRunLabel';
 import { runView } from '../../src/host/agents/agentRunView';
+import { tempRepo } from '../helpers';
 
 const result = (status: VerifyResult['status']): VerifyResult => ({ status, tree: 't1', at: 0, runs: [], protectedChanged: [] });
 const finding = (kind: string, title: string, checked = true) => ({ kind, title, checked, comment: `${title}, in full`, file: 'src/a.ts', line: 3 });
 
 /** A Run for one agent, "a", with what it did, in order. `readings`: what the reader finds, pass by pass. */
-function setUp(run: RunState, options: { checks?: boolean; readings?: (RunReadingHost['findings'] | 'unread' | undefined)[]; chat?: boolean; maxRounds?: number } = {}) {
+function setUp(run: RunState, options: { checks?: boolean; readings?: (RunReadingHost['findings'] | 'unread' | undefined)[]; chat?: boolean; maxRounds?: number; folder?: string } = {}) {
 	const did: string[] = [];
+	const reports: string[] = [];
 	const readings = [...options.readings ?? []];
 	const state: { run: RunState | undefined } = { run };
 	const host: AgentRunHost = {
 		run: () => state.run,
 		setRun: (_id, next) => { state.run = next; },
 		title: () => 'ACME-1 Gift message',
+		place: () => options.folder ? { folder: options.folder, title: 'ACME-1 Gift message' } : undefined,
 		maxRounds: () => options.maxRounds ?? 2,
 		check: async (_id, edited) => { did.push(`check${edited ? '' : ' (nothing edited)'}`); return options.checks ?? true; },
 		commands: () => ['npm test'],
@@ -31,6 +36,7 @@ function setUp(run: RunState, options: { checks?: boolean; readings?: (RunReadin
 			const found = readings.shift();
 			return found === undefined ? undefined : { tree: 't1', read: found !== 'unread', findings: found === 'unread' ? [] : found, end: async () => { did.push('review ended'); } };
 		},
+		endReading: async () => { did.push('reading ended'); },
 		showFindings: async () => { did.push('findings shown'); },
 		changedFiles: () => ['src/a.ts'],
 		nextStep: async (_id, phase, _notice, handoff, text) => {
@@ -39,10 +45,11 @@ function setUp(run: RunState, options: { checks?: boolean; readings?: (RunReadin
 		},
 		planMode: () => false,
 		open: () => { did.push('opened'); },
+		report: (_id, text) => { reports.push(text); },
 		changed: () => undefined,
 		log: message => { did.push(`log: ${message.split(':')[0]}`); },
 	};
-	return { runs: new AgentRun(host), did, state };
+	return { runs: new AgentRun(host), did, state, reports };
 }
 
 describe('a Run between turns', () => {
@@ -61,8 +68,8 @@ describe('a Run between turns', () => {
 			run: {
 				key: 'ACME-1', step: 'ready', rounds: 1, checks: { status: 'passed', tree: 't1', commands: ['npm test'], },
 				readings: [
-					{ tree: 't1', sent: 1, open: [{ kind: 'question', title: 'Per user?', file: 'src/a.ts', line: 3 }] },
-					{ tree: 't1', sent: 0, open: [{ kind: 'question', title: 'Per user?', file: 'src/a.ts', line: 3 }] },
+					{ tree: 't1', files: 1, sent: 1, open: [{ kind: 'question', title: 'Per user?', file: 'src/a.ts', line: 3 }] },
+					{ tree: 't1', files: 1, sent: 0, open: [{ kind: 'question', title: 'Per user?', file: 'src/a.ts', line: 3 }] },
 				],
 			},
 		});
@@ -104,6 +111,45 @@ describe('a Run between turns', () => {
 		]);
 	});
 
+	it('counts a turn that changed files with shell commands alone: the folder says, where no file request did', async () => {
+		const repo = tempRepo({ 'a.ts': 'one\n' });
+		const built = setUp({ step: 'implement', rounds: 0 }, { folder: repo.root });
+		await built.runs.turnEnded('a', false);
+		const asked = [built.state.run?.step, built.did.length];
+		writeFileSync(path.join(repo.root, 'b.ts'), 'two\n');
+		await built.runs.turnEnded('a', false);
+		// A fix round is measured from what the checks last ran on, not from where the branch started.
+		const tree = repo.run('write-tree').trim();
+		const fixed = setUp({ step: 'fix', rounds: 1, checks: { status: 'passed', tree } }, { folder: repo.root });
+		await fixed.runs.turnEnded('a', false);
+		expect([asked, built.state.run?.step, built.did, fixed.state.run?.step, fixed.did]).toEqual([['implement', 0], 'verify', ['check'], 'verify', ['check']]);
+	});
+
+	it('tells a project\'s coordinator once, when it ends, with what the checks and the reader showed', async () => {
+		const ready = setUp({ step: 'verify', rounds: 0 }, { readings: [[finding('question', 'Per user?')]] });
+		await ready.runs.checked('a', result('passed'));
+		const stopped = setUp({ step: 'verify', rounds: 0 });
+		await stopped.runs.checked('a', result('failed'));
+		expect([ready.reports, stopped.reports]).toEqual([
+			['Run ready. Checks passed (npm test). A second agent read the changes once: 0 findings were sent back and fixed, and 1 are left for the user: Question: Per user? (src/a.ts:3).'],
+			['Run stopped and needs the user: the checks still fail. Checks failed (npm test).'],
+		]);
+	});
+
+	it('ends a reading that is still going when the Run is ended: its reader read for the Run alone', async () => {
+		let release: () => void = () => undefined;
+		const set = setUp({ step: 'verify', rounds: 0 });
+		const reads = new Promise<void>(resolve => { release = resolve; });
+		const host = (set.runs as unknown as { host: AgentRunHost }).host;
+		host.read = async () => { set.did.push('read'); await reads; return undefined; };
+		const checked = set.runs.checked('a', result('passed'));
+		await new Promise(resolve => setTimeout(resolve, 0));
+		await set.runs.act('a', 'end');
+		release();
+		await checked;
+		expect([set.did, set.state.run]).toEqual([['read', 'reading ended'], undefined]);
+	});
+
 	it('waits at its gates, and goes on once the tests are approved and a turn builds', async () => {
 		const { runs, did, state } = setUp(newRun('ACME-1', true));
 		await runs.turnEnded('a', true);
@@ -135,13 +181,15 @@ describe('a Run in words', () => {
 	it('shows what it has once it is ready: the checks, the reader, and what is left', () => {
 		const view = runView({
 			key: 'ACME-1', step: 'ready', rounds: 1, changedSince: true,
-			checks: { status: 'passed', tree: 't1', commands: ['npm ci', 'npm test'], tests: { passed: 12, failed: 0 } },
-			readings: [{ sent: 2, open: [] }, { sent: 0, open: [{ kind: 'question', title: 'Per user?', file: 'src/a.ts', line: 3 }] }],
+			checks: { status: 'passed', tree: 't1', commands: ['npm ci', 'npm test'], tests: { passed: 12, failed: 0 }, named: { passed: 3, failed: 1 } },
+			readings: [{ sent: 2, open: [] }, { files: 4, sent: 0, open: [{ kind: 'question', title: 'Per user?', file: 'src/a.ts', line: 3 }] }],
 		});
 		expect([view.state, view.text, view.detail?.split('\n'), view.actions.map(action => action.id)]).toEqual([
 			'passed', 'Run ready: checked and read by a second agent.',
 			[
 				'Checks passed: npm ci && npm test (12 tests passed, 0 failed)',
+				'Of the tests that failed when you approved them: 3 pass now, 1 do not.',
+				'Files changed: 4',
 				'Second reader: read 2 times, 2 findings sent to the agent to fix, 1 left for you.',
 				'- Question: Per user? (src/a.ts:3)',
 				'The agent\'s files changed after this: run it again to check them.',

@@ -38,6 +38,7 @@ export const coordinatorTools: readonly McpTool[] = [
 				title: { ...text, description: 'A few words naming the work, as the user would.' },
 				brief: { ...text, description: 'Everything the thread needs, in plain language.' },
 				planFirst: { type: 'boolean', description: 'Write a plan and wait for the user\'s OK before changing anything. Only when the user asked for it.' },
+				run: { type: 'boolean', description: 'Have GeminiCode check the thread\'s work before you hear it is done: the repository\'s checks run, a second agent reads the changes, and the thread fixes what it found. Its result then reaches you as a report with what was checked. Use it for work that changes code and will be merged; not for questions, reading or a thread in several repositories.' },
 				track: { ...text, description: 'A Conductor track id to take the brief from (its spec.md and plan.md).' },
 				repos: { type: 'array', items: text, description: 'In a project with several repositories: the ones the thread works in, by name, as <repositories> lists them. Ignored in a project with one.' },
 			},

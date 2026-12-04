@@ -59,6 +59,8 @@ export interface ThreadRequest {
 	readonly brief: string;
 	readonly planFirst: boolean;
 	readonly byCoordinator: boolean;
+	/** The thread is a Run (run.ts): its work is checked, read by a second agent and fixed, and the coordinator hears what that showed. */
+	readonly run?: boolean;
 	/** The Conductor track the brief came from. */
 	readonly track?: string;
 	/** The branch the user named in the New thread dialog. */
@@ -656,12 +658,14 @@ export class ProjectHub implements ProjectToolHost {
 					}
 				}
 				const chosen = known.length > 1 ? known.filter(repo => repos.includes(repo)) : [];
-				const { id, queued } = await this.begin({ title, brief, planFirst, byCoordinator: true, ...(track ? { track } : {}), ...(chosen.length ? { repos: chosen } : {}) });
+				// A thread in several repositories has no one set of checks to run: it is not a Run.
+				const run = args.run === true && !chosen.length;
+				const { id, queued } = await this.begin({ title, brief, planFirst, byCoordinator: true, ...(run ? { run } : {}), ...(track ? { track } : {}), ...(chosen.length ? { repos: chosen } : {}) });
 				return ok(queued === 'quota'
 					? `Queued thread ${id}: today's quota is over 90% used, so it starts when the quota resets or the user says to start it. message_thread notes wait with it.`
 					: queued
 						? `Queued thread ${id}: as many threads run as the user allows, so it starts when one finishes. message_thread notes wait with it.`
-						: `Started thread ${id}.`);
+						: `Started thread ${id}.${run ? ' It is a Run: you get a report when its work has been checked and read, or when that stopped and needs the user.' : args.run === true ? ' Not as a Run: a thread in several repositories is not checked.' : ''}`);
 			}
 			case 'message_thread': {
 				const thread = str(args.thread);

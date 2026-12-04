@@ -56,6 +56,8 @@ export interface AgentRecord {
 	readonly testFirst?: TestFirstState;
 	/** Started as a Run: its step, where it stopped and what it has to show (run.ts). */
 	readonly run?: RunState;
+	/** The agent whose changes this one reads as a second reader, which it is listed under. */
+	readonly readerOf?: string;
 	/** The agent this one was forked from (Fork Agent), which it is listed under. */
 	readonly forkedFrom?: AgentFork;
 	/**
@@ -189,6 +191,8 @@ export type AgentProjectRole =
 		readonly resolvedAt?: number;
 		/** What it is still to be sent, kept so a window closed during its setup loses neither its brief nor its notes. */
 		readonly pending?: ThreadPending;
+		/** A report of its work that came while its project was not open here: the coordinator's first wake after it opens carries it. */
+		readonly unreported?: string;
 	};
 
 /** A thread's brief, while its setup runs, and the notes that wait for it. */
@@ -546,6 +550,21 @@ export class AgentsModel {
 		this.update(id, a => ({ ...a, phase }));
 	}
 
+	/** Agent `id` reads agent `of`'s changes as a second reader, and is listed under it. */
+	setReaderOf(id: string, of: string): void {
+		this.update(id, a => ({ ...a, readerOf: of }));
+	}
+
+	/** The second readers of agent `id`'s changes, oldest first. */
+	readersOf(id: string): readonly AgentRecord[] {
+		return this._agents.filter(a => a.readerOf === id).sort((a, b) => a.createdAt - b.createdAt);
+	}
+
+	/** The agent `record` is listed under: the one it was forked from, or the one whose changes it reads. */
+	listedUnder(record: AgentRecord): AgentRecord | undefined {
+		return this.parentOf(record) ?? (record.readerOf ? this.agent(record.readerOf) : undefined);
+	}
+
 	/** Agent `id`'s Run as it stands now; undefined ends it. */
 	setRun(id: string, run: RunState | undefined): void {
 		this.update(id, a => ({ ...a, run }));
@@ -597,6 +616,16 @@ export class AgentsModel {
 		if (JSON.stringify(kept) !== JSON.stringify(project.pending)) {
 			this.update(id, a => ({ ...a, project: kept ? { ...rest, pending: kept } : rest }));
 		}
+	}
+
+	/** Keeps a thread's report for its coordinator while the project is not open, or forgets it once the project has it. */
+	setThreadUnreported(id: string, text: string | undefined): void {
+		const project = this.agent(id)?.project;
+		if (project?.role !== 'thread' || project.unreported === text) {
+			return;
+		}
+		const { unreported: _, ...rest } = project;
+		this.update(id, a => ({ ...a, project: text ? { ...rest, unreported: text } : rest }));
 	}
 
 	/** A project's threads, oldest first. */
@@ -747,6 +776,7 @@ function isAgentRecord(value: unknown): value is AgentRecord {
 		&& (a.forkedFrom === undefined || (typeof a.forkedFrom.agent === 'string' && typeof a.forkedFrom.at === 'number' && (a.forkedFrom.sharedFolder === undefined || (typeof a.forkedFrom.sharedFolder === 'string' && path.isAbsolute(a.forkedFrom.sharedFolder)))))
 		&& (a.testFirst === undefined || isTestFirstState(a.testFirst))
 		&& (a.run === undefined || isRunState(a.run))
+		&& (a.readerOf === undefined || typeof a.readerOf === 'string')
 		&& (a.phase === undefined || isRunPhase(a.phase))
 		&& (a.contained === undefined || typeof a.contained === 'boolean')
 		&& (a.project === undefined || (a.project.role === 'coordinator' && (a.project.model === undefined || typeof a.project.model === 'string')) || (a.project.role === 'thread' && typeof a.project.coordinator === 'string'));

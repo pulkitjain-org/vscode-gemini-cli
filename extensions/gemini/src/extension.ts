@@ -279,6 +279,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	// Review My Changes and Review > An Agent's Changes: a second reader, whose findings open as a review.
 	agentsView.readChanges = of => reviews.openLocal(of);
 	agentsView.readFor = (id: string) => reviews.readFor(id);
+	agentsView.endReadingFor = (id: string) => reviews.endReadingFor(id);
 	agentsView.openReview = agentId => void vscode.commands.executeCommand('gemini.team.openReview', agentId);
 	context.subscriptions.push(reviews.onDidChange(() => agentsView.refreshChats()));
 	const traceFolder = vscode.Uri.joinPath(context.globalStorageUri, 'traces').fsPath;

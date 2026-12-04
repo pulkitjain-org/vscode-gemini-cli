@@ -13,6 +13,12 @@
 // The same tasks run under each variant say what a change is worth: pass rate, turns, time and
 // the CLI's own token counts.
 //
+// A variant with `run` takes each task as a Run does (run.ts decides, as it does in the app):
+// the check with its failures sent back, then a second reader in a session of its own, then a
+// fix round in a new session for what it found, and the check and the reader again. Those steps
+// are benchRun.ts's, which the script hands in (`BenchOptions.runSteps`): they bring the reader's
+// prompt and the Run's rules with them, which the app's bundle of this module must not copy.
+//
 // It is loaded only when a benchmark starts, so the ACP SDK it needs stays out of activation. The
 // script loads it through scripts/sourceImports.mts, as its relative imports have no extension.
 
@@ -25,6 +31,7 @@ import { promisify } from 'node:util';
 import * as acp from '@agentclientprotocol/sdk';
 import { defaultProtected, protectedAmong } from './checksConfig';
 import { promptVersions, type PromptVersions } from './promptVersions';
+import type { BenchRunSteps } from './benchRun';
 import { OutputTail } from './runCommands';
 import { failurePrompt, type CheckRun } from './verify';
 
@@ -56,7 +63,31 @@ export interface BenchVariant {
 	readonly env?: Readonly<Record<string, string>>;
 	/** How many times a task's `check` may send its failures back to the agent; 0 or unset is one turn. */
 	readonly checkRounds?: number;
+	/**
+	 * Takes each task as a Run: after the check passes a second reader reads the changes, and the faults it finds whose quoted
+	 * code is in the file go to a fix round in a new session, then the check and the reader again. `checkRounds` bounds the fix
+	 * rounds as it bounds the check's, 3 when unset. There is no plan to approve and no Test First: nobody is there to approve.
+	 */
+	readonly run?: boolean;
 }
+
+/** How a task's Run ended (variants with `run`). */
+export interface BenchRun {
+	/** `ready`, `stopped`, or the step it was left at when the first turn changed no file. */
+	readonly step: string;
+	/** Why it stopped short of ready (run.ts's `RunStop`). */
+	readonly stopped?: string;
+	/** Fix rounds started for the reader's findings. */
+	readonly rounds: number;
+	/** The reader's passes. */
+	readonly readings: number;
+	/** Findings sent to a fix round, and those left open at the end. */
+	readonly sent: number;
+	readonly open: number;
+}
+
+/** The rounds a Run variant allows when it names none: `gemini.verify.maxRounds`'s default. */
+export const benchRunRounds = 3;
 
 /** How one task went. */
 export interface BenchResult {
@@ -80,6 +111,8 @@ export interface BenchResult {
 	 * second pass does, so a task is not completed by weakening a test.
 	 */
 	readonly protectedRestored?: readonly string[];
+	/** How the task's Run ended, for a variant with `run`. */
+	readonly run?: BenchRun;
 	readonly stopReason: string;
 	readonly error?: string;
 }
@@ -97,6 +130,9 @@ export interface BenchSummary {
 	readonly tasks: number;
 	readonly completed: number;
 	readonly completionRate: number;
+	/** For a variant with `run`: the tasks whose Run ended ready, and those among them the grader passed. */
+	readonly runsReady?: number;
+	readonly runsReadyCompleted?: number;
 	readonly requestsPerCompletedTask: number | null;
 	readonly medianTurns: number | null;
 	/** Input and output tokens per task, as the CLI reported them; null when it reported none. */
@@ -130,6 +166,8 @@ export interface BenchOptions {
 	readonly onTask?: (task: BenchTask, index: number) => void;
 	/** Stops the run: the task in flight is ended and no further task starts. */
 	readonly signal?: AbortSignal;
+	/** A Run variant's steps (benchRun.ts). Without them a variant with `run` fails each task, saying so. */
+	readonly runSteps?: BenchRunSteps;
 	/** Where the clones go; a fresh temporary folder by default. */
 	readonly workDir?: string;
 }
@@ -165,6 +203,9 @@ export function readBenchVariants(text: string): BenchVariant[] {
 		if (rounds !== undefined && (typeof rounds !== 'number' || !Number.isInteger(rounds) || rounds < 0 || rounds > 10)) {
 			throw new Error(`Variant "${o.name}": checkRounds is a whole number from 0 to 10.`);
 		}
+		if (o.run !== undefined && typeof o.run !== 'boolean') {
+			throw new Error(`Variant "${o.name}": run is true or false.`);
+		}
 		for (const key of ['settings', 'env'] as const) {
 			if (o[key] !== undefined && (!o[key] || typeof o[key] !== 'object' || Array.isArray(o[key]))) {
 				throw new Error(`Variant "${o.name}": ${key} is an object.`);
@@ -175,6 +216,7 @@ export function readBenchVariants(text: string): BenchVariant[] {
 			...o.settings ? { settings: o.settings as Record<string, unknown> } : {},
 			...o.env ? { env: Object.fromEntries(Object.entries(o.env as Record<string, unknown>).map(([key, value]) => [key, String(value)])) } : {},
 			...rounds ? { checkRounds: rounds } : {},
+			...o.run === true ? { run: true } : {},
 		};
 	});
 }
@@ -207,7 +249,7 @@ export async function runBenchmark(options: BenchOptions): Promise<BenchSummary>
 			log(`== ${task.key}`);
 			const result = await runTask(task, path.join(work, task.key), options, { ...await variantEnv(options.variant, work), ...trust });
 			results.push(result);
-			log(`${task.key}: ${result.completed ? 'completed' : 'not completed'}, ${result.turns} turn${result.turns === 1 ? '' : 's'}, ${result.requests} requests, ${result.tokensIn} in / ${result.tokensOut} out, first text ${result.firstTextMs ?? '-'} ms, ${Math.round(result.wallMs / 1000)} s${result.error ? `, error: ${result.error}` : ''}`);
+			log(`${task.key}: ${result.completed ? 'completed' : 'not completed'}${result.run ? `, Run ${result.run.stopped ? `stopped (${result.run.stopped})` : result.run.step}` : ''}, ${result.turns} turn${result.turns === 1 ? '' : 's'}, ${result.requests} requests, ${result.tokensIn} in / ${result.tokensOut} out, first text ${result.firstTextMs ?? '-'} ms, ${Math.round(result.wallMs / 1000)} s${result.error ? `, error: ${result.error}` : ''}`);
 			await fs.rm(path.join(work, task.key), { recursive: true, force: true });
 		}
 	} finally {
@@ -230,6 +272,7 @@ function summarize(results: readonly BenchResult[], options: BenchOptions): Benc
 		tasks: results.length,
 		completed: completed.length,
 		completionRate: results.length ? Math.round(completed.length / results.length * 100) / 100 : 0,
+		...options.variant?.run ? { runsReady: results.filter(r => r.run?.step === 'ready').length, runsReadyCompleted: completed.filter(r => r.run?.step === 'ready').length } : {},
 		requestsPerCompletedTask: completed.length ? Math.round(completed.reduce((n, r) => n + r.requests, 0) / completed.length * 10) / 10 : null,
 		medianTurns: median(results.map(r => r.turns).filter(turns => turns > 0)),
 		tokensInPerTask: perTask(results.map(r => r.tokensIn)),
@@ -302,6 +345,7 @@ function startAgent(command: BenchAgentCommand, cwd: string, env: NodeJS.Process
 	let firstText: number | null = null;
 	let requests = 0;
 	let promptStart = 0;
+	let text = '';
 	const connection = acp.client({ name: 'geminicode-bench' })
 		// Allow once, as a person who trusts the task would; never "always".
 		.onRequest('session/request_permission', async ctx => {
@@ -309,9 +353,12 @@ function startAgent(command: BenchAgentCommand, cwd: string, env: NodeJS.Process
 			return { outcome: { outcome: 'selected' as const, optionId: once.optionId } };
 		})
 		.onNotification('session/update', ctx => {
-			const update = ctx.params.update as { sessionUpdate?: string; content?: { type?: string } };
-			if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text' && firstText === null && promptStart) {
-				firstText = Date.now() - promptStart;
+			const update = ctx.params.update as { sessionUpdate?: string; content?: { type?: string; text?: string } };
+			if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text') {
+				text += update.content.text ?? '';
+				if (firstText === null && promptStart) {
+					firstText = Date.now() - promptStart;
+				}
 			}
 			if (update.sessionUpdate === 'usage_update') {
 				requests++;
@@ -326,6 +373,12 @@ function startAgent(command: BenchAgentCommand, cwd: string, env: NodeJS.Process
 		firstText: () => firstText,
 		requests: () => requests,
 		setPromptStart: (t: number) => { promptStart = t; },
+		/** What the agent said since the last call. */
+		takeText: () => {
+			const said = text;
+			text = '';
+			return said;
+		},
 	};
 }
 
@@ -339,6 +392,7 @@ async function runTask(task: BenchTask, repo: string, options: BenchOptions, env
 	let error: string | undefined;
 	let promptMs = 0;
 	let turns = 0;
+	let ran: BenchRun | undefined;
 	let agent: ReturnType<typeof startAgent> | undefined;
 	const stop = () => agent?.child.kill();
 	options.signal?.addEventListener('abort', stop);
@@ -362,20 +416,26 @@ async function runTask(task: BenchTask, repo: string, options: BenchOptions, env
 			throw new Error(`${method}: ${err instanceof Error ? err.message : String(err)}${data ? ` (${typeof data === 'string' ? data : JSON.stringify(data)})`.slice(0, 400) : ''}`);
 		}), exited]);
 		await ask('initialize', { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } });
-		const session = await ask<{ sessionId: string; modes?: { availableModes?: { id: string }[] } }>('session/new', { cwd: repo, mcpServers: [] });
-		const autoEdit = session.modes?.availableModes?.find(m => /auto/i.test(m.id))?.id;
-		if (autoEdit) {
-			await ask('session/set_mode', { sessionId: session.sessionId, modeId: autoEdit });
-		}
-		await ask('session/set_model', { sessionId: session.sessionId, modelId: options.model });
+		// A session in the mode whose id matches `mode`, on the run's model. A Run's reader and its fix rounds get one each.
+		const open = async (mode: RegExp) => {
+			const opened = await ask<{ sessionId: string; modes?: { availableModes?: { id: string }[] } }>('session/new', { cwd: repo, mcpServers: [] });
+			const modeId = opened.modes?.availableModes?.find(m => mode.test(m.id))?.id;
+			if (modeId) {
+				await ask('session/set_mode', { sessionId: opened.sessionId, modeId });
+			}
+			await ask('session/set_model', { sessionId: opened.sessionId, modelId: options.model });
+			return opened.sessionId;
+		};
+		let sessionId = await open(/auto/i);
 		const promptStart = Date.now();
 		agent.setPromptStart(promptStart);
 		let reported = 0;
 		// One turn: the tokens the CLI reports for it add to the task's.
-		const prompt = async (text: string) => {
+		const prompt = async (text: string, to = sessionId): Promise<string> => {
 			let timer: ReturnType<typeof setTimeout> | undefined;
+			agent!.takeText();
 			const response = await Promise.race([
-				ask<{ stopReason: string; _meta?: unknown }>('session/prompt', { sessionId: session.sessionId, prompt: [{ type: 'text', text }] }),
+				ask<{ stopReason: string; _meta?: unknown }>('session/prompt', { sessionId: to, prompt: [{ type: 'text', text }] }),
 				new Promise<never>((_, reject) => timer = setTimeout(() => reject(new Error(`no end of turn after ${turnTimeoutMs} ms`)), turnTimeoutMs)),
 			]).finally(() => clearTimeout(timer));
 			turns++;
@@ -386,10 +446,32 @@ async function runTask(task: BenchTask, repo: string, options: BenchOptions, env
 			tokensOut += quota?.token_count?.output_tokens ?? 0;
 			reported += quota?.model_usage?.length ?? 0;
 			requests = Math.max(agent!.requests(), reported);
+			return agent!.takeText();
 		};
-		await prompt(task.prompt);
+		if (options.variant?.run) {
+			if (!options.runSteps) {
+				throw new Error('a Run variant needs the Run\'s steps: run it with scripts/bench-run.mts');
+			}
+			const check = task.check;
+			await options.runSteps({ key: task.key, prompt: task.prompt, baseSha: task.baseSha, repo, maxRounds: options.variant.checkRounds ?? benchRunRounds, signal: options.signal, log: options.log }, {
+				prompt: text => prompt(text),
+				read: async text => prompt(text, await open(/plan/i)),
+				fix: async text => {
+					sessionId = await open(/auto/i);
+					return prompt(text);
+				},
+				check: check && (async () => {
+					const ended = await runShell(check.command, repo, check.timeoutMs ?? 600_000, options.signal);
+					promptMs = Date.now() - promptStart;
+					return ended;
+				}),
+				state: state => { ran = state; },
+			});
+		} else {
+			await prompt(task.prompt);
+		}
 		// Verify's loop: while the repository's own check fails, its failure goes back to the agent, a bounded number of times.
-		for (let round = 0; task.check && round < (options.variant?.checkRounds ?? 0) && !options.signal?.aborted; round++) {
+		for (let round = 0; !options.variant?.run && task.check && round < (options.variant?.checkRounds ?? 0) && !options.signal?.aborted; round++) {
 			const check = await runShell(task.check.command, repo, task.check.timeoutMs ?? 600_000, options.signal);
 			promptMs = Date.now() - promptStart;
 			const failure = check.exitCode === 0 ? undefined : failurePrompt({ status: 'failed', tree: '', at: 0, runs: [check], protectedChanged: [] }, repo);
@@ -416,7 +498,9 @@ async function runTask(task: BenchTask, repo: string, options: BenchOptions, env
 	return {
 		key: task.key, model: options.model, completed: graderExit === 0, turns, requests, tokensIn, tokensOut,
 		firstTextMs: agent?.firstText() ?? null, wallMs: promptMs, graderMs: Date.now() - graderStart, graderExit,
-		changedFiles: changed, touchedByAuthorAlso: changed.filter(f => task.touchedFiles?.includes(f)), ...restored.length ? { protectedRestored: restored } : {}, stopReason, ...error ? { error } : {},
+		changedFiles: changed, touchedByAuthorAlso: changed.filter(f => task.touchedFiles?.includes(f)), ...restored.length ? { protectedRestored: restored } : {},
+		...ran ? { run: ran } : {},
+		stopReason, ...error ? { error } : {},
 	};
 }
 

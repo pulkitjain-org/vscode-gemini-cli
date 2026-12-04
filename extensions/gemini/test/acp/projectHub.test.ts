@@ -88,6 +88,16 @@ describe('ProjectHub', () => {
 		expect(started).toEqual([{ title: 'Review MR', brief: 'Review it', planFirst: true, byCoordinator: false, branch: 'gemini/review-mr', model: 'gemini-3.1-pro' }]);
 	});
 
+	it('starts a thread as a Run when the coordinator asks for one', async () => {
+		const { hub, started } = setup();
+		await hub.call(coordinator, 'start_thread', { title: 'Gift message', brief: 'Add the field', run: true });
+		await hub.call(coordinator, 'start_thread', { title: 'Why is it slow', brief: 'Find out', run: 'yes' });
+		expect(started).toEqual([
+			{ title: 'Gift message', brief: 'Add the field', planFirst: false, byCoordinator: true, run: true },
+			{ title: 'Why is it slow', brief: 'Find out', planFirst: false, byCoordinator: true },
+		]);
+	});
+
 	it('runs start_thread for the coordinator and returns at once', async () => {
 		const { hub, started, feed } = setup();
 		const result = await hub.call(coordinator, 'start_thread', { title: 'Mobile sizes', brief: 'Make the panel 85vh', planFirst: true });

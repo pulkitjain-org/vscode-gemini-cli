@@ -79,6 +79,20 @@ describe('AgentsModel', () => {
 		expect(reloaded.agent(fork.id)).toMatchObject({ forkedFrom: { agent: 't' }, project: { role: 'thread', coordinator: 'c', byCoordinator: false } });
 	});
 
+	it('lists a second reader under the agent whose changes it reads, across reloads, until that agent goes', () => {
+		const time = clock();
+		const model = new AgentsModel(undefined, time.now);
+		const workspace = model.addWorkspace('/work/shop').id;
+		model.addAgent(workspace, 'Refunds', undefined, 'p');
+		time.advance(10);
+		const reader = model.addAgent(workspace, 'Review of Refunds', undefined, 'r');
+		model.setReaderOf(reader.id, 'p');
+		const reloaded = new AgentsModel(model.snapshot());
+		const listed = [reloaded.readersOf('p').map(a => a.id), reloaded.listedUnder(reloaded.agent('r')!)?.id, reloaded.listedUnder(reloaded.agent('p')!)?.id];
+		reloaded.removeAgent('p');
+		expect([listed, reloaded.listedUnder(reloaded.agent('r')!)?.id]).toEqual([[['r'], 'p', undefined], undefined]);
+	});
+
 	it('adds a fork under its parent, on its own branch or in the folder it shares, across reloads', () => {
 		const time = clock();
 		const model = new AgentsModel(undefined, time.now);
@@ -141,6 +155,26 @@ describe('AgentsModel', () => {
 		reloaded.setThreadPending('t', { notes: ['Also the toggle'] });
 		reloaded.setThreadPending('t', { notes: [] });
 		expect(reloaded.agent('t')?.project).toEqual({ role: 'thread', coordinator: 'c', byCoordinator: true });
+	});
+
+	it('keeps a thread\'s report for its coordinator across a reload until its project has it', () => {
+		const model = new AgentsModel();
+		const workspace = model.addWorkspace('/work/api').id;
+		model.addAgent(workspace, 'Thread', undefined, 't', { role: 'thread', coordinator: 'c', byCoordinator: true });
+		model.addAgent(workspace, 'Alone', undefined, 'a');
+		let changes = 0;
+		model.onDidChange(() => changes++);
+		model.setThreadUnreported('t', 'Run ready.');
+		model.setThreadUnreported('t', 'Run ready.');
+		model.setThreadUnreported('a', 'Run ready.');
+		const reloaded = new AgentsModel(JSON.parse(JSON.stringify(model.snapshot())));
+		reloaded.setThreadUnreported('t', undefined);
+		expect({ changes, kept: model.agent('t')?.project, alone: model.agent('a')?.project, given: reloaded.agent('t')?.project }).toEqual({
+			changes: 1,
+			kept: { role: 'thread', coordinator: 'c', byCoordinator: true, unreported: 'Run ready.' },
+			alone: undefined,
+			given: { role: 'thread', coordinator: 'c', byCoordinator: true },
+		});
 	});
 
 	it('keeps change totals only while there are changes', () => {

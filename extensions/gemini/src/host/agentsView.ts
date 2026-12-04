@@ -300,6 +300,7 @@ export class AgentsView implements vscode.Disposable {
 			cleanUp: () => this.persistence.cleanUp(),
 			settingUp: id => this.projectAgents.isSettingUp(id),
 			setResolved: (id, resolved) => this.model.setThreadResolved(id, resolved),
+			setUnreported: (id, text) => this.model.setThreadUnreported(id, text),
 			setPendingNotes: (id, notes) => {
 				const role = this.model.agent(id)?.project;
 				this.model.setThreadPending(id, { ...role?.role === 'thread' ? role.pending : {}, notes });
@@ -626,8 +627,13 @@ export class AgentsView implements vscode.Disposable {
 	}
 
 	/** Removes an agent a team flow started, with its worktree folder and, with `deleteBranch`, its branch: Remove Reviewer and Checkout. */
-	removeTeamAgent(id: string, deleteBranch: boolean): Promise<void> {
-		return this.removal.removeAgentAndWorktree(id, deleteBranch);
+	async removeTeamAgent(id: string, deleteBranch: boolean): Promise<void> {
+		const reader = this.model.agent(id);
+		await this.removal.removeAgentAndWorktree(id, deleteBranch);
+		// A reader of an agent's changes was listed in a workspace made for that agent's folder: with the reader gone, so is its empty row.
+		if (reader?.readerOf && !this.model.agent(id) && !this.model.agents.some(a => a.workspaceId === reader.workspaceId)) {
+			this.model.removeWorkspace(reader.workspaceId);
+		}
 	}
 
 	/**
@@ -682,10 +688,12 @@ export class AgentsView implements vscode.Disposable {
 	readChanges: ((of: LocalChanges) => Promise<void>) | undefined;
 	/** For a Run: a second reader reads agent `id`'s changes, and its findings come back (`Reviews.readFor`). */
 	readFor: Reviews['readFor'] | undefined;
+	/** For a Run that ended while its reader read (`Reviews.endReadingFor`). */
+	endReadingFor: Reviews['endReadingFor'] | undefined;
 
 	/** Starts a reader in Plan mode in `folder`; `plan` is false when the mode did not take. */
-	startReader(folder: string, title: string): Promise<{ readonly id: string; readonly plan: boolean }> {
-		return this.starts.startReader(folder, title);
+	startReader(folder: string, title: string, of?: { readonly agent?: string; readonly quiet?: boolean }): Promise<{ readonly id: string; readonly plan: boolean }> {
+		return this.starts.startReader(folder, title, of);
 	}
 
 	/**
@@ -760,6 +768,15 @@ export class AgentsView implements vscode.Disposable {
 
 	verifyView(id: string): VerifyView | undefined {
 		return this.features.verifyView(id);
+	}
+
+	/** The Runs cut off at a step GeminiCode drives, for Home's Resume. */
+	cutOffRuns(): ReturnType<AgentFeatures['cutOffRuns']> {
+		return this.features.cutOffRuns();
+	}
+
+	resumeRun(id: string): Promise<void> {
+		return this.features.resumeRun(id);
 	}
 
 	/** The card of agent `id`'s Run, for its Changes panel. */

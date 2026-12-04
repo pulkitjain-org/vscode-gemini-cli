@@ -158,8 +158,8 @@ export class AgentTree implements vscode.TreeDataProvider<AgentTreeNode>, vscode
 		if (node.kind === 'archive' && node.workspace) {
 			return this.rowsOf(node.workspace.id).archived.map(record => this.agentNode(record, node.folder));
 		}
-		if (node.kind === 'agent' && !node.record.project) {
-			// Its forks, under it.
+		if (node.kind === 'agent' && node.record.project?.role !== 'coordinator') {
+			// Its forks, and the second readers of its changes, under it. A thread's forks are threads of its project: only its readers are under it.
 			return this.forksOf(node.record).map(record => {
 				const agent: AgentNode = { kind: 'agent', record, folder: agentFolder(record, this.model.workspace(record.workspaceId)?.folder ?? node.folder) };
 				this.agentNodes.set(record.id, agent);
@@ -207,8 +207,8 @@ export class AgentTree implements vscode.TreeDataProvider<AgentTreeNode>, vscode
 					const folder = this.model.workspace(coordinator.workspaceId)?.folder ?? node.folder;
 					return this.agentNodes.get(coordinator.id) ?? { kind: 'agent', record: coordinator, folder };
 				}
-				const parent = this.model.parentOf(record);
-				if (parent && !parent.project) {
+				const parent = this.model.listedUnder(record);
+				if (parent && (!parent.project || record.readerOf === parent.id)) {
 					const folder = this.model.workspace(parent.workspaceId)?.folder ?? node.folder;
 					return this.agentNodes.get(parent.id) ?? { kind: 'agent', record: parent, folder: agentFolder(parent, folder) };
 				}
@@ -249,7 +249,10 @@ export class AgentTree implements vscode.TreeDataProvider<AgentTreeNode>, vscode
 		const open = (vscode.workspace.workspaceFolders ?? []).filter(f => f.uri.scheme === 'file').map(f => f.uri.fsPath);
 		const nodes: WorkspaceNode[] = open.map(folder => ({ kind: 'workspace', folder, record: this.model.workspaceFor(folder), current: true }));
 		for (const record of this.model.workspaces) {
-			if (!nodes.some(n => n.record?.id === record.id)) {
+			// The folder of an agent's copy, there only for the readers of that agent's changes: they are listed under the agent.
+			const agents = this.model.agents.filter(a => a.workspaceId === record.id);
+			const readersOnly = agents.length > 0 && agents.every(a => { const read = a.readerOf ? this.model.agent(a.readerOf) : undefined; return !!read && read.workspaceId !== record.id; });
+			if (!readersOnly && !nodes.some(n => n.record?.id === record.id)) {
 				nodes.push({ kind: 'workspace', folder: record.folder, record, current: false });
 			}
 		}
@@ -356,7 +359,7 @@ export class AgentTree implements vscode.TreeDataProvider<AgentTreeNode>, vscode
 
 	/** An agent's forks, most recently used first, as a workspace lists its agents. */
 	private forksOf(record: AgentRecord): AgentRecord[] {
-		return [...this.model.forksOf(record.id)].sort((a, b) => b.updatedAt - a.updatedAt);
+		return [...record.project ? [] : this.model.forksOf(record.id), ...this.model.readersOf(record.id)].sort((a, b) => b.updatedAt - a.updatedAt);
 	}
 
 	private async workspaceItem(node: WorkspaceNode): Promise<vscode.TreeItem> {
@@ -379,7 +382,7 @@ export class AgentTree implements vscode.TreeDataProvider<AgentTreeNode>, vscode
 		const { record } = node;
 		const live = this.live.get(record.id);
 		const coordinator = record.project?.role === 'coordinator';
-		const threads = coordinator ? this.model.threadsOf(record.id).length : record.project ? 0 : this.model.forksOf(record.id).length;
+		const threads = coordinator ? this.model.threadsOf(record.id).length : (record.project ? 0 : this.model.forksOf(record.id).length) + this.model.readersOf(record.id).length;
 		const item = new vscode.TreeItem(record.title, threads ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.None);
 		// The id changes with the expander, so a project that gets its first thread, or an agent its first fork, opens.
 		item.id = `agent:${record.id}${threads ? ':threads' : ''}`;

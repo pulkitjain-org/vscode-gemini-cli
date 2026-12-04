@@ -125,7 +125,7 @@ export class Reviews implements vscode.Disposable {
 	 * changes in a repository's folder: the one in progress where it was
 	 * left, else a new one, whose reader starts in Plan mode.
 	 */
-	async openLocal(of: LocalChanges): Promise<void> {
+	async openLocal(of: LocalChanges, quiet = false): Promise<void> {
 		const project = localProject(of);
 		const store = this.deps.tools.reviews;
 		if (this.sessions.has(reviewKey(project, 1)) || await store.get(project, 1)) {
@@ -143,8 +143,11 @@ export class Reviews implements vscode.Disposable {
 			return;
 		}
 		const session = this.add(new (this.chunk().ReviewSession)(await store.save(start), this.deps));
+		session.quiet = quiet;
 		this.changed();
-		await session.show();
+		if (!quiet) {
+			await session.show();
+		}
 		try {
 			await session.load();
 			await session.startReviewer();
@@ -160,24 +163,30 @@ export class Reviews implements vscode.Disposable {
 	async readFor(agent: string): Promise<{ readonly tree?: string; readonly read: boolean; readonly findings: SavedReview['draft']['comments']; end(): Promise<void> } | undefined> {
 		const project = localProject({ agent });
 		const key = reviewKey(project, 1);
-		const end = async () => {
-			const live = this.sessions.get(key);
-			const reader = live?.agentId ?? this.saved.find(r => r.project === project && r.iid === 1)?.agentId;
-			if (reader) {
-				this.endedReviewers.set(key, reader);
-			}
-			this.sessions.delete(key);
-			await (live ? live.end(true) : this.deps.tools.reviews.remove(project, 1));
-			await this.reload();
-			await this.removeReviewer(project, 1).catch(() => false);
-		};
+		const end = () => this.endReadingFor(agent);
 		// An earlier reading is of an earlier version of the files.
 		if (this.sessions.has(key) || await this.deps.tools.reviews.get(project, 1)) {
 			await end();
 		}
-		await this.openLocal({ agent });
+		// In the background: the Run's card offers the findings, and the reader's row is under the agent's.
+		await this.openLocal({ agent }, true);
 		const review = this.sessions.get(key)?.review;
 		return review && { ...review.refs ? { tree: review.refs.headSha } : {}, read: review.state === 'ready', findings: review.draft.comments, end };
+	}
+
+	/** Ends the review of agent `agent`'s changes, read or still being read, and removes its reader, without a word: End Run, and a Run's next reading. */
+	async endReadingFor(agent: string): Promise<void> {
+		const project = localProject({ agent });
+		const key = reviewKey(project, 1);
+		const live = this.sessions.get(key);
+		const reader = live?.agentId ?? this.saved.find(r => r.project === project && r.iid === 1)?.agentId;
+		if (reader) {
+			this.endedReviewers.set(key, reader);
+		}
+		this.sessions.delete(key);
+		await (live ? live.end(true) : this.deps.tools.reviews.remove(project, 1));
+		await this.reload();
+		await this.removeReviewer(project, 1).catch(() => false);
 	}
 
 	/** The review of merge request `iid` in progress, if any. */
