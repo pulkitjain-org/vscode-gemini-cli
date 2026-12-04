@@ -38,7 +38,8 @@ describe('AgentChanges', () => {
 		const cliFolder = path.resolve('/home/.gemini/tmp');
 		const plan = path.join(cliFolder, 'app', 'session', 'plans', 'plan.md');
 		const changes = new AgentChanges(root, cliFolder);
-		changes.record([{ path: plan, oldText: null, newText: '# Plan' }, { path: file('a.ts'), oldText: 'x', newText: 'y' }]);
+		// Whether any edit was to the work itself: a turn that only wrote its plan changed nothing to check.
+		expect([changes.record([{ path: plan, oldText: null, newText: '# Plan' }]), changes.record([]), changes.record([{ path: plan, oldText: null, newText: '# Plan' }, { path: file('a.ts'), oldText: 'x', newText: 'y' }])]).toEqual([false, false, true]);
 		const restored = new AgentChanges(root, cliFolder);
 		let fired = 0;
 		restored.onDidChange(() => fired++);

@@ -22,7 +22,7 @@ import type { InstantAnswer } from './permissions';
  * Sent with each Plan mode turn, so the model ends its turn with the plan
  * rather than asking the CLI, which GeminiCode would decline.
  */
-export const planModeNote = 'You are in Plan mode. The user approves your plan with the Approve Plan button under your reply, so do not call exit_plan_mode: write the plan, then end your turn.';
+export const planModeNote = 'You are in Plan mode. The user approves your plan with the Approve Plan button under your reply, so do not call exit_plan_mode: write the plan, then end your turn. If carrying out the plan means changing tests that already exist, end the plan with a section headed "Tests to change" that lists each of those test files, one path a line from the repository\'s top folder, with why the task changes what it should expect. Approving the plan lets you change those test files and no other.';
 
 const planApprovalPrefix = 'Requesting plan approval for:';
 /** The title GeminiCode gives the step, which a later update without a title of its own keeps. */

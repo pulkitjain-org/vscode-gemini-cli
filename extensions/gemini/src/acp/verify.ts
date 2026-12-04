@@ -61,6 +61,53 @@ export interface VerifyResult {
 	readonly outsideTests?: readonly string[];
 	/** Test First, after approval: the approved test files the agent changed. */
 	readonly approvedTouched?: readonly string[];
+	/** The protected files whose changes the user accepted (Accept Test Changes) and that are as accepted still; one changed since is in `approvedTouched`. */
+	readonly accepted?: readonly string[];
+	/** The protected files the agent changed that its approved plan named: they are checked as it left them. */
+	readonly plannedChanged?: readonly string[];
+}
+
+/**
+ * The agent's changes to protected files that are the user's word, kept on
+ * its record. Accept Test Changes: `files` as `tree` holds them are the
+ * originals from then on, as Test First's approved tests are, so a file
+ * changed again is protected again. `planned`: the files the plan the user
+ * approved said it must change, which are not put back.
+ */
+export interface AcceptedTests {
+	readonly files?: readonly string[];
+	readonly tree?: string;
+	readonly planned?: readonly string[];
+}
+
+export function isAcceptedTests(value: unknown): value is AcceptedTests {
+	const o = value as AcceptedTests | undefined;
+	const strings = (list: unknown) => list === undefined || (Array.isArray(list) && list.every(each => typeof each === 'string'));
+	return !!o && typeof o === 'object' && strings(o.files) && strings(o.planned) && (o.tree === undefined || typeof o.tree === 'string');
+}
+
+/**
+ * The existing test files a plan says it must change: what each line under
+ * its "Tests to change" heading starts with, relative to the repository's
+ * top folder. A line of prose gives a word that is no file, which the
+ * caller drops with every path that is not a protected file. The section
+ * ends at the next heading.
+ */
+export function plannedTests(plan: string): string[] {
+	const lines = plan.split('\n');
+	const start = lines.findIndex(line => /^[\s#*_]*tests to change\b/i.test(line));
+	const files: string[] = [];
+	for (const line of start < 0 ? [] : lines.slice(start + 1)) {
+		if (/^\s*#/.test(line) || files.length >= 50) {
+			break;
+		}
+		// A list item, or a bare line: asked for one path a line, a model writes it either way.
+		const file = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?[`*_]*([^\s`*:,]+)/.exec(line)?.[1].replace(/^\.?\//, '');
+		if (file && !files.includes(file)) {
+			files.push(file);
+		}
+	}
+	return files;
 }
 
 export function allPassed(runs: readonly CheckRun[]): boolean {
@@ -94,6 +141,8 @@ export function verifyForReview(result: VerifyResult, maxLines = 20): string | u
 			: result.status === 'weakened' ? `Weakened: the checks pass with the agent's changes to protected files and fail with the originals (\`${failed?.command ?? ''}\`, exit ${failed?.exitCode ?? ''}).`
 				: `Failed: \`${failed?.command ?? ''}\` exited ${failed?.exitCode ?? ''}.`,
 		...result.protectedChanged.length ? [`Protected files it changed: ${result.protectedChanged.join(', ')}.`] : [],
+		...result.accepted?.length ? [`The user read and accepted its changes to these tests, so do not ask for them to be put back: ${result.accepted.join(', ')}.`] : [],
+		...result.plannedChanged?.length ? [`It changed these tests, which the plan the user approved said it would. Read whether each change is one the task asks for: ${result.plannedChanged.join(', ')}.`] : [],
 		...failed ? ['The end of its output:', ...failed.lines.slice(-maxLines)] : [],
 	].join('\n');
 }

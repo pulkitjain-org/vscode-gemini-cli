@@ -18,6 +18,7 @@ import type { TestFirstState } from '../../acp/testFirst';
 import type { TestSummary } from '../../acp/testReport';
 import { failedRun, runSeconds, type GoalState, type VerifyResult } from '../../acp/verify';
 import type { VerifyView } from '../panelProtocol';
+import { testActions } from './testActions';
 
 export interface VerifyEntry {
 	/** The checks that run: the repository's, or the command the user gave as a goal. */
@@ -186,6 +187,8 @@ export class AgentVerifyState {
 		const details = [
 			...entry.stale ? [result.status === 'passed' ? vscode.l10n.t("Checks passed on an earlier version: the agent changed files since.") : vscode.l10n.t("This is an earlier version: the agent changed files since.")] : [],
 			...result.status === 'weakened' ? [vscode.l10n.t("It changed: {0}", result.protectedChanged.join(', '))] : [],
+			...result.accepted?.length ? [vscode.l10n.t("You accepted its changes to: {0}.", names(result.accepted))] : [],
+			...result.plannedChanged?.length ? [vscode.l10n.t("It changed tests the plan you approved named: {0}.", names(result.plannedChanged))] : [],
 			...result.status !== 'weakened' && result.approvedTouched?.length ? [vscode.l10n.t("It changed the approved tests: {0}.", names(result.approvedTouched))] : [],
 			// Where the approved tests ran as approved, that pass is the one that counts.
 			...testDetails(result.originalTests ?? result.tests, result.status !== 'passed'),
@@ -197,6 +200,7 @@ export class AgentVerifyState {
 			state: result.status, text, ...details.length ? { detail: details.join(' ') } : {},
 			actions: [
 				...result.status !== 'passed' ? [{ id: 'send' as const, label: vscode.l10n.t("Send Failures to Agent"), tip: vscode.l10n.t("Sends the failing command, its exit code and the end of its output to the agent") }] : [],
+				...result.status === 'weakened' || result.accepted?.length || result.plannedChanged?.length ? testActions(result.status === 'weakened') : [],
 				{ id: 'run', label: vscode.l10n.t("Run Again") }, output,
 			],
 			goal,

@@ -126,7 +126,9 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// An open merge request review (reviewSession.ts with what only it uses of reviewDraft.ts, teamFlowLogic.ts and
 	// releaseMerge.ts), about 33 KB, moved to dist/review.js, loaded when the first review opens: about 962 KB, and the
 	// budget came down with it.
-	'dist/extension.js': 975_000,
+	// Accept Test Changes and the tests a plan names (the two buttons on the checks' card, what a Plan mode turn is told,
+	// and the record of what was accepted) added about 2 KB where 1 KB was left: the budget went up by 1 KB for them.
+	'dist/extension.js': 976_000,
 	// The agent's connection with the ACP SDK and zod (English messages only), and the benchmark's own ACP client,
 	// about 254 KB (src/connection.ts), loaded when the first agent process starts, seconds after activation.
 	// ACP SDK 2.7.0 took it to about 154 KB.
@@ -185,7 +187,9 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// Removing an agent (agentRemoval.ts: Remove's dialogs, a project's threads, a workspace's row), about 7.5 KB, moved here from
 	// dist/extension.js, which had 1.5 KB left; ending a session, which every closed tab does, stayed there (agentStop.ts).
 	// Runs (agentRun.ts, agentRunView.ts, run.ts) added about 9 KB: about 99 KB, and the budget went up by 6 KB for them.
-	'dist/agentWork.js': 102_000,
+	// Accept Test Changes and the tests a plan names (agentVerify.ts, verifyRun.ts, the Run's card and report) added about
+	// 3.3 KB where 0.7 KB was left: the budget went up by 3 KB for them.
+	'dist/agentWork.js': 105_000,
 	// A merge request's review once it is open, about 50 KB, loaded when the first one opens (src/review.ts):
 	// reviewSession.ts with the draft's logic, the reviewer's prompts and its own copies of the git helpers. It moved
 	// out of dist/extension.js, which was within 6 KB of its budget; what review both ways (Phase 2) adds lands here.

@@ -23,7 +23,7 @@ import { stopProcessGroup } from './processStop';
 import { OutputTail } from './runCommands';
 import { testFirstRef, type TestFirstState } from './testFirst';
 import { maxReportBytes, parseJUnit, summarizeTests, type TestCase } from './testReport';
-import { allPassed, verifyStatus, type CheckRun, type VerifyResult } from './verify';
+import { allPassed, verifyStatus, type AcceptedTests, type CheckRun, type VerifyResult } from './verify';
 import { changedFiles, snapshotTree } from './worktreeApply';
 
 /** How long one command may run before it is stopped: a hung test run must not hold an agent's result forever. */
@@ -146,6 +146,8 @@ export interface VerifyOptions {
 	readonly report?: readonly string[];
 	/** The agent was started with Test First: before approval there is one pass, which should fail; after it, the approved tests are the originals of their files. */
 	readonly testFirst?: TestFirstState;
+	/** The test changes the user accepted, and the tests the approved plan named (verify.ts). */
+	readonly accepted?: AcceptedTests;
 	readonly signal?: AbortSignal;
 	readonly onOutput?: (text: string) => void;
 	readonly timeoutMs?: number;
@@ -206,7 +208,10 @@ export async function verifyFolder(options: VerifyOptions): Promise<VerifyResult
 			...cases ? { tests: summarizeTests(cases, { newFiles: testFiles }) } : {},
 		};
 	}
-	const approved = testFirst?.stage === 'approved' && testFirst.tree ? { base: testFirst.tree, files: testFirst.files ?? [] } : undefined;
+	// What the user accepted holds the approved tests too, as they were then: the later word counts.
+	const accepted = options.accepted;
+	const approved = accepted?.tree ? { base: accepted.tree, files: accepted.files ?? [] }
+		: testFirst?.stage === 'approved' && testFirst.tree ? { base: testFirst.tree, files: testFirst.files ?? [] } : undefined;
 	let approvedTouched: string[] = [];
 	let overlaySkipped: string | undefined;
 	if (approved && !signal?.aborted) {
@@ -218,7 +223,10 @@ export async function verifyFolder(options: VerifyOptions): Promise<VerifyResult
 		}
 	}
 	// The approved tests are new since the base: put back as the base has them, they would be deleted.
-	const fromBase = protectedAmong(changed, options.protected).filter(file => !approved?.files.includes(file));
+	const unapproved = protectedAmong(changed, options.protected).filter(file => !approved?.files.includes(file));
+	// The tests the approved plan named are the agent's to change: they are not put back.
+	const plannedChanged = unapproved.filter(file => accepted?.planned?.includes(file));
+	const fromBase = unapproved.filter(file => !plannedChanged.includes(file));
 	// As before Test First: a run that failed says nothing of the protected files, but always which approved tests were touched.
 	const protectedChanged = allPassed(runs) ? [...fromBase, ...approvedTouched] : approvedTouched;
 	let originalRuns: CheckRun[] | undefined;
@@ -251,6 +259,8 @@ export async function verifyFolder(options: VerifyOptions): Promise<VerifyResult
 		...cases ? { tests: summarizeTests(cases, named) } : {},
 		...originalCases ? { originalTests: summarizeTests(originalCases, named) } : {},
 		...approved ? { approvedTouched } : {},
+		...accepted?.tree ? { accepted: (accepted.files ?? []).filter(file => !testFirst?.files?.includes(file) && !approvedTouched.includes(file)) } : {},
+		...plannedChanged.length ? { plannedChanged } : {},
 	};
 }
 
@@ -260,7 +270,8 @@ export async function verifyFolder(options: VerifyOptions): Promise<VerifyResult
  * that holds them is kept by a ref named after the agent's `branch`
  * (`testFirstRef`), so a later run can put them back however long the work
  * takes; removing the branch removes it. `files` is empty when it wrote
- * none, and then nothing is kept.
+ * none, and then nothing is kept. Accept Test Changes keeps an agent's
+ * changes to the tests that were there before in the same way.
  */
 export async function approveTests(folder: string, base: string, patterns: readonly string[], branch?: string): Promise<{ readonly files: string[]; readonly tree: string }> {
 	const top = String(await git(folder, ['rev-parse', '--show-toplevel'])).trim();

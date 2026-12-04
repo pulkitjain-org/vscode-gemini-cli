@@ -81,6 +81,38 @@ describe('running a repository\'s checks', () => {
 		expect([result.status, result.protectedChanged, result.originalRuns?.map(run => run.lines)]).toEqual(['passed', ['test/check.sh'], [['ok']]]);
 	});
 
+	it('holds the code to a changed test once the user accepted it, and protects it again when it changes after', async () => {
+		// The task changes what the total should be: the agent changed the test to expect 3, and the code to match.
+		const expects3 = 'test "$(cat total.txt)" = 3 || { echo "expected 3, got $(cat total.txt)"; exit 1; }\necho ok\n';
+		await fs.writeFile(path.join(repo, 'test', 'check.sh'), expects3);
+		await fs.writeFile(path.join(repo, 'total.txt'), '3\n');
+		expect((await verify()).status).toBe('weakened');
+		const { files, tree } = await approveTests(repo, base, defaultProtected(), 'agent-total');
+		const accepted = { files, tree };
+		const passed = await verify({ accepted });
+		// Accepted, and unchanged since: one pass, on the tests as they are.
+		expect([passed.status, passed.protectedChanged, passed.originalRuns, passed.accepted, passed.approvedTouched]).toEqual(['passed', [], undefined, ['test/check.sh'], []]);
+		// Changed again to pass whatever the total is: it is put back as accepted, and the code no longer holds.
+		await fs.writeFile(path.join(repo, 'test', 'check.sh'), 'echo ok\n');
+		await fs.writeFile(path.join(repo, 'total.txt'), '4\n');
+		const again = await verify({ accepted });
+		// It is no longer among the accepted: what the user accepted is not what is there.
+		expect([again.status, again.protectedChanged, again.accepted, again.originalRuns?.map(run => [run.exitCode, run.lines])]).toEqual(['weakened', ['test/check.sh'], [], [[1, ['expected 3, got 4']]]]);
+	});
+
+	it('leaves a test the approved plan named as the agent changed it, and no other', async () => {
+		await fs.writeFile(path.join(repo, 'test', 'other.sh'), 'echo other\n');
+		await commitAll(repo, 'Another test');
+		const from = String(await git(repo, ['rev-parse', 'HEAD'])).trim();
+		await fs.writeFile(path.join(repo, 'test', 'check.sh'), 'echo ok\n');
+		const planned = await verify({ base: from, accepted: { planned: ['test/check.sh'] } });
+		expect([planned.status, planned.protectedChanged, planned.plannedChanged, planned.originalRuns, planned.accepted]).toEqual(['passed', [], ['test/check.sh'], undefined, undefined]);
+		// A test the plan did not name is still put back for a second pass, and the named one is not: put back, it would fail.
+		await fs.writeFile(path.join(repo, 'test', 'other.sh'), 'echo changed\n');
+		const other = await verify({ base: from, accepted: { planned: ['test/check.sh'] } });
+		expect([other.status, other.protectedChanged, other.plannedChanged, other.originalRuns?.map(run => run.exitCode)]).toEqual(['passed', ['test/other.sh'], ['test/check.sh'], [0]]);
+	});
+
 	it('runs the second pass with what git ignores, and without a test the agent added', async () => {
 		await fs.writeFile(path.join(repo, 'total.txt'), '2\n');
 		await fs.writeFile(path.join(repo, 'test', 'extra.sh'), 'echo extra\n');

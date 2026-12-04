@@ -66,6 +66,12 @@ export class PermissionBroker {
 	roots: (() => readonly string[]) | undefined;
 	/** The shell command prefixes allowed for this session. */
 	readonly approvals = new SessionApprovals(() => ({ roots: this.roots?.() ?? [] }));
+	/**
+	 * What the user allowed for the session other than shell commands, by `sessionKey`. The CLI keeps such an
+	 * allowance with its session and forgets it with the next one, and an agent's work can go through several
+	 * (a Run's steps): GeminiCode answers the repeats, as it does a shell prefix's.
+	 */
+	private readonly allowed = new Set<string>();
 	/** Answers some requests at once, such as a project coordinator's (see projectMcp.ts). */
 	answerAtOnce: ((request: acp.RequestPermissionRequest) => InstantAnswer | undefined) | undefined;
 	/** Says which requests are in the confirm class: always a card, with Allow once and Reject only. */
@@ -95,6 +101,13 @@ export class PermissionBroker {
 			this.onDidChangeEmitter.fire({ kind: 'allowed', permission: { id: newPermissionId(), request }, outcome });
 			return Promise.resolve({ outcome });
 		}
+		const key = sessionKey(request);
+		// Only what the CLI itself would no longer ask in the session it was allowed in: a request with no such option always asks.
+		if (key && once && this.allowed.has(key) && request.options.some(isSessionOption)) {
+			const outcome: acp.RequestPermissionOutcome = { outcome: 'selected', optionId: once.optionId };
+			this.onDidChangeEmitter.fire({ kind: 'allowed', permission: { id: newPermissionId(), request }, outcome });
+			return Promise.resolve({ outcome });
+		}
 		const prefixes = command === undefined ? undefined : this.approvals.prefixesOf(command);
 		return this.ask(withPermanentScope(withApprovalLabels(request, prefixes)), false, prefixes);
 	}
@@ -117,6 +130,10 @@ export class PermissionBroker {
 		}
 		const command = shellCommand(entry.permission.request);
 		const recorded = command !== undefined && option.kind === 'allow_always' ? this.approvals.approve(command) : undefined;
+		const key = isSessionOption(option) ? sessionKey(entry.permission.request) : undefined;
+		if (key) {
+			this.allowed.add(key);
+		}
 		const chosen: acp.RequestPermissionOutcome = { outcome: 'selected', optionId };
 		// GeminiCode answers the session's repeats of the prefixes it recorded. The CLI is told
 		// "once": its own session rule would cover the whole program (`npx`), not the prefix (`npx vitest`).
@@ -181,6 +198,21 @@ export function shellCommand(request: acp.RequestPermissionRequest): string | un
 		return input.command;
 	}
 	return typeof request.toolCall.title === 'string' ? request.toolCall.title : undefined;
+}
+
+/**
+ * What "Allow for this session" on a request other than a shell command covers: every edit, as the CLI's own
+ * session allowance does, or the one tool, skill or file the request names by its title.
+ */
+function sessionKey(request: acp.RequestPermissionRequest): string | undefined {
+	const { kind, title } = request.toolCall;
+	if (kind === 'execute') {
+		return undefined;
+	}
+	if (kind === 'edit') {
+		return 'edit';
+	}
+	return typeof title === 'string' && title ? `${kind ?? 'other'}:${title}` : undefined;
 }
 
 /** The request with only its allow-once and reject options, for the confirm class. */

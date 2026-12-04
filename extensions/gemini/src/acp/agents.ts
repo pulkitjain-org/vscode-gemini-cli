@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { isRunPhase, type RunPhase } from './runPhase';
 import { isRunState, type RunState } from './run';
 import { isTestFirstState, type TestFirstState } from './testFirst';
+import { isAcceptedTests, type AcceptedTests } from './verify';
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import type { ChangeTotals } from './agentChanges';
@@ -54,6 +55,8 @@ export interface AgentRecord {
 	readonly phase?: RunPhase;
 	/** Started on a ticket with Test First: where it stands (testFirst.ts). */
 	readonly testFirst?: TestFirstState;
+	/** Its changes to tests that the user accepted, and the tests its approved plan named (verify.ts). */
+	readonly acceptedTests?: AcceptedTests;
 	/** Started as a Run: its step, where it stopped and what it has to show (run.ts). */
 	readonly run?: RunState;
 	/** The agent whose changes this one reads as a second reader, which it is listed under. */
@@ -575,6 +578,10 @@ export class AgentsModel {
 		this.update(id, a => ({ ...a, testFirst }));
 	}
 
+	setAcceptedTests(id: string, acceptedTests: AcceptedTests): void {
+		this.update(id, a => ({ ...a, acceptedTests }));
+	}
+
 	/** Keeps the model the user picked in a project's chat, so the coordinator reopens on it. */
 	setCoordinatorModel(id: string, model: string): void {
 		const project = this.agent(id)?.project;
@@ -775,6 +782,7 @@ function isAgentRecord(value: unknown): value is AgentRecord {
 		&& (a.repos === undefined || (Array.isArray(a.repos) && a.repos.every(r => typeof r?.key === 'string' && typeof r.folder === 'string' && typeof r.repository === 'string' && typeof r.branch === 'string')))
 		&& (a.forkedFrom === undefined || (typeof a.forkedFrom.agent === 'string' && typeof a.forkedFrom.at === 'number' && (a.forkedFrom.sharedFolder === undefined || (typeof a.forkedFrom.sharedFolder === 'string' && path.isAbsolute(a.forkedFrom.sharedFolder)))))
 		&& (a.testFirst === undefined || isTestFirstState(a.testFirst))
+		&& (a.acceptedTests === undefined || isAcceptedTests(a.acceptedTests))
 		&& (a.run === undefined || isRunState(a.run))
 		&& (a.readerOf === undefined || typeof a.readerOf === 'string')
 		&& (a.phase === undefined || isRunPhase(a.phase))

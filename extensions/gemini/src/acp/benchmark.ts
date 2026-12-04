@@ -84,6 +84,8 @@ export interface BenchRun {
 	/** Findings sent to a fix round, and those left open at the end. */
 	readonly sent: number;
 	readonly open: number;
+	/** What each reading raised, a line a finding: "2 sent: Bug: title (file:12)". Kept so a Run that went wrong can be read afterwards. */
+	readonly findings?: readonly string[];
 }
 
 /** The rounds a Run variant allows when it names none: `gemini.verify.maxRounds`'s default. */

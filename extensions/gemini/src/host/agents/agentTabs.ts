@@ -420,12 +420,12 @@ export class AgentTabs implements vscode.Disposable {
 	}
 
 	/** Opens the agent's changes in the multi-diff editor, starting it to read them if needed. */
-	async openChanges(id: string): Promise<void> {
+	async openChanges(id: string, only?: readonly string[]): Promise<void> {
 		// The agent's tab in front first: its changes go in its own side group, which shows only with it, so never beside Home.
 		await this.open(id);
 		const source = this.changesSource(id);
 		if (source) {
-			await this.host.changesView.openAll(source);
+			await this.host.changesView.openAll(source, only);
 		}
 	}
 

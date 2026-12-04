@@ -277,7 +277,8 @@ export class AgentTree implements vscode.TreeDataProvider<AgentTreeNode>, vscode
 		if (coordinators(this.model).map(record => record.id).join('\n') !== this.sharedFor) {
 			void this.loadSharedProjects();
 		}
-		const rows = (ids ?? []).map(id => this.agentNodes.get(id));
+		// A reader's row changed: the row of the agent it reads for says when the reader needs the user.
+		const rows = (ids ?? []).flatMap(id => [id, this.model.agent(id)?.readerOf]).filter((id): id is string => !!id).map(id => this.agentNodes.get(id));
 		if (!ids || rows.some(node => !node)) {
 			this.agentNodes.clear();
 			this.onDidChangeTreeDataEmitter.fire(undefined);
@@ -390,7 +391,11 @@ export class AgentTree implements vscode.TreeDataProvider<AgentTreeNode>, vscode
 		const changes = live?.changes.totals ?? record.changes;
 		const state = agentState(record, live);
 		// A Run's step comes first: it says what the agent's row is waiting on.
-		item.description = record.run ? `${runLabel(record.run)}, ${rowMeta(record, live, state.kind, changes)}` : rowMeta(record, live, state.kind, changes);
+		// Its reader reads in the background with no tab: when the reader waits on the user, this row is where they look.
+		const readerWaits = record.run?.step === 'review' && this.model.readersOf(record.id).some(reader => agentState(reader, this.live.get(reader.id)).kind === 'waiting');
+		item.description = record.run
+			? `${runLabel(record.run)}, ${readerWaits ? vscode.l10n.t("its reader needs you") : rowMeta(record, live, state.kind, changes)}`
+			: rowMeta(record, live, state.kind, changes);
 		item.iconPath = coordinator && (state.kind === 'idle' || state.kind === 'stopped') ? new vscode.ThemeIcon('comment-discussion') : state.icon;
 		const parent = this.model.parentOf(record);
 		const where = record.worktree

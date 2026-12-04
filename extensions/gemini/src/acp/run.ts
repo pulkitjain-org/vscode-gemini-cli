@@ -52,6 +52,9 @@ export interface RunChecks {
 	readonly tests?: { readonly passed: number; readonly failed: number };
 	/** Test First: of the tests that failed when they were approved, how many pass now and how many still fail or are in no report. */
 	readonly named?: { readonly passed: number; readonly failed: number };
+	/** How many test files that were there before were changed with the user's word: accepted as changed, or named by the plan the user approved. */
+	readonly accepted?: number;
+	readonly planned?: number;
 }
 
 /** One pass of the second reader. */
@@ -214,17 +217,20 @@ export function runReport(run: RunState): string {
 			: checks.status === 'passed' ? `Checks passed (${checks.commands?.join(' && ') ?? 'the repository\'s'}).`
 				: checks.status === 'weakened' ? 'The checks pass only with the thread\'s own changes to the tests.'
 					: `Checks failed (${checks.commands?.join(' && ') ?? 'the repository\'s'}).`;
+	const count = (n: number) => `${n} test ${n === 1 ? 'file' : 'files'} that ${n === 1 ? 'was' : 'were'} there before`;
+	const tests = `${checks?.accepted ? ` The user accepted its changes to ${count(checks.accepted)}.` : ''}${checks?.planned ? ` It changed ${count(checks.planned)}, as the plan the user approved said it would.` : ''}`;
 	const open = openFindings(run);
+	const sent = sentFindings(run);
 	const read = run.readings?.length
-		? ` A second agent read the changes ${run.readings.length === 1 ? 'once' : `${run.readings.length} times`}: ${sentFindings(run)} findings were sent back and fixed${open.length ? `, and ${open.length} are left for the user: ${open.slice(0, 5).map(findingLine).join('; ')}` : ', none are left'}.`
+		? ` A second agent read the changes ${run.readings.length === 1 ? 'once' : `${run.readings.length} times`}: ${sent ? `${sent} ${sent === 1 ? 'finding was' : 'findings were'} sent back and fixed` : 'it sent nothing back to fix'}${open.length ? `, and ${open.length} ${open.length === 1 ? 'is' : 'are'} left for the user: ${open.slice(0, 5).map(findingLine).join('; ')}` : sent ? ', none are left' : ''}.`
 		: '';
 	const why: Readonly<Record<RunStop, string>> = {
-		checks: 'the checks still fail', limit: 'the second reader still finds faults after the last fix round allowed', unchanged: 'the last fix round changed no file',
+		checks: run.checks?.status === 'weakened' ? 'the checks pass only with changes to tests that were there before, which are the user\'s to accept' : 'the checks still fail', limit: 'the second reader still finds faults after the last fix round allowed', unchanged: 'the last fix round changed no file',
 		reader: 'the second reader could not read the changes', unchecked: 'the checks could not run',
 	};
 	return run.step === 'ready'
-		? `Run ready. ${checked}${read}`
-		: `Run stopped and needs the user: ${run.stopped ? why[run.stopped.why] : 'it did not finish'}. ${checked}${read}`;
+		? `Run ready. ${checked}${tests}${read}`
+		: `Run stopped and needs the user: ${run.stopped ? why[run.stopped.why] : 'it did not finish'}. ${checked}${tests}${read}`;
 }
 
 /** A finding in a line: "Bug: title (file:12)". */

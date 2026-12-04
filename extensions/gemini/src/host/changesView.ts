@@ -91,9 +91,11 @@ export class ChangesView implements vscode.TreeDataProvider<EditedFile>, vscode.
 		this.update();
 	}
 
-	/** Opens every file `source` changed in the multi-diff editor. */
-	async openAll(source: ChangesSource): Promise<void> {
-		const files = source.changes.files;
+	/** Opens every file `source` changed in the multi-diff editor; with `only`, those of them whose path ends with one of its entries, when any does. */
+	async openAll(source: ChangesSource, only?: readonly string[]): Promise<void> {
+		const all = source.changes.files;
+		const some = only ? all.filter(file => only.some(each => file.path.replaceAll('\\', '/').endsWith(`/${each}`))) : [];
+		const files = some.length ? some : all;
 		if (!files.length) {
 			void vscode.window.showInformationMessage(vscode.l10n.t("{0} has not changed any files.", source.title));
 			return;

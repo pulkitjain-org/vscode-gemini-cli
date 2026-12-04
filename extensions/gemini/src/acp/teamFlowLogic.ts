@@ -439,7 +439,7 @@ export function localReviewPrompt(ask: LocalReviewAsk): string {
 		'',
 		`1. The changes are everything in this folder since commit ${ask.base.slice(0, 12)}, committed or not. Start from \`git diff --stat ${ask.base.slice(0, 12)}\`, then read the diff a few files at a time with \`git diff ${ask.base.slice(0, 12)} -- <files>\`. Never print the whole diff in one command: it can be bigger than you can read.`,
 		...added.length ? [`2. New files are not in that diff until they are added to git. Read these directly: ${added.map(f => f.path).join(', ')}.`] : ['2. Read the code around a change before you judge it: a diff alone hides what calls it.'],
-		'3. Look for bugs, behaviour the task did not ask for, missing or weakened tests, security and performance problems.',
+		'3. Look for bugs, behaviour the task did not ask for, missing or weakened tests, security and performance problems. The tests that were there before these changes are checked as they were: don\'t ask for one to be changed or removed unless the task itself changes what the code should do, and say so in the finding when it does.',
 		'4. You are in Plan mode: don\'t edit, create or delete any file, and don\'t run builds, tests or package managers. Read the code instead.',
 		`5. ${readItYourself}`,
 		...shown.length ? [

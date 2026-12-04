@@ -17,7 +17,7 @@ import * as path from 'node:path';
 import { promisify } from 'node:util';
 import type { BenchRun } from './benchmark';
 import { evidenceLine } from './reviewDraft';
-import { advance, openFindings, runReport, sentFindings, sortFindings, type RunEvent, type RunState } from './run';
+import { advance, findingLine, openFindings, runReport, sentFindings, sortFindings, type RunEvent, type RunState } from './run';
 import { handoffNote } from './runPhase';
 import { findingsForAgent, localReviewPrompt, parseReviewFindings, type ReviewFinding } from './teamFlowLogic';
 import { failurePrompt, type CheckRun } from './verify';
@@ -73,15 +73,16 @@ async function quoted(repo: string, finding: ReviewFinding): Promise<boolean> {
 }
 
 /** A Run in the few numbers a results file keeps of it. */
-function summed(state: RunState): BenchRun {
-	return { step: state.step, ...state.stopped ? { stopped: state.stopped.why } : {}, rounds: state.rounds, readings: state.readings?.length ?? 0, sent: sentFindings(state), open: openFindings(state).length };
+function summed(state: RunState, raised: readonly string[]): BenchRun {
+	return { ...raised.length ? { findings: raised } : {}, step: state.step, ...state.stopped ? { stopped: state.stopped.why } : {}, rounds: state.rounds, readings: state.readings?.length ?? 0, sent: sentFindings(state), open: openFindings(state).length };
 }
 
 /** Takes `task` as a Run from its first prompt to ready, or to where it stops. */
 export const benchRunSteps: BenchRunSteps = async (task, sessions) => {
 	const { repo, maxRounds } = task;
 	let state: RunState = { step: 'implement', rounds: 0 };
-	sessions.state(summed(state));
+	const raised: string[] = [];
+	sessions.state(summed(state, raised));
 	const before = await snapshotTree(repo);
 	await sessions.prompt(task.prompt);
 	let event: RunEvent = { type: 'turn', edited: await snapshotTree(repo) !== before, plan: false };
@@ -89,7 +90,7 @@ export const benchRunSteps: BenchRunSteps = async (task, sessions) => {
 	while (!task.signal?.aborted) {
 		const next = advance(state, event, maxRounds);
 		state = next.run;
-		sessions.state(summed(state));
+		sessions.state(summed(state, raised));
 		if (next.action === 'check') {
 			let status: 'passed' | 'failed' | 'none' = 'none';
 			// Verify's rounds: the failure goes back until the check passes, the rounds are spent, or a round changes nothing.
@@ -119,6 +120,8 @@ export const benchRunSteps: BenchRunSteps = async (task, sessions) => {
 			}
 			const sorted = sortFindings(await Promise.all(findings.map(async finding => ({ ...finding, checked: await quoted(repo, finding) }))));
 			toFix = sorted.send;
+			const reading = (state.readings?.length ?? 0) + 1;
+			raised.push(...sorted.sendable.map(finding => `${reading} sent: ${findingLine(finding)}`), ...sorted.open.map(finding => `${reading} open: ${findingLine(finding)}`));
 			task.log?.(`${task.key}: the reader raised ${findings.length} finding${findings.length === 1 ? '' : 's'}, ${sorted.send.length} to fix`);
 			event = { type: 'reading', reading: { files: files.length, sendable: sorted.sendable, open: sorted.open } };
 		} else if (next.action === 'fix') {

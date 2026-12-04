@@ -91,17 +91,19 @@ export class AgentChanges {
 		return this.byPath.get(filePath);
 	}
 
-	/** Adds a completed tool call's edits. */
-	record(edits: readonly CompletedEdit[]): void {
+	/** Adds a completed tool call's edits. False when none was to a file of the work: the CLI's own, such as a plan, are not. */
+	record(edits: readonly CompletedEdit[]): boolean {
 		if (!edits.length) {
-			return;
+			return false;
 		}
+		let counted = false;
 		const editedAt = Date.now();
 		for (const edit of edits) {
 			const filePath = path.resolve(this.cwd, edit.path);
 			if (this.isCliFile(filePath)) {
 				continue;
 			}
+			counted = true;
 			const first = this.byPath.get(filePath);
 			const created = first ? first.created : !edit.oldText;
 			let original = first ? first.original : edit.oldText ?? '';
@@ -129,6 +131,7 @@ export class AgentChanges {
 		}
 		this.trimTexts();
 		this.onDidChangeEmitter.fire();
+		return counted;
 	}
 
 	/** Keeps the texts of all files together under `maxTotalTextLength`: the largest lose theirs first, and stay counted. */

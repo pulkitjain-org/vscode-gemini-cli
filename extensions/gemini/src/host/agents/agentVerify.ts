@@ -14,11 +14,12 @@
 // ends, a new turn stops it, and Try, Merge Back and Open Merge Request go
 // ahead whatever the result.
 
+import { promises as fs } from 'node:fs';
 import * as vscode from 'vscode';
-import { defaultProtected } from '../../acp/checksConfig';
+import { defaultProtected, protectedAmong } from '../../acp/checksConfig';
 import { rememberSetupScript, setupScriptConsent } from '../../acp/setupConsent';
 import { teamDefaultsFile } from '../../acp/teamDefaults';
-import { failedRun, failurePrompt, nextRound, roundLimit, type VerifyResult } from '../../acp/verify';
+import { failedRun, failurePrompt, nextRound, plannedTests, roundLimit, type AcceptedTests, type VerifyResult } from '../../acp/verify';
 import { handoffNote, type RunPhase } from '../../acp/runPhase';
 import { testFirstBuildPrompt, type TestFirstState } from '../../acp/testFirst';
 import { approveTests, verifyFolder } from '../../acp/verifyRun';
@@ -45,6 +46,11 @@ export interface AgentVerifyHost {
 	/** Where agent `id`, started with Test First, stands; and keeping where it stands now. */
 	testFirst(id: string): TestFirstState | undefined;
 	setTestFirst(id: string, testFirst: TestFirstState): void;
+	/** Agent `id`'s test changes the user accepted and the tests its approved plan named; and keeping them. `accepted`: Accept Test Changes just did, so a Run stopped for the checks goes on. */
+	tests(id: string): AcceptedTests | undefined;
+	setTests(id: string, tests: AcceptedTests, accepted: boolean): void;
+	/** Opens agent `id`'s changes to `files`, relative to the repository's top folder. */
+	showTests(id: string, files: readonly string[]): Promise<void>;
 	/**
 	 * Starts agent `id`'s next step (runPhase.ts): a new session that lists that step's tools and is given `handoff`
 	 * in place of the conversation so far, then `text` as its first prompt. The chat says so with `notice`.
@@ -104,6 +110,10 @@ export class AgentVerify implements vscode.Disposable {
 				return;
 			case 'approve':
 				return this.approve(id);
+			case 'accept':
+				return this.accept(id);
+			case 'tests':
+				return this.host.showTests(id, [...new Set([...entry.result?.protectedChanged ?? [], ...entry.result?.accepted ?? [], ...entry.result?.plannedChanged ?? []])]);
 			case 'goal':
 				entry.goal = entry.goal ? undefined : { rounds: 0 };
 				entry.note = undefined;
@@ -258,6 +268,71 @@ export class AgentVerify implements vscode.Disposable {
 		}
 	}
 
+	/**
+	 * Accept Test Changes: the agent's changes to the tests that were there before are right, the user says. Those files as they
+	 * are now become the ones its work must pass, as Approve Tests does it, so the result the checks just gave counts as passed.
+	 * Only the card's button comes here: no agent and no coordinator can.
+	 */
+	private async accept(id: string): Promise<void> {
+		const entry = this.host.state.of(id);
+		const place = this.host.place(id);
+		const result = entry.result;
+		if (this.host.busy(id)) {
+			void vscode.window.showInformationMessage(vscode.l10n.t("The agent is still working. Accept its test changes when the turn ends."));
+			return;
+		}
+		if (place && !entry.stop && !result) {
+			// A Run's card outlives the window and the checks' result does not: there is nothing at hand to accept yet.
+			await this.run(id, false);
+			void vscode.window.showInformationMessage(vscode.l10n.t("The checks ran again, since their last result was not kept. Read what they say now, then accept the test changes."));
+			return;
+		}
+		if (!place || entry.stop || result?.status !== 'weakened') {
+			return;
+		}
+		let accepted;
+		try {
+			const base = await this.base(place);
+			if (!base) {
+				throw new Error(vscode.l10n.t("where the agent's branch started is not known"));
+			}
+			accepted = await approveTests(place.folder, base, entry.config?.protected ?? defaultProtected(), place.worktree?.branch);
+		} catch (err) {
+			void vscode.window.showErrorMessage(vscode.l10n.t("The test changes could not be accepted: {0}", err instanceof Error ? err.message : String(err)));
+			return;
+		}
+		if (accepted.tree !== result.tree) {
+			// What is accepted is what the checks ran on and the user could read, never a later version.
+			entry.stale = true;
+			this.host.changed(id);
+			void vscode.window.showInformationMessage(vscode.l10n.t("The agent's files changed since the checks ran. Run the checks again, then accept its test changes."));
+			return;
+		}
+		const { originalRuns: _runs, originalTests: _tests, ...rest } = result;
+		const own = this.host.testFirst(id)?.files ?? [];
+		entry.result = { ...rest, status: 'passed', protectedChanged: [], accepted: accepted.files.filter(file => !own.includes(file)) };
+		entry.note = undefined;
+		if (entry.goal) {
+			entry.goal = { rounds: 0 };
+		}
+		this.host.report(id, `The user accepted its changes to the tests (${result.protectedChanged.join(', ')}), so the checks passed: ${entry.config?.commands.join(' && ') ?? ''}.`);
+		this.host.setTests(id, { ...this.host.tests(id), files: accepted.files, tree: accepted.tree }, true);
+		this.host.changed(id);
+	}
+
+	/**
+	 * The user approved the plan in `file`: the test files it lists under "Tests to change" are the agent's to change, and no
+	 * other test. A plan approved later replaces the list.
+	 */
+	async planApproved(id: string, file: string): Promise<void> {
+		const text = await fs.readFile(file, 'utf8').catch(() => '');
+		const planned = protectedAmong(plannedTests(text), this.host.state.peek(id)?.config?.protected ?? defaultProtected());
+		const { planned: before, ...rest } = this.host.tests(id) ?? {};
+		if (planned.length || before?.length) {
+			this.host.setTests(id, { ...rest, ...planned.length ? { planned } : {} }, false);
+		}
+	}
+
 	private maxRounds(): number {
 		return roundLimit(this.host.maxRounds());
 	}
@@ -270,6 +345,7 @@ export class AgentVerify implements vscode.Disposable {
 			return;
 		}
 		const testFirst = this.host.testFirst(id);
+		const accepted = this.host.tests(id);
 		if (!vscode.workspace.isTrusted) {
 			entry.note = vscode.l10n.t("Checks run only in a trusted workspace.");
 			this.host.changed(id);
@@ -292,7 +368,7 @@ export class AgentVerify implements vscode.Disposable {
 			const base = await this.base(place);
 			result = await verifyFolder({
 				folder: place.folder, commands: config.commands, protected: config.protected, base, signal: abort.signal, onOutput: text => channel.append(text),
-				...config.report ? { report: config.report } : {}, ...testFirst ? { testFirst } : {},
+				...config.report ? { report: config.report } : {}, ...testFirst ? { testFirst } : {}, ...accepted ? { accepted } : {},
 			});
 		} catch (err) {
 			entry.note = vscode.l10n.t("The checks could not run: {0}", err instanceof Error ? err.message : String(err));

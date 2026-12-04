@@ -122,6 +122,7 @@ export class AgentRun {
 			status: result.status as RunChecks['status'], tree: result.tree,
 			...this.host.commands(id) ? { commands: this.host.commands(id) } : {},
 			...result.tests ? { tests: { passed: result.tests.passed, failed: result.tests.failedCount } } : {},
+			...result.accepted?.length ? { accepted: result.accepted.length } : {}, ...result.plannedChanged?.length ? { planned: result.plannedChanged.length } : {},
 			...result.tests?.named ? { named: { passed: result.tests.named.passed, failed: result.tests.named.failed.length + result.tests.named.missing.length } } : {},
 		};
 		return this.on(id, { type: 'checks', checks });

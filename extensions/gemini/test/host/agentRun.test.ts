@@ -131,7 +131,7 @@ describe('a Run between turns', () => {
 		const stopped = setUp({ step: 'verify', rounds: 0 });
 		await stopped.runs.checked('a', result('failed'));
 		expect([ready.reports, stopped.reports]).toEqual([
-			['Run ready. Checks passed (npm test). A second agent read the changes once: 0 findings were sent back and fixed, and 1 are left for the user: Question: Per user? (src/a.ts:3).'],
+			['Run ready. Checks passed (npm test). A second agent read the changes once: it sent nothing back to fix, and 1 is left for the user: Question: Per user? (src/a.ts:3).'],
 			['Run stopped and needs the user: the checks still fail. Checks failed (npm test).'],
 		]);
 	});
