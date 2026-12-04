@@ -50,12 +50,16 @@ export interface RunChecks {
 	readonly commands?: readonly string[];
 	/** From the repository's test report, when it names one. */
 	readonly tests?: { readonly passed: number; readonly failed: number };
+	/** Test First: of the tests that failed when they were approved, how many pass now and how many still fail or are in no report. */
+	readonly named?: { readonly passed: number; readonly failed: number };
 }
 
 /** One pass of the second reader. */
 export interface RunReading {
 	/** The git tree it read. */
 	readonly tree?: string;
+	/** How many files the agent had changed when it read. */
+	readonly files?: number;
 	/** Findings sent to the agent to fix: bugs and should-fixes the reader's quoted code was found for. */
 	readonly sent: number;
 	/** Findings left for the user: questions, and faults whose quoted code is not in the file. Nits are not kept. */
@@ -101,7 +105,7 @@ export type RunEvent =
 	/** The checks settled: passed, or failed for good (Verify's rounds are spent or changed nothing), or could not run. */
 	| { readonly type: 'checks'; readonly checks: RunChecks | undefined }
 	/** The reader read the changes; undefined when it could not. `sendable`: what a fix round would be sent. */
-	| { readonly type: 'reading'; readonly reading: { readonly tree?: string; readonly sendable: readonly RunFinding[]; readonly open: readonly RunFinding[] } | undefined }
+	| { readonly type: 'reading'; readonly reading: { readonly tree?: string; readonly files?: number; readonly sendable: readonly RunFinding[]; readonly open: readonly RunFinding[] } | undefined }
 	/** Resume, or Run Again: from the checks, with the rounds anew. */
 	| { readonly type: 'resume' };
 
@@ -169,7 +173,7 @@ export function advance(run: RunState, event: RunEvent, maxRounds: number): { re
 			if (!reading) {
 				return { run: stop(run, 'reader'), action: 'tell' };
 			}
-			const readings = (sent: number) => [...run.readings ?? [], { ...reading.tree ? { tree: reading.tree } : {}, sent, open: reading.open }];
+			const readings = (sent: number) => [...run.readings ?? [], { ...reading.tree ? { tree: reading.tree } : {}, ...reading.files !== undefined ? { files: reading.files } : {}, sent, open: reading.open }];
 			if (!reading.sendable.length) {
 				return { run: { ...run, step: 'ready', readings: readings(0) }, action: 'tell' };
 			}
@@ -197,6 +201,30 @@ export function openFindings(run: RunState): readonly RunFinding[] {
 /** How many findings the fix rounds were sent, over all readings. */
 export function sentFindings(run: RunState): number {
 	return (run.readings ?? []).reduce((sum, reading) => sum + reading.sent, 0);
+}
+
+/**
+ * A Run that ended, in a line for a project's coordinator: what was checked and what is left, in place of the thread's own word
+ * for its work. English, as everything a model reads is.
+ */
+export function runReport(run: RunState): string {
+	const checks = run.checks;
+	const checked = !checks ? 'The checks did not run.'
+		: checks.status === 'none' ? 'The repository names no checks, so none ran.'
+			: checks.status === 'passed' ? `Checks passed (${checks.commands?.join(' && ') ?? 'the repository\'s'}).`
+				: checks.status === 'weakened' ? 'The checks pass only with the thread\'s own changes to the tests.'
+					: `Checks failed (${checks.commands?.join(' && ') ?? 'the repository\'s'}).`;
+	const open = openFindings(run);
+	const read = run.readings?.length
+		? ` A second agent read the changes ${run.readings.length === 1 ? 'once' : `${run.readings.length} times`}: ${sentFindings(run)} findings were sent back and fixed${open.length ? `, and ${open.length} are left for the user: ${open.slice(0, 5).map(findingLine).join('; ')}` : ', none are left'}.`
+		: '';
+	const why: Readonly<Record<RunStop, string>> = {
+		checks: 'the checks still fail', limit: 'the second reader still finds faults after the last fix round allowed', unchanged: 'the last fix round changed no file',
+		reader: 'the second reader could not read the changes', unchecked: 'the checks could not run',
+	};
+	return run.step === 'ready'
+		? `Run ready. ${checked}${read}`
+		: `Run stopped and needs the user: ${run.stopped ? why[run.stopped.why] : 'it did not finish'}. ${checked}${read}`;
 }
 
 /** A finding in a line: "Bug: title (file:12)". */

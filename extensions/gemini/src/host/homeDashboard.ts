@@ -48,7 +48,7 @@ export interface DashboardInput {
 	/** The project role the team's Jira comments are limited to (`.gemini/geminicode-tools.json`). */
 	readonly jiraCommentVisibility?: string;
 	/** Flows that were open, and writes that had no result, when the app last quit. */
-	readonly unfinished?: { readonly flows: readonly FlowRecord[]; readonly intents: readonly AuditEntry[] };
+	readonly unfinished?: { readonly flows: readonly FlowRecord[]; readonly intents: readonly AuditEntry[]; readonly runs?: readonly { readonly id: string; readonly title: string; readonly step: 'verify' | 'review' }[] };
 	/** Merge request reviews in progress: Continue Review instead of Review. */
 	readonly reviewsInProgress?: readonly { readonly project: string; readonly iid: number; readonly comments: number; readonly agentId?: string }[];
 	/** When the data on the cards was last read, in ms since the epoch; 0 or unset before the first read. */
@@ -225,11 +225,17 @@ function notConnected(id: HomeCardId, title: string, tool: TeamToolId, text: str
 function unfinishedCard(input: DashboardInput, title: string): ListedCard | undefined {
 	const flows = input.unfinished?.flows ?? [];
 	const intents = input.unfinished?.intents ?? [];
-	if (!flows.length && !intents.length) {
+	const runs = input.unfinished?.runs ?? [];
+	if (!flows.length && !intents.length && !runs.length) {
 		return undefined;
 	}
 	const now = input.now.getTime();
 	const rows: HomeRow[] = [
+		// A Run does nothing while the app is closed: the step it was at starts again when asked.
+		...runs.map((run): HomeRow => ({
+			icon: 'debug-restart', title: run.title, detail: run.step === 'verify' ? vscode.l10n.t("A Run, cut off while its checks ran") : vscode.l10n.t("A Run, cut off while a second agent read its changes"),
+			button: { label: vscode.l10n.t("Resume"), action: command('gemini.agents.resumeRun', run.id) },
+		})),
 		...flows.map((flow): HomeRow => ({
 			icon: 'window', title: flow.title, detail: [flow.about, relativeTime(Date.parse(flow.startedAt), now)].filter(Boolean).join(' · '),
 			button: { label: vscode.l10n.t("Reopen"), action: command('gemini.team.reopenFlow', flow.id) },

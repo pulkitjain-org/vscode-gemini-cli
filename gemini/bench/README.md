@@ -82,6 +82,7 @@ To learn what a change is worth, run the same tasks with and without it. `--vari
 - `settings` are CLI settings the run forces. They are written to a file the CLI reads as its system settings (`GEMINI_CLI_SYSTEM_SETTINGS_PATH`), which override your own for that run only.
 - `env` adds environment variables for the CLI.
 - `checkRounds` (0 to 10) is how many times a task's `check` may send its failures back. Tasks without a `check` take one turn whatever it says.
+- `run` (`true`) takes each task as a [Run](../docs/guide/agents.md#runs): the check with its failures sent back, then a second reader in a Plan mode session of its own, then a fix round in a new session for the bugs and should-fixes whose quoted code is in the file, and the check and the reader again. `checkRounds` bounds the fix rounds as it bounds the check's, and is 3 when left out. The steps are decided by the code that decides them in the app (`advance` in `src/acp/run.ts`). There is no plan to approve and no Test First, since nobody is there to approve, and the reader is never shown the grader.
 
 ```text
 variant       completed  rate  median turns  median s  tokens in / task  tokens out / task  requests / completed
@@ -95,7 +96,9 @@ verify-2      15/30      50%   2             301       241000            6900   
 node --experimental-transform-types extensions/gemini/scripts/bench-run.mts --cli <gemini.js> --model <id> --variants gemini/bench/variants.example.json
 ```
 
-`variants.baseline.json` holds the two runs of a release's baseline: the tasks as they are, and with two check rounds.
+`variants.baseline.json` holds the two runs of a release's baseline: the tasks as they are, and with two check rounds. `variants.run.json` holds the tasks as they are and as Runs.
+
+A Run variant's results carry, for each task, `run`: the step it ended at (`ready`, `stopped` with why, or `implement` when the first turn changed nothing), the fix rounds, the reader's passes, and the findings sent and left open. The summary adds `runsReady` and `runsReadyCompleted`: how many Runs ended ready, and how many of those the grader passed. A Run that says ready on a task the grader fails is the number to watch. A reader's pass is a turn of its own, as is each fix round, so a Run variant takes more requests per task than a plain run.
 
 The numbers above only show the table's shape. Run the variants on the sign-in and Google Cloud project your team uses, so they describe the models you have.
 
@@ -152,7 +155,7 @@ The site has no Benchmark page. `gemini/site/bench.mts` can write the results fi
 | Column | Meaning |
 | --- | --- |
 | completed | the grader passed |
-| turns | the prompts the agent got: the task, then one each time its check failed (variants with `checkRounds`) |
+| turns | the prompts the agent got: the task, then one each time its check failed (variants with `checkRounds`), and for a Run variant each reader's pass and each fix round |
 | requests | model calls in the task's turns, from the CLI |
 | tokensIn, tokensOut | the turns' totals, from the CLI's `_meta.quota` |
 | firstTextMs | from the prompt to the first streamed text |

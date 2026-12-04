@@ -37,6 +37,20 @@ describe('Home\'s Gemini card', () => {
 	});
 });
 
+describe('Home\'s Unfinished card', () => {
+	it('lists a Run that was cut off, with Resume, in a window with no team tools', () => {
+		const dashboard = buildDashboard({
+			now: new Date(2026, 10, 25, 15), connected: new Set(), state: () => ({ kind: 'off' }), data: {}, agents: [],
+			versions: { app: '1.9.0', cli: '0.71.1' }, signedIn: true, projectsOn: false, refreshing: false, hideUnconnected: false,
+			unfinished: { flows: [], intents: [], runs: [{ id: 'a1', title: 'ACME-1 Gift message', step: 'verify' }, { id: 'a2', title: 'ACME-2 Refunds', step: 'review' }] },
+		});
+		expect(dashboard.cards.find(card => card.id === 'unfinished')?.rows.map(row => [row.title, row.detail, row.button?.label, row.button?.action])).toEqual([
+			['ACME-1 Gift message', 'A Run, cut off while its checks ran', 'Resume', { kind: 'command', command: 'gemini.agents.resumeRun', args: ['a1'] }],
+			['ACME-2 Refunds', 'A Run, cut off while a second agent read its changes', 'Resume', { kind: 'command', command: 'gemini.agents.resumeRun', args: ['a2'] }],
+		]);
+	});
+});
+
 describe('Home\'s own merge requests', () => {
 	it('offers Address Comments with the count of open threads, beside Fix when the pipeline failed too', () => {
 		const mr = (iid: number, extra: Partial<GitLabMr>): GitLabMr => ({

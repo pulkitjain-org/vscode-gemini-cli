@@ -75,7 +75,7 @@ A checked-in `.gemini/geminicode-tools.json` saves everyone typing addresses. It
 
 The **Agents** and **Gemini** cards are there too; see [Agents](agents.md#home).
 
-**Unfinished when GeminiCode last quit** appears only after GeminiCode quit while something was running: a flow tab (Move, Open Merge Request, Review) to **Reopen** from the same inputs or **Discard**, and a write whose result never came back, to check in the tool before doing it again (**Mark as Checked** once you have). Nothing is redone on its own. A chat whose agent was working when the app quit says so under the last message.
+**Unfinished when GeminiCode last quit** appears only after GeminiCode quit while something was running: a flow tab (Move, Open Merge Request, Review) to **Reopen** from the same inputs or **Discard**, and a write whose result never came back, to check in the tool before doing it again (**Mark as Checked** once you have). A [Run](agents.md#runs) cut off at its checks or its reader is listed there too, with **Resume**, whether or not a tool is connected. Nothing is redone on its own. A chat whose agent was working when the app quit says so under the last message.
 
 A card shows its first few items. When it has more, **Show all** opens the whole list in a popup, with a filter for long lists: click an item to open it, as on the card. In the merge requests' popup each row also names its repository after the `!number` (point at it for the full `group/repo` path), and the filter matches it, so merge requests with the same title in different repositories stay apart. A ticket or merge request opens in your browser and leaves the list open; an agent opens in its tab.
 

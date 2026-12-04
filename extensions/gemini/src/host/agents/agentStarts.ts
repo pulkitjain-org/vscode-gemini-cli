@@ -265,16 +265,23 @@ export class AgentStarts {
 	 * whether Plan mode took (an older CLI, or a policy, may not have it):
 	 * the caller sends nothing to a reader that could change files.
 	 */
-	async startReader(folder: string, title: string): Promise<{ readonly id: string; readonly plan: boolean }> {
+	async startReader(folder: string, title: string, of?: { readonly agent?: string; readonly quiet?: boolean }): Promise<{ readonly id: string; readonly plan: boolean }> {
 		await this.host.trust.ask(folder);
 		const workspace = this.model.addWorkspace(folder);
 		const agent = this.model.addAgent(workspace.id, title);
 		// Named by the review, so the first prompt doesn't rename it.
 		this.model.rename(agent.id, title);
+		if (of?.agent) {
+			// It reads that agent's changes: its row goes under that agent's, as a fork's does.
+			this.model.setReaderOf(agent.id, of.agent);
+		}
 		// Started here, so it opens its session in Plan mode.
 		const live = this.host.start(agent, folder);
 		live.session.client.setModeOnNextSession('plan');
-		await this.host.open(agent.id);
+		// A Run's reader reads in the background: its chat opens when the user picks its row.
+		if (!of?.quiet) {
+			await this.host.open(agent.id);
+		}
 		try {
 			await live.session.ensureReady();
 		} catch {

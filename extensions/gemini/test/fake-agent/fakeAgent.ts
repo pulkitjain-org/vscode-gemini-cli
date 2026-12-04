@@ -10,7 +10,8 @@
 //
 // The script decides what each method answers; see FakeAgentScript.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import * as path from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import * as acp from '@agentclientprotocol/sdk';
 
@@ -27,6 +28,8 @@ export type ScriptedStep =
 	| { readonly step: 'readFile'; readonly path: string; readonly line?: number; readonly limit?: number }
 	/** Calls `fs/write_text_file`; echoes `wrote` or `error:<message>`. */
 	| { readonly step: 'writeFile'; readonly path: string; readonly content: string }
+	/** Writes a file in the session's folder itself, as the CLI's own tools do; `path` is relative to it. */
+	| { readonly step: 'disk'; readonly path: string; readonly content: string }
 	/** Echoes the client's file system capabilities from `initialize` as `fs:<read>,<write>`. */
 	| { readonly step: 'capabilities' }
 	/** Echoes the model last set with `session/set_model` as `model:<id>`. */
@@ -247,6 +250,9 @@ acp.agent({ name: 'fake-agent' })
 						break;
 					case 'closed':
 						await ctx.client.notify('session/update', { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `closed:${closedSessions.join(',')}` } } });
+						break;
+					case 'disk':
+						writeFileSync(path.join(sessionCwds.get(sessionId) ?? process.cwd(), step.path), step.content);
 						break;
 					case 'fail':
 						throw new acp.RequestError(step.error.code, step.error.message);

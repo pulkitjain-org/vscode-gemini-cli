@@ -42,7 +42,11 @@ export function workspaceRows(model: AgentsModel, workspaceId: string, options: 
 		if (record.project?.role === 'coordinator' && projects) {
 			return false;
 		}
-		const parent = model.parentOf(record);
+		// A reader is listed under the agent it reads, a thread included.
+		if (record.readerOf && model.agent(record.readerOf)) {
+			return false;
+		}
+		const parent = model.listedUnder(record);
 		return !parent || !!parent.project;
 	});
 	const archivedOf = (record: AgentRecord) => record.archivedAt !== undefined && isArchived(record, now) && !live(record.id);

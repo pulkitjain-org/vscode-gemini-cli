@@ -79,6 +79,7 @@
 	"command.agents.addWorkspace": "Add Workspace...",
 	"command.agents.open": "Open Agent",
 	"command.agents.openChanges": "Open Changes",
+	"command.agents.resumeRun": "Resume Run",
 	"command.agents.rename": "Rename...",
 	"command.agents.keepTab": "Keep in own tab",
 	"command.agents.moveToBranch": "Move to its own branch",

@@ -135,6 +135,8 @@ export interface ProjectAgents {
 	setResolved(id: string, resolved: boolean): void;
 	/** Keeps the notes held for a thread on its record, so a closed window doesn't drop them. */
 	setPendingNotes(id: string, notes: readonly string[]): void;
+	/** Keeps a thread's report on its record while its project is not open here; undefined once the project has it. */
+	setUnreported(id: string, text: string | undefined): void;
 	/** Today's quota as the usage meter last read it, most used model first; undefined with none to read. */
 	quota(): readonly { readonly model: string; readonly used: number; readonly resetTime?: string }[] | undefined;
 	/** Fires when the usage meter reads a different quota. */
@@ -375,8 +377,16 @@ export class Projects implements vscode.Disposable {
 	/** The repository's checks ran on a thread's work (Verify): the coordinator's next wake carries the result, in place of the thread's own word for it. */
 	threadChecked(id: string, text: string): void {
 		const record = this.agents.record(id);
-		const project = record?.project?.role === 'thread' ? this.projects.get(record.project.coordinator) : undefined;
-		project?.hub.notify({ kind: 'report', thread: id, report: 'result', text });
+		if (record?.project?.role !== 'thread') {
+			return;
+		}
+		const project = this.projects.get(record.project.coordinator);
+		if (project) {
+			project.hub.notify({ kind: 'report', thread: id, report: 'result', text });
+		} else {
+			// The project is not open in this window, as after a reload: the report waits on the thread's record.
+			this.agents.setUnreported(id, text);
+		}
 	}
 
 	/** A thread's files changed: its card shows the new counts. */
@@ -511,6 +521,10 @@ export class Projects implements vscode.Disposable {
 				hub.restoreThread({ id: thread.id, title: thread.title, state: 'done', byCoordinator: thread.project.byCoordinator, ...(resolved ? { resolved } : {}) });
 				if (resolved) {
 					project.merged.add(thread.id);
+				}
+				if (thread.project.unreported) {
+					hub.notify({ kind: 'report', thread: thread.id, report: 'result', text: thread.project.unreported });
+					this.agents.setUnreported(thread.id, undefined);
 				}
 				const held = thread.project.pending;
 				if (held?.notes?.length) {

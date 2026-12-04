@@ -9,6 +9,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { benchComparison, benchResultsFileName, BenchSummary, BenchTask, readBenchTasks, readBenchVariants, runBenchmark, protectedToRestore, workTrustRules } from '../../src/acp/benchmark';
+import { benchRunSteps } from '../../src/acp/benchRun';
 import { promptVersions } from '../../src/acp/promptVersions';
 import { fakeAgentCommand } from '../helpers';
 
@@ -84,6 +85,40 @@ describe('benchmark', () => {
 		]);
 	});
 
+	it('takes a task as a Run: the check, a second reader in a session of its own, a fix round for what it found, then both again', async () => {
+		const { repo, sha } = await repository();
+		const tasks: BenchTask[] = [{ key: 'ACME-7', repo, baseSha: sha, prompt: 'Lower the cap\n\nTo 100.', grader: { command: 'grep -q 150 cart.ts' }, check: { command: 'test -f cart.ts' } }];
+		const says = (text: string) => ({ step: 'update' as const, update: { sessionUpdate: 'agent_message_chunk' as const, content: { type: 'text' as const, text } } });
+		const finding = (change: object) => `Read.\n\`\`\`json\n${JSON.stringify([{ kind: 'bug', file: 'cart.ts', line: 1, title: 'The cap is too low', comment: 'Raise it.', evidence: 'export const cap = 100;', ...change }])}\n\`\`\``;
+		const modes = { modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }, { id: 'autoEdit', name: 'Auto Edit' }, { id: 'plan', name: 'Plan' }] } };
+		const meta = { quota: { token_count: { input_tokens: 1000, output_tokens: 50 }, model_usage: [{}] } };
+		const edit = (cap: number) => ({ step: 'disk' as const, path: 'cart.ts', content: `export const cap = ${cap};\n` });
+		const went = async (turns: NonNullable<Parameters<typeof fakeAgentCommand>[0]>['turns'], rounds?: number) => {
+			const summary = await runBenchmark({ tasks, runSteps: benchRunSteps, agent: fakeAgentCommand({ supportsSetModel: true, newSession: modes, promptMeta: meta, turns }), model: 'm', variant: { name: 'run', run: true, ...rounds === undefined ? {} : { checkRounds: rounds } } });
+			const [result] = summary.results;
+			return { completed: result.completed, turns: result.turns, tokensIn: result.tokensIn, run: result.run, ready: [summary.runsReady, summary.runsReadyCompleted], error: result.error };
+		};
+		expect([
+			// Built, read, one fault sent back and fixed, read again with nothing left.
+			await went([[edit(100)], [says(finding({}))], [edit(150)], [says('```json\n[]\n```')]]),
+			// A fault whose quoted code is not in the file is not sent: it is left open, and so is a question.
+			await went([[edit(100)], [says(finding({ evidence: 'const nothing = like(this);' }))]]),
+			// A reader whose reply holds no findings, a fix round that changes nothing, and a first turn that built nothing.
+			await went([[edit(100)], [says('It all looks fine to me.')]]),
+			await went([[edit(100)], [says(finding({}))], [says('I disagree.')]]),
+			await went([[says('What should the cap be?')]]),
+			// No round left for what the reader found.
+			await went([[edit(100)], [says(finding({}))]], 0),
+		]).toEqual([
+			{ completed: true, turns: 4, tokensIn: 4000, run: { step: 'ready', rounds: 1, readings: 2, sent: 1, open: 0 }, ready: [1, 1], error: undefined },
+			{ completed: false, turns: 2, tokensIn: 2000, run: { step: 'ready', rounds: 0, readings: 1, sent: 0, open: 1 }, ready: [1, 0], error: undefined },
+			{ completed: false, turns: 2, tokensIn: 2000, run: { step: 'stopped', stopped: 'reader', rounds: 0, readings: 0, sent: 0, open: 0 }, ready: [0, 0], error: undefined },
+			{ completed: false, turns: 3, tokensIn: 3000, run: { step: 'stopped', stopped: 'unchanged', rounds: 1, readings: 1, sent: 1, open: 0 }, ready: [0, 0], error: undefined },
+			{ completed: false, turns: 1, tokensIn: 1000, run: { step: 'implement', rounds: 0, readings: 0, sent: 0, open: 0 }, ready: [0, 0], error: undefined },
+			{ completed: false, turns: 2, tokensIn: 2000, run: { step: 'stopped', stopped: 'limit', rounds: 0, readings: 1, sent: 0, open: 1 }, ready: [0, 0], error: undefined },
+		]);
+	}, 60_000);
+
 	it('gives the CLI a variant\'s settings as its system settings file, and its environment', async () => {
 		const { repo, sha } = await repository();
 		const out = path.join(repo, '..', `${path.basename(repo)}-seen.txt`);
@@ -96,8 +131,8 @@ describe('benchmark', () => {
 	});
 
 	it('reads a variants file, and says what is wrong with one', () => {
-		expect(readBenchVariants(JSON.stringify([{ name: 'base' }, { name: 'verify-2', checkRounds: 2 }, { name: 'timeout_90', settings: { a: 1 }, env: { A: 1 } }]))).toEqual([
-			{ name: 'base' }, { name: 'verify-2', checkRounds: 2 }, { name: 'timeout_90', settings: { a: 1 }, env: { A: '1' } },
+		expect(readBenchVariants(JSON.stringify([{ name: 'base' }, { name: 'verify-2', checkRounds: 2 }, { name: 'timeout_90', settings: { a: 1 }, env: { A: 1 } }, { name: 'run', run: true }, { name: 'not', run: false }]))).toEqual([
+			{ name: 'base' }, { name: 'verify-2', checkRounds: 2 }, { name: 'timeout_90', settings: { a: 1 }, env: { A: '1' } }, { name: 'run', run: true }, { name: 'not' },
 		]);
 		const problem = (value: unknown) => {
 			try {
@@ -107,12 +142,13 @@ describe('benchmark', () => {
 				return (err as Error).message;
 			}
 		};
-		expect([problem({}), problem([{ name: 'a b' }]), problem([{ name: 'a' }, { name: 'a' }]), problem([{ name: 'a', checkRounds: 11 }]), problem([{ name: 'a', settings: [] }])]).toEqual([
+		expect([problem({}), problem([{ name: 'a b' }]), problem([{ name: 'a' }, { name: 'a' }]), problem([{ name: 'a', checkRounds: 11 }]), problem([{ name: 'a', settings: [] }]), problem([{ name: 'a', run: 2 }])]).toEqual([
 			'The variants file must hold a JSON array of variants.',
 			'Variant 1 needs a name of its own, of letters, digits, ".", "-" and "_".',
 			'Variant 2 needs a name of its own, of letters, digits, ".", "-" and "_".',
 			'Variant "a": checkRounds is a whole number from 0 to 10.',
 			'Variant "a": settings is an object.',
+			'Variant "a": run is true or false.',
 		]);
 	});
 

@@ -250,6 +250,11 @@
         "icon": "$(diff-multiple)"
       },
       {
+        "command": "gemini.agents.resumeRun",
+        "title": "%command.agents.resumeRun%",
+        "category": "%category%"
+      },
+      {
         "command": "gemini.agents.openTerminal",
         "title": "%command.agents.openTerminal%",
         "category": "%category%",
@@ -1212,6 +1217,10 @@
         {
           "command": "gemini.installCliVersion",
           "when": "config.gemini.developer.showTools"
+        },
+        {
+          "command": "gemini.agents.resumeRun",
+          "when": "false"
         },
         {
           "command": "gemini.terminal.askAboutFailure",

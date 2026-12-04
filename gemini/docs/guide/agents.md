@@ -48,7 +48,7 @@ Until you connect GitLab and Jira, their cards offer to connect. See [Team tools
 
 **Refresh**, beside the gear at the top right, reads Jira, GitLab, SonarQube and Snyk again; it spins until they answer, and its tooltip says when the cards were last updated. **Customize**, the gear, holds **Settings** ([The Settings page](helpers.md)), turns each card on or off and moves it up. The **Quality** card, with SonarQube's quality gate and Snyk's issues on a release branch, is off until you turn it on there; the same menu picks its release branch.
 
-If GeminiCode quit while a Jira or GitLab change was running, **Unfinished when GeminiCode last quit** comes first, listing the flows to reopen and any write whose result never came back. In the chat, a turn that was cut off shows a card with **Retry the Turn**.
+If GeminiCode quit while a Jira or GitLab change was running, **Unfinished when GeminiCode last quit** comes first, listing the flows to reopen, any write whose result never came back, and any [Run](#runs) cut off at its checks or its reader, to **Resume**. In the chat, a turn that was cut off shows a card with **Retry the Turn**.
 
 To get back to Home, click the house at the start of the title bar, press <kbd>⇧⌘H</kbd> (outside the editor, where it is Replace in Files), or run **Gemini: Home**. To stop it opening at start-up, turn off `gemini.home.openOnStartup`.
 
@@ -226,13 +226,13 @@ A Run takes a ticket to a branch that has been checked, read by a second agent a
 
 1. **You approve the plan**, or with Test First the tests. These are the only two stops a Run plans for. When the ticket's description has no acceptance criteria, Given/When/Then steps or checklist, the start asks first: a Run is held to what the ticket says done is.
 2. **The agent builds.** When its turn ends, GeminiCode runs the repository's checks and sends their failures back, as **Keep going until checks pass** does, within `gemini.verify.maxRounds`.
-3. **A second agent reads the changes** in Plan mode, once the checks pass (or at once, in a repository that names none). Its review opens beside the agent.
+3. **A second agent reads the changes** in Plan mode, once the checks pass (or at once, in a repository that names none). It reads in the background: the reader is listed under the agent in the Agents pane, and no tab opens.
 4. **The agent fixes what the reader found**, in a new session that is sent the findings and not the conversation so far. Only bugs and should-fixes whose quoted code is in the file are sent. Questions, and faults the review could not check against the file, stay for you; nits are dropped.
 5. **The checks and the reader run again.** This repeats for at most `gemini.verify.maxRounds` fix rounds (2 unless you change it).
 
 The agent's row says where the Run is (**Run: checking**, **Run: being read**, **Run: ready**), and a card above the checks in its Changes panel says the same in a sentence. A notification tells you when it is ready or has stopped.
 
-**Ready** means the checks passed and the reader's last pass found nothing left to send. The card then lists what the Run has to show: the check commands and, where the repository names a test report, how many tests passed; how many times the reader read, how many findings were sent to the agent, and each finding left for you by kind, title and line. **Open Findings** opens the reader's review. From there the work is taken as any agent's is: Preview, Take or Open Merge Request.
+**Ready** means the checks passed and the reader's last pass found nothing left to send. The card then lists what the Run has to show: the check commands and, where the repository names a test report, how many tests passed; with Test First, how many of the tests that failed when you approved them pass now; how many files were changed when the reader last read; how many times the reader read, how many findings were sent to the agent, and each finding left for you by kind, title and line. **Open Findings** opens the reader's review. From there the work is taken as any agent's is: Preview, Take or Open Merge Request.
 
 A Run **stops** where it needs you, and its card says why:
 
@@ -242,11 +242,11 @@ A Run **stops** where it needs you, and its card says why:
 - the reader could not start or its reply could not be read;
 - the checks could not run, because the workspace is not trusted or you did not allow the repository's commands.
 
-**Resume** starts again from the checks with the rounds anew, and **Run Again** on a ready card does the same on the files as they are now. **End Run** takes the card away and stops the steps that follow; the agent, its chat and its work stay. When the agent's files change after a Run ended, the card says so.
+**Resume** starts again from the checks with the rounds anew, and **Run Again** on a ready card does the same on the files as they are now. **End Run** takes the card away and stops the steps that follow, ends the second reader when it is still reading, and turns **Keep going until checks pass** off again when the Run turned it on; the agent, its chat and its work stay. When the agent's files change after a Run ended, the card says so.
 
-A Run refuses nothing and locks nothing. You can type to the agent at any step, and Preview, Take and Open Merge Request go ahead whatever the card says. It works only while GeminiCode is open: a step cut off by a restart waits, and **Start This Step Again** on the card picks it up. A turn counts as having changed files when the agent edited them itself; a turn that changed files only through shell commands does not move a Run on, so tell the agent to go on or press **Resume**.
+A Run refuses nothing and locks nothing. You can type to the agent at any step, and Preview, Take and Open Merge Request go ahead whatever the card says. It works only while GeminiCode is open: a step cut off by a restart waits. Home lists it under **Unfinished when GeminiCode last quit** with **Resume**, and **Start This Step Again** on the card does the same. A turn that changed files only through shell commands counts as one that built: where a Run waits on a turn, it compares the folder with what it last checked.
 
-A result lasts until the window reloads. In a [project](projects.md), a thread's checks run when its repository says `always`, and the coordinator is told the result in place of the thread's own word for it. A thread in several repositories is checked in none yet.
+A result lasts until the window reloads. In a [project](projects.md), a thread's checks run when its repository says `always`, and the coordinator is told the result in place of the thread's own word for it. A coordinator can also start a thread [as a Run](projects.md#threads-as-runs). A thread in several repositories is checked in none yet.
 
 ## Fork an agent
 

@@ -290,13 +290,13 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		const previous = this.saved.agentId && this.deps.agents.agentPlace(this.saved.agentId) ? this.saved.agentId : undefined;
 		let agentId = previous;
 		if (!agentId) {
-			const reader = await this.deps.agents.startReader(local.folder, this.title());
+			const reader = await this.deps.agents.startReader(local.folder, this.title(), { ...local.agent ? { agent: local.agent } : {}, quiet: this.quiet });
 			if (!reader.plan) {
 				// Without Plan mode (an older CLI, or turned off by policy) the reader could change the files it reads: it is sent nothing.
 				throw new Error(vscode.l10n.t("Plan mode isn't available, so the reader could change files. It was started and sent nothing: pick a mode in its chat and ask it yourself."));
 			}
 			agentId = reader.id;
-		} else {
+		} else if (!this.quiet) {
 			await this.deps.agents.open(agentId);
 		}
 		this.saved = { ...this.saved, agentId, state: 'reviewing' };
@@ -313,6 +313,9 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 			await this.readReview();
 		});
 	}
+
+	/** A Run's reading: the page and the reader's chat stay closed until the user opens them. */
+	quiet = false;
 
 	/** What a second reader's review is called: on its page, its agent and its diffs. */
 	private title(): string {

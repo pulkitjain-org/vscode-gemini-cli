@@ -134,6 +134,10 @@ export class AgentProjects {
 			});
 			agentId = agent.id;
 			this.model.rename(agent.id, request.title);
+			if (request.run) {
+				// A thread has no ticket: the plan is its only gate, and only when the coordinator asked for one.
+				this.model.setRun(agent.id, { step: request.planFirst ? 'plan' : 'implement', rounds: 0 });
+			}
 			if (request.model) {
 				this.host.pickModel(agent.id, request.model);
 			}

@@ -14,7 +14,7 @@ export const promptVersions = {
 	/** The second reader, the merge request review, and the fixes of findings and review comments (teamFlowLogic.ts). */
 	review: 5,
 	/** A project's coordinator wake and its threads' briefs (projectHub.ts). */
-	project: 1,
+	project: 2,
 	/** Research's planner and workers (research.ts). */
 	research: 1,
 	/** Prompt enhancement (promptEnhancer.ts) and the quick edits (quickPrompts.ts). */

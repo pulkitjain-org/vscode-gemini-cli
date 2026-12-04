@@ -15,10 +15,13 @@
 // Request go ahead whatever its card says.
 
 import * as vscode from 'vscode';
-import { advance, sortFindings, type RunChecks, type RunEvent, type RunState } from '../../acp/run';
+import { advance, runReport, sortFindings, type RunChecks, type RunEvent, type RunState } from '../../acp/run';
 import { handoffNote, type RunPhase } from '../../acp/runPhase';
 import { findingsForAgent } from '../../acp/teamFlowLogic';
 import type { VerifyResult } from '../../acp/verify';
+import { snapshotTree, startOf } from '../../acp/worktreeApply';
+import { git } from '../../acp/worktrees';
+import type { VerifyPlace } from './agentVerify';
 import type { RunCardAction } from '../panelProtocol';
 
 /** A second reader's pass over an agent's changes, as the reviews hand it to a Run. */
@@ -36,6 +39,8 @@ export interface AgentRunHost {
 	run(id: string): RunState | undefined;
 	setRun(id: string, run: RunState | undefined): void;
 	title(id: string): string;
+	/** Where the agent works, and its own branch when it has one. */
+	place(id: string): VerifyPlace | undefined;
 	/** `gemini.verify.maxRounds`, as Verify reads it. */
 	maxRounds(): number;
 	/**
@@ -47,6 +52,8 @@ export interface AgentRunHost {
 	commands(id: string): readonly string[] | undefined;
 	/** Has a second reader read agent `id`'s changes; undefined when there is nothing changed, or no reader could start. */
 	read(id: string): Promise<RunReadingHost | undefined>;
+	/** Ends a reading of agent `id`'s changes that is still going, with its reader: the Run it was for has ended. */
+	endReading(id: string): Promise<void>;
 	/** Opens the review of agent `id`'s changes, where the reader's findings are. */
 	showFindings(id: string): Promise<void>;
 	/** The files agent `id` changed, relative to its folder. */
@@ -56,6 +63,8 @@ export interface AgentRunHost {
 	/** Whether the chat is in Plan mode. */
 	planMode(id: string): boolean;
 	open(id: string): void;
+	/** A Run's end for a project's thread, in a line for its coordinator; nothing for any other agent. */
+	report(id: string, text: string): void;
 	/** The agent's row and its Changes panel changed. */
 	changed(id: string): void;
 	log(message: string): void;
@@ -68,9 +77,34 @@ export class AgentRun {
 
 	constructor(private readonly host: AgentRunHost) { }
 
+	/** Whether a reader is reading agent `id`'s changes for its Run now. */
+	isReading(id: string): boolean {
+		return this.reading.has(id);
+	}
+
 	/** A turn of agent `id` ended. */
-	turnEnded(id: string, edited: boolean): Promise<void> {
-		return this.on(id, { type: 'turn', edited, plan: this.host.planMode(id) });
+	async turnEnded(id: string, edited: boolean): Promise<void> {
+		const plan = this.host.planMode(id);
+		const run = this.host.run(id);
+		// A turn can change files with shell commands alone, which no file request shows: where the Run waits on a turn that builds, the folder's tree says.
+		if (!edited && !plan && run && (run.step === 'plan' || run.step === 'implement' || run.step === 'fix')) {
+			edited = await this.moved(id, run).catch(() => false);
+		}
+		return this.on(id, { type: 'turn', edited, plan });
+	}
+
+	/** Whether the agent's folder differs from what the Run last checked, or, before any check, from where its branch started. */
+	private async moved(id: string, run: RunState): Promise<boolean> {
+		const place = this.host.place(id);
+		if (!place) {
+			return false;
+		}
+		let before = run.checks?.tree ?? run.readings?.at(-1)?.tree;
+		if (!before) {
+			const base = place.worktree ? await startOf(place.worktree.repository, place.worktree.branch, place.worktree.base) : 'HEAD';
+			before = base && (await git(place.folder, ['rev-parse', `${base}^{tree}`])).trim();
+		}
+		return !!before && await snapshotTree(place.folder) !== before;
 	}
 
 	/** Approve Tests, for a Run started with Test First. */
@@ -88,6 +122,7 @@ export class AgentRun {
 			status: result.status as RunChecks['status'], tree: result.tree,
 			...this.host.commands(id) ? { commands: this.host.commands(id) } : {},
 			...result.tests ? { tests: { passed: result.tests.passed, failed: result.tests.failedCount } } : {},
+			...result.tests?.named ? { named: { passed: result.tests.named.passed, failed: result.tests.named.failed.length + result.tests.named.missing.length } } : {},
 		};
 		return this.on(id, { type: 'checks', checks });
 	}
@@ -98,6 +133,10 @@ export class AgentRun {
 			case 'end':
 				this.host.setRun(id, undefined);
 				this.host.changed(id);
+				// Its reader read in the background, for the Run alone: it goes with the Run, where it would wait unseen.
+				if (this.reading.has(id)) {
+					await this.host.endReading(id).catch(err => this.host.log(`Run: ${err instanceof Error ? err.message : String(err)}`));
+				}
 				return;
 			case 'findings':
 				return this.host.showFindings(id);
@@ -158,7 +197,7 @@ export class AgentRun {
 			return this.on(id, { type: 'reading', reading: undefined });
 		}
 		const sorted = sortFindings(reading.findings);
-		const next = advance(run, { type: 'reading', reading: { ...reading.tree ? { tree: reading.tree } : {}, sendable: sorted.sendable, open: sorted.open } }, this.host.maxRounds());
+		const next = advance(run, { type: 'reading', reading: { ...reading.tree ? { tree: reading.tree } : {}, files: this.host.changedFiles(id).length, sendable: sorted.sendable, open: sorted.open } }, this.host.maxRounds());
 		this.host.setRun(id, next.run);
 		this.host.changed(id);
 		if (next.action === 'fix') {
@@ -186,6 +225,7 @@ export class AgentRun {
 	}
 
 	private tell(id: string, run: RunState): void {
+		this.host.report(id, runReport(run));
 		const title = this.host.title(id);
 		const show = vscode.l10n.t("Show");
 		const text = run.step === 'ready'

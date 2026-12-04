@@ -29,7 +29,7 @@ import type { PlanReviews } from '../planReviewPage';
 import type { AgentMerge } from './agentMerge';
 import type { AgentTries } from './agentTries';
 import type { AgentRun } from './agentRun';
-import type { AgentVerify } from './agentVerify';
+import type { AgentVerify, VerifyPlace } from './agentVerify';
 import { AgentVerifyState } from './agentVerifyState';
 import { configSection } from '../configuration';
 import type { VerifyAction, VerifyView } from '../panelProtocol';
@@ -48,7 +48,7 @@ export interface AgentFeaturesHost {
 	readonly projects: Pick<Projects, 'refreshThread' | 'setThreadKept' | 'threadChecked'>;
 	readonly diffPreview: Pick<DiffPreview, 'show'>;
 	/** The pane's own surface the features call back into. */
-	readonly view: Pick<AgentsView, 'open' | 'direct' | 'focusedSource' | 'index' | 'teamTools' | 'readFor' | 'readChanges'>;
+	readonly view: Pick<AgentsView, 'open' | 'direct' | 'focusedSource' | 'index' | 'teamTools' | 'readFor' | 'endReadingFor' | 'readChanges'>;
 	/** The pane's disposables, which a loaded feature joins. */
 	readonly disposables: vscode.Disposable[];
 	/** An agent started or ended a turn, for Plan Review. */
@@ -239,14 +239,7 @@ export class AgentFeatures {
 			this.verifyLoaded = new (this.agentWork().AgentVerify)({
 				state: this.verifyState,
 				globalState: host.context.globalState,
-				place: id => {
-					const record = host.model.agent(id);
-					const workspace = record && host.model.workspace(record.workspaceId);
-					return record && workspace ? {
-						folder: agentFolder(record, workspace.folder), title: record.title,
-						...record.worktree && !record.repos?.length ? { worktree: { repository: workspace.folder, branch: record.worktree.branch, base: record.worktree.base } } : {},
-					} : undefined;
-				},
+				place: id => this.place(id),
 				busy: id => !!host.live.get(id)?.activity.busy,
 				testFirst: id => host.model.agent(id)?.testFirst,
 				nextStep: (id, phase, notice, handoff, text) => this.nextStep(id, phase, notice, handoff, text),
@@ -274,13 +267,21 @@ export class AgentFeatures {
 						void this.run.checked(id, result);
 					}
 				},
-				report: (id, text) => host.projects.threadChecked(id, text),
+				// A Run's thread reports once, when the Run ends, with what the checks and the reader showed.
+				report: (id, text) => {
+					if (!runActive(host.model.agent(id)?.run)) {
+						host.projects.threadChecked(id, text);
+					}
+				},
 				log: message => host.log(message),
 			});
 			host.disposables.push(this.verifyLoaded);
 		}
 		return this.verifyLoaded;
 	}
+
+	/** The agents whose next step's session is starting now (`nextStep`). */
+	private readonly stepping = new Set<string>();
 
 	/**
 	 * Starts agent `id`'s next step (runPhase.ts): a new session that lists that step's tools and is given `handoff` in place
@@ -293,12 +294,29 @@ export class AgentFeatures {
 			return false;
 		}
 		host.model.setPhase(id, phase);
-		// Without a new session the step goes on in the one it has, which knows what the note would say.
-		if (!await live.controller.freshSession(notice, handoff)) {
-			host.view.teamTools?.phaseChanged(id);
+		// Starting the session marks the chat busy and idle again, which is no turn: neither Verify nor a Run may read it as one that changed nothing.
+		this.stepping.add(id);
+		try {
+			// Without a new session the step goes on in the one it has, which knows what the note would say.
+			if (!await live.controller.freshSession(notice, handoff)) {
+				host.view.teamTools?.phaseChanged(id);
+			}
+		} finally {
+			this.stepping.delete(id);
 		}
 		void live.controller.send(text, [], undefined, 'queue').catch(err => host.log(`Next step: ${err instanceof Error ? err.message : String(err)}`));
 		return true;
+	}
+
+	/** Where agent `id` works, with its own branch when it has one in one repository. */
+	private place(id: string): VerifyPlace | undefined {
+		const host = this.host;
+		const record = host.model.agent(id);
+		const workspace = record && host.model.workspace(record.workspaceId);
+		return record && workspace ? {
+			folder: agentFolder(record, workspace.folder), title: record.title,
+			...record.worktree && !record.repos?.length ? { worktree: { repository: workspace.folder, branch: record.worktree.branch, base: record.worktree.base } } : {},
+		} : undefined;
 	}
 
 	get run(): AgentRun {
@@ -308,6 +326,7 @@ export class AgentFeatures {
 				run: id => host.model.agent(id)?.run,
 				setRun: (id, run) => host.model.setRun(id, run),
 				title: id => host.model.agent(id)?.title ?? '',
+				place: id => this.place(id),
 				maxRounds: () => vscode.workspace.getConfiguration(configSection).get<number>('verify.maxRounds', 2),
 				check: async (id, edited) => {
 					await this.primeVerify(id);
@@ -316,22 +335,51 @@ export class AgentFeatures {
 						return false;
 					}
 					// A Run keeps going until the checks pass, within Verify's rounds.
-					entry.goal ??= { rounds: 0 };
+					if (!entry.goal) {
+						entry.goal = { rounds: 0 };
+						entry.byRun = true;
+					}
 					await this.verify.turnEnded(id, edited);
 					return true;
 				},
 				commands: id => this.verifyState.peek(id)?.config?.commands,
 				read: async id => await host.view.readFor?.(id),
+				endReading: async id => { await host.view.endReadingFor?.(id); },
 				showFindings: async id => { await host.view.readChanges?.({ agent: id }); },
 				changedFiles: id => host.live.get(id)?.changes.files.map(file => file.path) ?? [],
 				nextStep: (id, phase, notice, handoff, text) => this.nextStep(id, phase, notice, handoff, text),
 				planMode: id => host.live.get(id)?.session.client.settings.mode?.currentId === 'plan',
 				open: id => void host.view.open(id),
+				report: (id, text) => host.projects.threadChecked(id, text),
 				changed: id => host.tryChanged(id),
 				log: message => host.log(message),
 			});
 		}
 		return this.runLoaded;
+	}
+
+	/**
+	 * The Runs a restart or a closed chat cut off: at the checks or the reader, the two steps GeminiCode itself drives,
+	 * with neither going on in this window. Home lists them with Resume. Loads nothing.
+	 */
+	cutOffRuns(): { readonly id: string; readonly title: string; readonly step: 'verify' | 'review' }[] {
+		const host = this.host;
+		return host.model.agents.flatMap(record => {
+			const step = record.run?.step;
+			if ((step !== 'verify' && step !== 'review') || record.archivedAt !== undefined) {
+				return [];
+			}
+			const going = step === 'review'
+				? !!this.runLoaded?.isReading(record.id)
+				: !!host.live.get(record.id)?.activity.busy || !!this.verifyState.peek(record.id)?.stop;
+			return going ? [] : [{ id: record.id, title: record.title, step }];
+		});
+	}
+
+	/** Home's Resume: opens the agent and starts the Run's cut-off step again. */
+	async resumeRun(id: string): Promise<void> {
+		await this.host.view.open(id);
+		await this.run.act(id, 'resume');
 	}
 
 	/** The card of agent `id`'s Run for its Changes panel, from its record alone. */
@@ -387,6 +435,12 @@ export class AgentFeatures {
 
 	verifyAct(id: string, action: VerifyAction): Promise<void> {
 		if (action === 'resume' || action === 'findings' || action === 'end') {
+			const entry = this.verifyState.peek(id);
+			if (action === 'end' && entry?.byRun) {
+				// The Run turned "Keep going until checks pass" on, and takes it with it.
+				entry.goal = undefined;
+				entry.byRun = false;
+			}
 			return this.run.act(id, action);
 		}
 		return this.verify.act(id, action);
@@ -414,6 +468,9 @@ export class AgentFeatures {
 			if (entry) {
 				entry.editedThisTurn = false;
 			}
+			return;
+		}
+		if (this.stepping.has(id)) {
 			return;
 		}
 		const entry = this.verifyState.of(id);

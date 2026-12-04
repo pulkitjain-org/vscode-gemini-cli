@@ -22,7 +22,7 @@ import type { AgentTree, AgentTreeNode } from './agentTree';
 /** What the commands act on: the Agents pane, and the modules behind some of them. */
 export interface AgentCommandsHost {
 	/** The pane's own surface. */
-	readonly view: Pick<AgentsView, 'chooseTry' | 'tryAction' | 'pickReview' | 'reviewChanges' | 'open' | 'activeAgentId' | 'openChanges' | 'summaries' | 'openAsMarkdown' | 'stopTurn' | 'moveToBranch'>;
+	readonly view: Pick<AgentsView, 'chooseTry' | 'tryAction' | 'resumeRun' | 'pickReview' | 'reviewChanges' | 'open' | 'activeAgentId' | 'openChanges' | 'summaries' | 'openAsMarkdown' | 'stopTurn' | 'moveToBranch'>;
 	readonly starts: Pick<AgentStarts, 'newAgent' | 'addWorkspace'>;
 	readonly tree: Pick<AgentTree, 'view'>;
 	readonly changesView: Pick<ChangesView, 'openFile'>;
@@ -89,6 +89,8 @@ export function registerAgentCommands(view: AgentCommandsHost): vscode.Disposabl
 		vscode.commands.registerCommand('gemini.agents.toggleYolo', () => view.tabs.chatInFront()?.toggleYolo()),
 		vscode.commands.registerCommand('gemini.agents.sideQuestion', () => view.tabs.chatInFront()?.openSide()),
 		vscode.commands.registerCommand('gemini.agents.switchModel', () => view.tabs.chatInFront()?.pickModel()),
+		// Home's Resume on a Run that was cut off; not in the palette.
+		vscode.commands.registerCommand('gemini.agents.resumeRun', (id?: unknown) => typeof id === 'string' ? view.view.resumeRun(id) : undefined),
 		vscode.commands.registerCommand('gemini.agents.remove', (node?: AgentTreeNode) => view.removal.removeAgent(node)),
 		// A project's row: the same command, which removes the project with its threads.
 		vscode.commands.registerCommand('gemini.projects.remove', (node?: AgentTreeNode) => view.removal.removeAgent(node)),

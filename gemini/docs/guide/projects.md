@@ -42,6 +42,10 @@ When the coordinator passes a note to a thread that is working, the note shows a
 
 ### How many threads run at once
 
+### Threads as Runs
+
+For work that changes code and will be merged, the coordinator can start a thread as a [Run](agents.md#runs): after the thread builds, GeminiCode runs the repository's checks, has a second agent read the changes, and has the thread fix what it found. The coordinator then hears once, when the Run is ready or has stopped, with what was checked, how many findings were fixed and which are left for you, in place of the thread's own word that it is done. It hears with its next turn, as with any thread's report, and still does when the Run ended while the project's chat was closed. The thread's card in Changes is the Run's card, with the same buttons, and its reader is listed under the thread in the Agents pane while it reads. A thread that works in several repositories is not started as a Run, and neither is one that only reads or answers.
+
 At most four of a project's threads work at once (`gemini.projects.maxRunningThreads`). A thread started beyond that, by you or the coordinator, waits. The side panel lists it with **Starts when a running thread finishes** and how many are running, and it starts by itself when a running thread finishes its turn, is merged or is removed. Notes the coordinator sends it meanwhile wait with it. A thread that is waiting for plan approval or is done doesn't count as running.
 
 When today's Gemini quota is over 90% used, as the usage meter in the status bar reads it, new threads wait too. A banner in the side panel says how many it is holding and when the quota resets. They start when it resets, or at once with **Start Anyway**. A sign-in with an API key has no quota to read, so nothing waits for it.
