@@ -24,7 +24,7 @@ export interface TestFirstState {
 	readonly named?: readonly string[];
 }
 
-/** The ref that keeps the approved tests of the agent on `branch` from being collected; removed with the branch (worktrees.ts). */
+/** The ref that keeps the approved tests of the agent on `branch` from being collected; removed with the branch, or with the agent when its branch stays (worktrees.ts). */
 export function testFirstRef(branch: string): string {
 	return `refs/geminicode/test-first/${branch}`;
 }

@@ -136,7 +136,7 @@ export class ChatTurn {
 	private _lastTurnError: TurnErrorNotice | undefined;
 
 	constructor(
-		private readonly service: Pick<ChatHost, 'client' | 'ensureReady' | 'open' | 'writeLog'>,
+		private readonly service: Pick<ChatHost, 'client' | 'ensureReady' | 'open' | 'permissions' | 'writeLog'>,
 		private readonly transcript: ChatTranscript,
 		private readonly options: Pick<ChatControllerOptions, 'project' | 'indexHint' | 'designSystemNote' | 'reviewPlan' | 'errorsAfterTurn' | 'sendTriedEdits' | 'teamTools' | 'turnNote'>,
 		private readonly features: TurnFeatures,
@@ -506,6 +506,7 @@ export class ChatTurn {
 	 */
 	async freshSession(notice: string, handoff: string | undefined): Promise<boolean> {
 		const { sessions } = this.features;
+		const { approvals } = this.service.permissions;
 		const before = sessions.current();
 		// Without a note the new session is given the conversation so far, as one that replaces a full session is.
 		const conversation = handoff === undefined && before ? await readCliConversation(this.service.client.cwd, before).catch(() => undefined) : undefined;
@@ -513,12 +514,15 @@ export class ChatTurn {
 		try {
 			// Moving on on purpose: not the agent losing the session.
 			sessions.moveTo(undefined);
+			// A step of the same work: the shell commands allowed for the session stay allowed, as the edits and tools do (permissions.ts). A session started for another reason, such as leaving containment, asks again.
+			approvals.keep = handoff !== undefined;
 			await this.service.client.newSession();
 			this.options.project?.sessionReplaced();
 		} catch (err) {
 			sessions.moveTo(before);
 			return false;
 		} finally {
+			approvals.keep = false;
 			this.host.setBusy(false);
 		}
 		this.transcript.addNotice(notice, 'info');

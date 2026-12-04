@@ -187,7 +187,7 @@ On macOS, an agent on its own branch in one repository can run without asking an
 
 Picking it, or picking plain **YOLO** to leave it, starts a new session that is given the conversation so far, because the Gemini CLI reads the setting when a session opens. Wait for a turn to end first. Every other mode keeps containment: the picker marks them **, contained**, and the agent's tooltip in the Agents view says **Contained**.
 
-Containment is the Gemini CLI's own `security.toolSandboxing`, which GeminiCode writes into the copy's `.gemini/settings.json`. The file stays out of the agent's commits: when your repository tracks it, git is told to skip it in this copy (so the agent's own edits to that file are skipped too), and otherwise one line in the repository's `.git/info/exclude` hides it.
+Containment is the Gemini CLI's own `security.toolSandboxing`, which GeminiCode writes into the copy's `.gemini/settings.json`. The file stays out of the agent's commits: when your repository tracks it, git is told to skip it in this copy (so the agent's own edits to that file are skipped too), and otherwise one line in the repository's `.git/info/exclude` hides it. That line is taken out again when you remove the last contained agent.
 
 ## Verify an agent's work
 

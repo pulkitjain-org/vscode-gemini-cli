@@ -17,7 +17,8 @@ import type { AgentRecord, AgentsModel } from '../../acp/agents';
 import { errorMessage } from '../../acp/errors';
 import type { CheckpointStore } from '../../acp/checkpointStore';
 import type { TranscriptStore } from '../../acp/transcriptStore';
-import { AgentWorktree, coordinatorHome, removeThreadFolder, removeWorktree, repositoryRoot, threadsHome, worktreeStatus } from '../../acp/worktrees';
+import { forgetContainment } from '../../acp/containmentExclude';
+import { AgentWorktree, coordinatorHome, forgetApprovedTests, removeThreadFolder, removeWorktree, repositoryRoot, threadsHome, worktreeStatus } from '../../acp/worktrees';
 import type { AgentTerminals } from '../agentTerminals';
 import { tildify } from '../displayText';
 import type { Projects } from '../projects';
@@ -142,6 +143,17 @@ export class AgentRemoval {
 				void vscode.window.showWarningMessage(failed(folder, err));
 			});
 		}
+		const places = record.repos?.length ? record.repos : repository && record.worktree ? [{ repository, branch: record.worktree.branch }] : [];
+		// The agent is gone and its branch stays: the tests approved for it were the agent's. And the last contained copy takes its line of info/exclude along.
+		const lastContained = !host.model.agents.some(other => other.id !== record.id && other.contained);
+		await Promise.all(places.map(async place => {
+			if (!deleteBranch) {
+				await forgetApprovedTests(place.repository, place.branch);
+			}
+			if (lastContained) {
+				await forgetContainment(place.repository).catch(() => undefined);
+			}
+		}));
 		if (record.worktree) {
 			// The worktree is gone: its index with it, and the watchers on its commands and skills.
 			host.forgetFolder(record.worktree.cwd);

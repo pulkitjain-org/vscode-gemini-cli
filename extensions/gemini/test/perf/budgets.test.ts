@@ -189,7 +189,9 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// Runs (agentRun.ts, agentRunView.ts, run.ts) added about 9 KB: about 99 KB, and the budget went up by 6 KB for them.
 	// Accept Test Changes and the tests a plan names (agentVerify.ts, verifyRun.ts, the Run's card and report) added about
 	// 3.3 KB where 0.7 KB was left: the budget went up by 3 KB for them.
-	'dist/agentWork.js': 105_000,
+	// What removing an agent now takes along (the tests approved for a branch that stays, and the last contained
+	// copy's line of info/exclude) added about 0.7 KB where 0.1 KB was left: the budget went up by 1 KB for it.
+	'dist/agentWork.js': 106_000,
 	// A merge request's review once it is open, about 50 KB, loaded when the first one opens (src/review.ts):
 	// reviewSession.ts with the draft's logic, the reviewer's prompts and its own copies of the git helpers. It moved
 	// out of dist/extension.js, which was within 6 KB of its budget; what review both ways (Phase 2) adds lands here.

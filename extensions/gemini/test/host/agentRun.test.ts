@@ -190,7 +190,7 @@ describe('a Run in words', () => {
 				'Checks passed: npm ci && npm test (12 tests passed, 0 failed)',
 				'Of the tests that failed when you approved them: 3 pass now, 1 do not.',
 				'Files changed: 4',
-				'Second reader: read 2 times, 2 findings sent to the agent to fix, 1 left for you.',
+				'Second reader. Readings: 2. Findings sent to the agent to fix: 2. Left for you: 1.',
 				'- Question: Per user? (src/a.ts:3)',
 				'The agent\'s files changed after this: run it again to check them.',
 			],

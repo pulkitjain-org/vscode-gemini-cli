@@ -54,6 +54,20 @@ describe('turnLayout', () => {
 		expect(turnLayout([answer])).toEqual({ folded: [], after: [answer] });
 	});
 
+	it('keeps the answer in sight when the turn ends on a thought, as after a coordinator\'s post', () => {
+		const tool = call('other', 'post');
+		const posted = text('agent', 'Run ready. Checks passed.');
+		const thought = text('thought', '**Analyzing Tool Output**');
+		const end: TranscriptItem = { id: 'end', kind: 'turnEnd', durationMs: 1000 };
+		const layout = turnLayout([tool, posted, thought, end]);
+		expect([ids(layout.folded), ids(layout.after)]).toEqual([ids([tool, thought]), ids([posted, end])]);
+		// A tool call after it makes it a remark on the way, and the words after that the answer.
+		const more = call('read', 'Read a.ts');
+		const answer = text('agent', 'Done.');
+		const later = turnLayout([tool, posted, thought, more, answer, end]);
+		expect([ids(later.folded), ids(later.after)]).toEqual([ids([tool, posted, thought, more]), ids([answer, end])]);
+	});
+
 	it('moves a remark into the fold once a step follows it', () => {
 		const remark = text('agent', 'I\'ll look.');
 		expect(ids(turnLayout([remark]).after)).toEqual(ids([remark]));
