@@ -48,8 +48,8 @@ export interface ChangedFileView {
 /** What the Try button does with the work of an agent on its own branch (`agents/tryChoices.ts`). */
 export type TryChoice = 'try' | 'merge' | 'mr';
 
-/** What the Verify row's buttons ask for: run the checks, stop them, send their failures to the agent, show their output, flip "Keep going until checks pass", or approve the tests of an agent started with Test First. */
-export type VerifyAction = 'run' | 'stop' | 'send' | 'output' | 'goal' | 'approve' | RunCardAction;
+/** What the Verify row's buttons ask for: run the checks, stop them, send their failures to the agent, show their output, flip "Keep going until checks pass", approve the tests of an agent started with Test First, or open (`tests`) and accept the agent's changes to the tests that were there before. */
+export type VerifyAction = 'run' | 'stop' | 'send' | 'output' | 'goal' | 'approve' | 'tests' | 'accept' | RunCardAction;
 
 /** What a Run's card asks for: go on from the checks, open the reader's findings, or end the Run (its card goes; the agent and its work stay). */
 export type RunCardAction = 'resume' | 'findings' | 'end';

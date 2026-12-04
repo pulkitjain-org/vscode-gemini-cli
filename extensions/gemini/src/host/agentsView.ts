@@ -1055,8 +1055,8 @@ export class AgentsView implements vscode.Disposable {
 	}
 
 	/** Opens the agent's changes in the multi-diff editor, starting it to read them if needed. */
-	openChanges(id: string): Promise<void> {
-		return this.tabs.openChanges(id);
+	openChanges(id: string, only?: readonly string[]): Promise<void> {
+		return this.tabs.openChanges(id, only);
 	}
 
 	/** The agent whose changes show: the one whose tab was last in front. */

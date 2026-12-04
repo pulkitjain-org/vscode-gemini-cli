@@ -110,12 +110,12 @@ describe('benchmark', () => {
 			// No round left for what the reader found.
 			await went([[edit(100)], [says(finding({}))]], 0),
 		]).toEqual([
-			{ completed: true, turns: 4, tokensIn: 4000, run: { step: 'ready', rounds: 1, readings: 2, sent: 1, open: 0 }, ready: [1, 1], error: undefined },
-			{ completed: false, turns: 2, tokensIn: 2000, run: { step: 'ready', rounds: 0, readings: 1, sent: 0, open: 1 }, ready: [1, 0], error: undefined },
+			{ completed: true, turns: 4, tokensIn: 4000, run: { findings: ['1 sent: Bug: The cap is too low (cart.ts:1)'], step: 'ready', rounds: 1, readings: 2, sent: 1, open: 0 }, ready: [1, 1], error: undefined },
+			{ completed: false, turns: 2, tokensIn: 2000, run: { findings: ['1 open: Bug: The cap is too low (cart.ts:1)'], step: 'ready', rounds: 0, readings: 1, sent: 0, open: 1 }, ready: [1, 0], error: undefined },
 			{ completed: false, turns: 2, tokensIn: 2000, run: { step: 'stopped', stopped: 'reader', rounds: 0, readings: 0, sent: 0, open: 0 }, ready: [0, 0], error: undefined },
-			{ completed: false, turns: 3, tokensIn: 3000, run: { step: 'stopped', stopped: 'unchanged', rounds: 1, readings: 1, sent: 1, open: 0 }, ready: [0, 0], error: undefined },
+			{ completed: false, turns: 3, tokensIn: 3000, run: { findings: ['1 sent: Bug: The cap is too low (cart.ts:1)'], step: 'stopped', stopped: 'unchanged', rounds: 1, readings: 1, sent: 1, open: 0 }, ready: [0, 0], error: undefined },
 			{ completed: false, turns: 1, tokensIn: 1000, run: { step: 'implement', rounds: 0, readings: 0, sent: 0, open: 0 }, ready: [0, 0], error: undefined },
-			{ completed: false, turns: 2, tokensIn: 2000, run: { step: 'stopped', stopped: 'limit', rounds: 0, readings: 1, sent: 0, open: 1 }, ready: [0, 0], error: undefined },
+			{ completed: false, turns: 2, tokensIn: 2000, run: { findings: ['1 sent: Bug: The cap is too low (cart.ts:1)'], step: 'stopped', stopped: 'limit', rounds: 0, readings: 1, sent: 0, open: 1 }, ready: [0, 0], error: undefined },
 		]);
 	}, 60_000);
 

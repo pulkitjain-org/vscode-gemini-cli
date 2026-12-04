@@ -25,14 +25,15 @@ export function isRunPhase(value: unknown): value is RunPhase {
  * The team tools each step reads. No step writes: a comment, a transition
  * or a merge request is the user's, or a flow's, between steps. A reviewer
  * needs the merge request and the checks, not Confluence; whoever builds
- * needs the ticket and the design, not the pipeline.
+ * needs the ticket and the design, not the pipeline; whoever fixes may
+ * need to read the ticket again, since its session has not seen it.
  */
 const phaseReads: Readonly<Record<RunPhase, readonly TeamToolId[]>> = {
 	plan: ['jira', 'confluence', 'figma', 'gitlab'],
 	tests: ['jira', 'confluence'],
 	implement: ['jira', 'figma'],
 	review: ['jira', 'gitlab', 'sonar', 'snyk'],
-	fix: ['gitlab', 'sonar', 'snyk'],
+	fix: ['jira', 'gitlab', 'sonar', 'snyk'],
 };
 
 /** Tools that write nothing to the team's tools but still make something for the user to review: not a step's to make. */

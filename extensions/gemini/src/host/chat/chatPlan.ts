@@ -45,7 +45,7 @@ export class ChatPlan {
 		private readonly service: Pick<ChatHost, 'client'>,
 		private readonly transcript: ChatTranscript,
 		private readonly settings: ChatSettings,
-		private readonly options: Pick<ChatControllerOptions, 'reviewPlan' | 'planReviewFolder'>,
+		private readonly options: Pick<ChatControllerOptions, 'reviewPlan' | 'planReviewFolder' | 'planApproved'>,
 		private readonly host: PlanHost,
 	) { }
 
@@ -109,7 +109,7 @@ export class ChatPlan {
 		if (!retryItemId || !this.build()) {
 			return false;
 		}
-		await this.buildPlan(retryItemId);
+		await this.buildPlan(retryItemId, undefined, undefined, false);
 		return true;
 	}
 
@@ -141,8 +141,8 @@ export class ChatPlan {
 		}
 	}
 
-	/** Leaves Plan mode and asks the agent to carry out the plan it just wrote: in `picked` (the chevron's other choice), else the mode before Plan. */
-	async buildPlan(itemId: string, picked?: string, text = vscode.l10n.t("Carry out the plan above.")): Promise<boolean> {
+	/** Leaves Plan mode and asks the agent to carry out the plan it just wrote: in `picked` (the chevron's other choice), else the mode before Plan. `byUser`: the user's own Approve Plan, not a coordinator's. */
+	async buildPlan(itemId: string, picked?: string, text = vscode.l10n.t("Carry out the plan above."), byUser = true): Promise<boolean> {
 		const choice = this.build();
 		const mode = picked && (picked === choice?.mode || picked === choice?.other) ? picked : choice?.mode;
 		if (this.host.isBusy() || itemId !== this.host.retryItemId() || !mode) {
@@ -155,6 +155,10 @@ export class ChatPlan {
 		}
 		await this.settings.change(() => this.service.client.setMode(mode), err => refusalText('mode', mode, err));
 		if (this.service.client.settings.mode?.currentId === mode) {
+			if (byUser && item?.kind === 'turnEnd' && item.planFile) {
+				// The tests the plan says it must change become the agent's to change; a coordinator's approval names none.
+				this.options.planApproved?.(item.planFile);
+			}
 			await this.host.send(text);
 			return true;
 		}

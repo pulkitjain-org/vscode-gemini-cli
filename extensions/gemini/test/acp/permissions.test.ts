@@ -96,6 +96,32 @@ describe('PermissionBroker', () => {
 		expect(broker.pendingPermissions).toEqual([]);
 	});
 
+	it('answers what was allowed for the session when a later session asks again, and nothing wider', async () => {
+		const broker = new PermissionBroker();
+		const events: string[] = [];
+		broker.onDidChange(event => events.push(event.kind));
+		const tool = (title: string, kind?: acp.ToolKind, sessionId = 's1'): acp.RequestPermissionRequest => ({ ...request, sessionId, toolCall: { toolCallId: title, title, ...kind ? { kind } : {} } });
+		const allowForSession = async (asked: acp.RequestPermissionRequest) => {
+			const answer = broker.request(asked);
+			broker.select(broker.pendingPermissions[0].id, 'proceed_always');
+			return (await answer).outcome;
+		};
+		const first = [await allowForSession(tool('"price-check": Check money')), await allowForSession(tool('Writing to src/a.ts', 'edit'))];
+		// A new session of the same agent, as a Run's next step: the CLI has forgotten, and asks again.
+		const skill = await broker.request(tool('"price-check": Check money', undefined, 's2'));
+		const edit = await broker.request(tool('Writing to src/b.ts', 'edit', 's2'));
+		// Another skill was never allowed, and a request that offers no session allowance always asks.
+		void broker.request(tool('"deploy": Ship it', undefined, 's2'));
+		void broker.request({ ...tool('Edit settings', 'edit', 's2'), options: request.options.filter(option => option.kind !== 'allow_always') });
+		expect({ first, skill: skill.outcome, edit: edit.outcome, asking: broker.pendingPermissions.map(p => p.request.toolCall.title), events }).toEqual({
+			first: [{ outcome: 'selected', optionId: 'proceed_always' }, { outcome: 'selected', optionId: 'proceed_always' }],
+			skill: { outcome: 'selected', optionId: 'proceed_once' },
+			edit: { outcome: 'selected', optionId: 'proceed_once' },
+			asking: ['"deploy": Ship it', 'Edit settings'],
+			events: ['requested', 'resolved', 'requested', 'resolved', 'allowed', 'allowed', 'requested', 'requested'],
+		});
+	});
+
 	it('only accepts options the request offered, and only once', async () => {
 		const broker = new PermissionBroker();
 		const answer = broker.request(request);

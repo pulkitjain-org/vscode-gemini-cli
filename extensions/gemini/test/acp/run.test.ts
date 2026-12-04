@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { describe, expect, it } from 'vitest';
-import { advance, findingLine, isRunState, newRun, openFindings, runActive, sentFindings, sortFindings, ticketReadiness, type RunEvent, type RunFinding, type RunState } from '../../src/acp/run';
+import { advance, findingLine, isRunState, newRun, openFindings, runActive, sentFindings, sortFindings, ticketReadiness, type RunEvent, type RunFinding, type RunState, runReport } from '../../src/acp/run';
 
 const bug: RunFinding = { kind: 'bug', title: 'Leaks the timer', file: 'src/a.ts', line: 12 };
 const question: RunFinding = { kind: 'question', title: 'Is the limit per user?' };
@@ -117,6 +117,26 @@ describe('a reading\'s findings', () => {
 			open: [{ kind: 'bug', title: 'Off by one', file: 'src/b.ts' }, question],
 			lines: ['Bug: Leaks the timer (src/a.ts:12)', 'Should fix: No test for the empty list', 'Bug: Off by one (src/b.ts)', 'Question: Is the limit per user?'],
 		});
+	});
+});
+
+describe('a Run\'s report for a coordinator', () => {
+	it('says what was sent back in plain words, and why weakened tests stop it', () => {
+		const passed = { status: 'passed' as const, commands: ['npm test'] };
+		expect([
+			runReport({ step: 'ready', rounds: 0, checks: passed, readings: [{ sent: 0, open: [] }] }),
+			runReport({ step: 'ready', rounds: 1, checks: passed, readings: [{ sent: 1, open: [] }, { sent: 0, open: [] }] }),
+			runReport({ step: 'stopped', rounds: 0, stopped: { at: 'verify', why: 'checks' }, checks: { status: 'weakened', commands: ['npm test'] } }),
+		]).toEqual([
+			'Run ready. Checks passed (npm test). A second agent read the changes once: it sent nothing back to fix.',
+			'Run ready. Checks passed (npm test). A second agent read the changes 2 times: 1 finding was sent back and fixed, none are left.',
+			'Run stopped and needs the user: the checks pass only with changes to tests that were there before, which are the user\'s to accept. The checks pass only with the thread\'s own changes to the tests.',
+		]);
+	});
+
+	it('says which test changes had the user\'s word', () => {
+		expect(runReport({ step: 'ready', rounds: 0, checks: { status: 'passed', commands: ['npm test'], accepted: 1, planned: 2 }, readings: [{ sent: 0, open: [] }] })).toBe(
+			'Run ready. Checks passed (npm test). The user accepted its changes to 1 test file that was there before. It changed 2 test files that were there before, as the plan the user approved said it would. A second agent read the changes once: it sent nothing back to fix.');
 	});
 });
 

@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { describe, expect, it } from 'vitest';
-import { failedRun, failurePrompt, nextRound, roundLimit, runSeconds, verifyForReader, verifyForReview, verifyStatus, type CheckRun, type VerifyResult } from '../../src/acp/verify';
+import { failedRun, failurePrompt, isAcceptedTests, nextRound, plannedTests, roundLimit, runSeconds, verifyForReader, verifyForReview, verifyStatus, type CheckRun, type VerifyResult } from '../../src/acp/verify';
 
 const run = (command: string, exitCode: number, lines: string[] = [], ms = 1000): CheckRun => ({ command, exitCode, ms, lines, dropped: 0 });
 const result = (change: Partial<VerifyResult>): VerifyResult => ({ status: 'failed', tree: 't1', at: 1, runs: [], protectedChanged: [], ...change });
@@ -124,5 +124,35 @@ describe('what a second reader is told of the checks', () => {
 	it('tells a reader the result only when the checks ran on the files it reads', () => {
 		const passed = result({ status: 'passed', tree: 't1', runs: [run('test', 0)] });
 		expect([verifyForReader(passed, 't1'), verifyForReader(passed, 't2'), verifyForReader(undefined, 't1')]).toEqual(['Passed: `test`.', undefined, undefined]);
+	});
+
+	it('tells a reader which test changes the user accepted, and which the approved plan named', () => {
+		expect(verifyForReview(result({ status: 'passed', runs: [run('test', 0)], accepted: ['test/a.test.ts'], plannedChanged: ['test/b.test.ts'] }))).toBe([
+			'Passed: `test`.',
+			'The user read and accepted its changes to these tests, so do not ask for them to be put back: test/a.test.ts.',
+			'It changed these tests, which the plan the user approved said it would. Read whether each change is one the task asks for: test/b.test.ts.',
+		].join('\n'));
+	});
+});
+
+describe('the tests a plan says it must change', () => {
+	it('are the paths listed under its "Tests to change" heading, up to the next heading', () => {
+		const plan = [
+			'# Plan', '', '1. Round totals down.', '- src/total.ts', '',
+			'## Tests to change', '',
+			'- `test/total.test.ts`: the total is rounded down now', '* ./test/cart.test.ts - expects the new total', '1. **test/tax.test.ts** (rate)', '- test/total.test.ts again',
+			'', '## Risks', '- test/other.test.ts',
+		].join('\n');
+		// A bare line counts as a list item does; a line of prose gives a word no pattern protects.
+		expect([plannedTests(plan), plannedTests('**Tests to change:**\ntest/check.sh - the total is 5 now\nNothing else.'), plannedTests('# Plan\n- test/a.test.ts'), plannedTests('')]).toEqual([
+			['test/total.test.ts', 'test/cart.test.ts', 'test/tax.test.ts'], ['test/check.sh', 'Nothing'], [], [],
+		]);
+	});
+
+	it('are kept on the agent\'s record only in the shape they were written', () => {
+		expect([
+			isAcceptedTests({}), isAcceptedTests({ files: ['a'], tree: 't', planned: ['b'] }),
+			isAcceptedTests({ files: 'a' }), isAcceptedTests({ planned: [1] }), isAcceptedTests({ tree: 1 }), isAcceptedTests(undefined),
+		]).toEqual([true, true, false, false, false, false]);
 	});
 });

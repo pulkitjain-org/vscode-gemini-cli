@@ -10,6 +10,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 vi.mock('vscode', () => import('./vscodeStub'));
 import { defaultProtected } from '../../src/acp/checksConfig';
 import type { TestFirstState } from '../../src/acp/testFirst';
+import type { AcceptedTests } from '../../src/acp/verify';
 import { commitAll, git } from '../../src/acp/worktrees';
 import { AgentVerify, type AgentVerifyHost } from '../../src/host/agents/agentVerify';
 import { AgentVerifyState } from '../../src/host/agents/agentVerifyState';
@@ -41,6 +42,9 @@ afterEach(() => fs.rm(root, { recursive: true, force: true }));
 /** Verify for one agent, "a", in the repository, with what it sent, reported and stored. */
 function setUp(options: { own?: boolean; maxRounds?: number; busy?: boolean; testFirst?: TestFirstState } = {}) {
 	let testFirst = options.testFirst;
+	let tests: AcceptedTests | undefined;
+	const accepts: boolean[] = [];
+	const shown: (readonly string[])[] = [];
 	const state = new AgentVerifyState();
 	const sent: string[] = [];
 	const reports: string[] = [];
@@ -56,6 +60,9 @@ function setUp(options: { own?: boolean; maxRounds?: number; busy?: boolean; tes
 		testFirst: () => testFirst,
 		nextStep: async (_id, phase, _notice, handoff, text) => { steps.push({ phase, handoff }); sent.push(text); return true; },
 		setTestFirst: (_id, next) => { testFirst = next; },
+		tests: () => tests,
+		setTests: (_id, next, accepted) => { tests = next; accepts.push(accepted); },
+		showTests: async (_id, files) => { shown.push(files); },
 		send: (_id, text) => (sent.push(text), true),
 		errors: async () => undefined,
 		risky: () => false,
@@ -69,7 +76,7 @@ function setUp(options: { own?: boolean; maxRounds?: number; busy?: boolean; tes
 	entry.config = { commands: [check], protected: defaultProtected(), afterTurn: 'ask' };
 	entry.own = options.own ?? true;
 	entry.folder = repo;
-	return { verify: new AgentVerify(host), state, entry, sent, reports, stored, changes: () => changed, testFirst: () => testFirst, steps, settled };
+	return { verify: new AgentVerify(host), state, entry, sent, reports, stored, changes: () => changed, testFirst: () => testFirst, steps, settled, tests: () => tests, accepts, shown };
 }
 
 /** The agent's next turn, as the pane reports it: it starts, edits or not, and ends. */
@@ -125,6 +132,66 @@ describe('Verify for an agent', () => {
 			'weakened', 'Passes with the agent\'s test changes, fails with the original tests', 'It changed: test/check.sh',
 			['Checks pass only with its changes to the tests, and fail with the original test/check.sh.'],
 		]);
+	});
+
+	it('accepts the agent\'s test changes when the user says they are right: the result passes, and a test changed again asks again', async () => {
+		const set = setUp();
+		const { verify, state } = set;
+		const actions = () => state.view('a')!.actions.map(each => each.id);
+		await fs.writeFile(path.join(repo, 'test', 'check.sh'), 'test "$(cat total.txt)" = 3\n');
+		await fs.writeFile(path.join(repo, 'total.txt'), '3\n');
+		await verify.act('a', 'run');
+		expect([state.view('a')!.state, actions()]).toEqual(['weakened', ['send', 'tests', 'accept', 'run', 'output']]);
+		await verify.act('a', 'tests');
+		await verify.act('a', 'accept');
+		const view = state.view('a')!;
+		expect([view.state, view.detail, actions(), set.shown, set.tests()?.files, set.accepts, set.reports.at(-1)]).toEqual([
+			'passed', 'You accepted its changes to: test/check.sh.', ['tests', 'run', 'output'], [['test/check.sh']], ['test/check.sh'], [true],
+			`The user accepted its changes to the tests (test/check.sh), so the checks passed: ${check}.`,
+		]);
+		// The next run holds the code to the accepted test, in one pass.
+		await verify.act('a', 'run');
+		expect([state.view('a')!.state, state.of('a').result?.originalRuns]).toEqual(['passed', undefined]);
+		// Changed again, to pass whatever the total: put back as accepted, the code fails.
+		await fs.writeFile(path.join(repo, 'test', 'check.sh'), 'true\n');
+		await fs.writeFile(path.join(repo, 'total.txt'), '4\n');
+		await verify.act('a', 'run');
+		expect([state.view('a')!.state, state.view('a')!.detail, actions().includes('accept')]).toEqual(['weakened', 'It changed: test/check.sh', true]);
+	});
+
+	it('accepts only what the checks ran on, and nothing while the agent works or for a result that is not weakened', async () => {
+		const set = setUp();
+		await set.verify.act('a', 'run');
+		await set.verify.act('a', 'accept');
+		await fs.writeFile(path.join(repo, 'test', 'check.sh'), 'true\n');
+		// With no result at hand, as after a restart, Accept runs the checks and accepts nothing yet.
+		set.entry.result = undefined;
+		await set.verify.act('a', 'accept');
+		expect([set.state.view('a')!.state, set.tests()]).toEqual(['weakened', undefined]);
+		// The agent changed the test once more after the checks ran.
+		await fs.writeFile(path.join(repo, 'test', 'check.sh'), 'exit 0\n');
+		await set.verify.act('a', 'accept');
+		expect([set.tests(), set.state.view('a')!.state, set.state.of('a').stale]).toEqual([undefined, 'weakened', true]);
+		const busy = setUp({ busy: true });
+		busy.entry.result = set.entry.result;
+		await busy.verify.act('a', 'accept');
+		expect(busy.tests()).toBeUndefined();
+	});
+
+	it('lets the agent change the tests its approved plan named, and replaces the list with a later plan\'s', async () => {
+		const set = setUp();
+		const plan = path.join(root, 'plan.md');
+		await fs.writeFile(plan, '# Plan\n\n## Tests to change\ntest/check.sh - the total is 3 now\n- README.md\nNothing else.\n');
+		await set.verify.planApproved('a', plan);
+		expect([set.tests(), set.accepts]).toEqual([{ planned: ['test/check.sh'] }, [false]]);
+		await fs.writeFile(path.join(repo, 'test', 'check.sh'), 'test "$(cat total.txt)" = 3\n');
+		await fs.writeFile(path.join(repo, 'total.txt'), '3\n');
+		await set.verify.act('a', 'run');
+		const view = set.state.view('a')!;
+		expect([view.state, view.detail, view.actions.map(each => each.id)]).toEqual(['passed', 'It changed tests the plan you approved named: test/check.sh.', ['tests', 'run', 'output']]);
+		await fs.writeFile(plan, '# Plan\n\nNo test changes.\n');
+		await set.verify.planApproved('a', plan);
+		expect(set.tests()).toEqual({});
 	});
 
 	it('runs after a turn only when the repository says always, and only when the turn edited files', async () => {

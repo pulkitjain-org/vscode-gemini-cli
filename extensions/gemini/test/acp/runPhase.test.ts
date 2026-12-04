@@ -17,7 +17,7 @@ describe('the tools of a step', () => {
 			tests: ['jira_get_issue', 'jira_search', 'confluence_search', 'confluence_get_page'],
 			implement: ['jira_get_issue', 'jira_search', 'figma_design', 'figma_screenshot'],
 			review: ['jira_get_issue', 'jira_search', 'gitlab_get_mr', 'gitlab_list_mrs', 'gitlab_job_log', 'gitlab_get_issue', 'sonar_quality_gate', 'sonar_issues', 'snyk_test', 'snyk_code_test'],
-			fix: ['gitlab_get_mr', 'gitlab_list_mrs', 'gitlab_job_log', 'gitlab_get_issue', 'sonar_quality_gate', 'sonar_issues', 'snyk_test', 'snyk_code_test'],
+			fix: ['jira_get_issue', 'jira_search', 'gitlab_get_mr', 'gitlab_list_mrs', 'gitlab_job_log', 'gitlab_get_issue', 'sonar_quality_gate', 'sonar_issues', 'snyk_test', 'snyk_code_test'],
 		});
 	});
 

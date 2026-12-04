@@ -63,6 +63,8 @@ export interface ChatControllerOptions {
 	sendTriedEdits?(): Promise<boolean>;
 	/** Opens the plan file a Plan mode turn wrote in Plan Review. */
 	reviewPlan?(file: string): void;
+	/** The user approved the plan in `file`, and the build started. */
+	planApproved?(file: string): void;
 	/** Opens a Markdown file the agent created in the rich Markdown editor, where the user edits it and comments for the agent; false when it can't. */
 	openMarkdown?(file: string, preserveFocus: boolean): Promise<boolean>;
 	/** Whether the agent created `file`, from its changes, which outlast a reload. */

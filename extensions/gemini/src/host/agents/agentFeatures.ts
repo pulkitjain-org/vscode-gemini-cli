@@ -48,7 +48,7 @@ export interface AgentFeaturesHost {
 	readonly projects: Pick<Projects, 'refreshThread' | 'setThreadKept' | 'threadChecked'>;
 	readonly diffPreview: Pick<DiffPreview, 'show'>;
 	/** The pane's own surface the features call back into. */
-	readonly view: Pick<AgentsView, 'open' | 'direct' | 'focusedSource' | 'index' | 'teamTools' | 'readFor' | 'endReadingFor' | 'readChanges'>;
+	readonly view: Pick<AgentsView, 'open' | 'direct' | 'focusedSource' | 'index' | 'teamTools' | 'readFor' | 'endReadingFor' | 'readChanges' | 'openChanges'>;
 	/** The pane's disposables, which a loaded feature joins. */
 	readonly disposables: vscode.Disposable[];
 	/** An agent started or ended a turn, for Plan Review. */
@@ -249,6 +249,16 @@ export class AgentFeatures {
 						void this.run.testsApproved(id);
 					}
 				},
+				tests: id => host.model.agent(id)?.acceptedTests,
+				setTests: (id, tests, accepted) => {
+					host.model.setAcceptedTests(id, tests);
+					const run = host.model.agent(id)?.run;
+					if (accepted && run?.stopped?.why === 'checks') {
+						// The Run stopped for these tests: it goes on from the checks, which now hold the code to them.
+						void this.run.act(id, 'resume');
+					}
+				},
+				showTests: (id, files) => host.view.openChanges(id, files),
 				send: (id, text) => {
 					const live = host.tabs.ensureLive(id);
 					// After a running turn, as a queued message goes.
@@ -385,7 +395,17 @@ export class AgentFeatures {
 	/** The card of agent `id`'s Run for its Changes panel, from its record alone. */
 	runView(id: string): VerifyView | undefined {
 		const run = this.host.model.agent(id)?.run;
-		return run && this.agentWork().runView(run);
+		// Its reader reads with no tab: when it waits on the user, the card says where to answer.
+		const readerWaits = run?.step === 'review' && this.host.model.readersOf(id).some(reader => this.host.live.get(reader.id)?.activity.needsPermission);
+		return run && this.agentWork().runView(run, readerWaits);
+	}
+
+	/** Agent `id` started or stopped waiting on the user: when it reads for a Run, that Run's card says so. */
+	waitingChanged(id: string): void {
+		const of = this.host.model.agent(id)?.readerOf;
+		if (of) {
+			this.host.tryChanged(of);
+		}
 	}
 
 	/**
@@ -431,6 +451,11 @@ export class AgentFeatures {
 			void this.primeVerify(id);
 		}
 		return this.verifyState.view(id, this.host.model.agent(id)?.testFirst);
+	}
+
+	/** The user approved agent `id`'s plan, written in `file`: the tests it names are its to change. */
+	planApproved(id: string, file: string): void {
+		void this.verify.planApproved(id, file).catch(err => this.host.log(`Verify: ${err instanceof Error ? err.message : String(err)}`));
 	}
 
 	verifyAct(id: string, action: VerifyAction): Promise<void> {
