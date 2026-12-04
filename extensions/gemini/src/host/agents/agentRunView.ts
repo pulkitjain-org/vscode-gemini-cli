@@ -58,7 +58,7 @@ function evidence(run: RunState): string[] {
 	}
 	if (readings) {
 		const open = openFindings(run);
-		lines.push(vscode.l10n.t("Second reader: read {0} times, {1} findings sent to the agent to fix, {2} left for you.", readings, sentFindings(run), open.length));
+		lines.push(vscode.l10n.t("Second reader. Readings: {0}. Findings sent to the agent to fix: {1}. Left for you: {2}.", readings, sentFindings(run), open.length));
 		lines.push(...open.slice(0, 8).map(finding => `- ${findingLine(finding)}`));
 		if (open.length > 8) {
 			lines.push(vscode.l10n.t("- and {0} more", open.length - 8));

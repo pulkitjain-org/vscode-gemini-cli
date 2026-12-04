@@ -123,6 +123,19 @@ describe('SessionApprovals', () => {
 		expect(asked).toEqual(['grep -iao "Socrate" /var/log/app.log | cut -c1-80 | head -n 10', 'ls -la /var/log']);
 	});
 
+	it('keeps what was allowed while the work moves on to another session, and forgets it when a session just ends', () => {
+		const approvals = new SessionApprovals();
+		approvals.approve('npx vitest run test/cart.test.ts');
+		const covered = () => approvals.covers('npx vitest run test/other.test.ts').kind;
+		// The session ends during the move, which clears the approvals, as agentService.ts does.
+		approvals.keep = true;
+		approvals.clear();
+		approvals.keep = false;
+		const kept = covered();
+		approvals.clear();
+		expect([kept, covered()]).toEqual(['covered', 'asks']);
+	});
+
 	it('keeps asking when a command adds a redirection, the network or a new prefix', () => {
 		const approvals = new SessionApprovals();
 		expect(approvals.approve('cat a.txt | grep x')).toEqual(['cat', 'grep']);

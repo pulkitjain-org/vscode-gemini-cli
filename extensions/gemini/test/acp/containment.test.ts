@@ -8,6 +8,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { applyContainment, asksWhenContained, containedModeId, containmentSupported, setToolSandboxing, withContainedMode, withoutContainment } from '../../src/acp/containment';
+import { forgetContainment } from '../../src/acp/containmentExclude';
 import { cliModeList } from '../../src/acp/sessionSettings';
 import { commitAll, createWorktreeAt, git } from '../../src/acp/worktrees';
 
@@ -117,6 +118,20 @@ describe('containing an agent\'s copy', () => {
 		expect((await git(copy, ['show', '--name-only', '--format=', 'HEAD'])).trim()).toBe('b.txt');
 		// Off: the file is the repository's again, and git sees it as before.
 		expect([await applyContainment(copy, false), await status(copy), (await fs.readFile(path.join(copy, '.gemini', 'settings.json'), 'utf8')).includes('toolSandboxing')]).toEqual([undefined, '', false]);
+	});
+
+	it('takes its line out of info/exclude when the last contained copy is gone, and nothing else of the file', async () => {
+		const exclude = path.join(repo, '.git', 'info', 'exclude');
+		await fs.mkdir(path.dirname(exclude), { recursive: true });
+		await fs.writeFile(exclude, '# the user\'s own\n*.log\n');
+		await createWorktreeAt(repo, 'agent', copy);
+		await applyContainment(copy, true);
+		await fs.appendFile(exclude, 'later.txt\n');
+		await forgetContainment(repo);
+		const once = await fs.readFile(exclude, 'utf8');
+		// Nothing of ours there: the file is left as it is.
+		await forgetContainment(repo);
+		expect([once, await fs.readFile(exclude, 'utf8')]).toEqual(['# the user\'s own\n*.log\nlater.txt\n', '# the user\'s own\n*.log\nlater.txt\n']);
 	});
 
 	it('leaves a file the repository ignores out of info/exclude', async () => {

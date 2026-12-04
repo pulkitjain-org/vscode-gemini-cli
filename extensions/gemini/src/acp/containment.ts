@@ -22,6 +22,7 @@ import * as path from 'node:path';
 import { isRecord } from './fsUtil';
 import { updateSettingsFile } from './projectSettings';
 import { knownModes, type SessionChoice, type SessionSettings } from './sessionSettings';
+import { excludeNote } from './containmentExclude';
 import { git } from './worktrees';
 
 /** The picker's entry for YOLO with containment. Not a mode of the CLI's: the session is in YOLO. */
@@ -149,7 +150,7 @@ export async function applyContainment(cwd: string, on: boolean): Promise<Contai
 	const before = await fs.readFile(exclude, 'utf8').catch(() => '');
 	if (!before.split(/\r?\n/).includes(line)) {
 		await fs.mkdir(path.dirname(exclude), { recursive: true });
-		await fs.writeFile(exclude, `${before}${before && !before.endsWith('\n') ? '\n' : ''}# GeminiCode: the settings of a contained agent's copy\n${line}\n`);
+		await fs.writeFile(exclude, `${before}${before && !before.endsWith('\n') ? '\n' : ''}${excludeNote}\n${line}\n`);
 	}
 	return undefined;
 }

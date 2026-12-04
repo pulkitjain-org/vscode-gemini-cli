@@ -1,0 +1,212 @@
+{
+	"ranAt": "2026-12-03T16:10:44.124Z",
+	"promptVersions": {
+		"turn": 3,
+		"review": 5,
+		"project": 2,
+		"research": 1,
+		"enhance": 1,
+		"ticket": 1
+	},
+	"geminiCodeVersion": "1.8.0-main-2820457",
+	"cliVersion": "0.71.1",
+	"model": "gemini-3.1-pro-preview",
+	"variant": {
+		"name": "run",
+		"run": true
+	},
+	"tasks": 6,
+	"completed": 3,
+	"completionRate": 0.5,
+	"runsReady": 3,
+	"runsReadyCompleted": 3,
+	"requestsPerCompletedTask": 46.7,
+	"medianTurns": 4,
+	"tokensInPerTask": 1468532,
+	"tokensOutPerTask": 7381,
+	"medianFirstTextMs": 257146,
+	"medianWallMs": 1037854,
+	"results": [
+		{
+			"key": "GC-131",
+			"model": "gemini-3.1-pro-preview",
+			"completed": true,
+			"turns": 8,
+			"requests": 68,
+			"tokensIn": 1397187,
+			"tokensOut": 9579,
+			"firstTextMs": 448082,
+			"wallMs": 1507593,
+			"graderMs": 6001,
+			"graderExit": 0,
+			"changedFiles": [
+				"extensions/gemini/src/acp/localMcpServer.ts",
+				"extensions/gemini/src/acp/mcpDiagnostics.ts",
+				"extensions/gemini/test/acp/localMcpServer.test.ts",
+				"extensions/gemini/test/acp/mcpDiagnostics.test.ts"
+			],
+			"touchedByAuthorAlso": [
+				"extensions/gemini/src/acp/localMcpServer.ts",
+				"extensions/gemini/src/acp/mcpDiagnostics.ts",
+				"extensions/gemini/test/acp/localMcpServer.test.ts",
+				"extensions/gemini/test/acp/mcpDiagnostics.test.ts"
+			],
+			"run": {
+				"step": "ready",
+				"rounds": 3,
+				"readings": 4,
+				"sent": 6,
+				"open": 0
+			},
+			"stopReason": "end_turn"
+		},
+		{
+			"key": "GC-133",
+			"model": "gemini-3.1-pro-preview",
+			"completed": true,
+			"turns": 2,
+			"requests": 22,
+			"tokensIn": 1092812,
+			"tokensOut": 7487,
+			"firstTextMs": 549058,
+			"wallMs": 700133,
+			"graderMs": 5230,
+			"graderExit": 0,
+			"changedFiles": [
+				"extensions/gemini/src/acp/designSystem.ts",
+				"extensions/gemini/src/host/designSystemSync.ts",
+				"extensions/gemini/test/acp/designSystem.test.ts"
+			],
+			"touchedByAuthorAlso": [
+				"extensions/gemini/src/acp/designSystem.ts",
+				"extensions/gemini/src/host/designSystemSync.ts",
+				"extensions/gemini/test/acp/designSystem.test.ts"
+			],
+			"run": {
+				"step": "ready",
+				"rounds": 0,
+				"readings": 1,
+				"sent": 0,
+				"open": 0
+			},
+			"stopReason": "end_turn"
+		},
+		{
+			"key": "GC-134",
+			"model": "gemini-3.1-pro-preview",
+			"completed": false,
+			"turns": 8,
+			"requests": 79,
+			"tokensIn": 2112829,
+			"tokensOut": 13748,
+			"firstTextMs": 157201,
+			"wallMs": 1261983,
+			"graderMs": 5535,
+			"graderExit": 1,
+			"changedFiles": [
+				"extensions/gemini/src/acp/designSystem.ts",
+				"extensions/gemini/src/host/designSystemSync.ts",
+				"extensions/gemini/test/acp/designSystem.test.ts",
+				"test.js"
+			],
+			"touchedByAuthorAlso": [
+				"extensions/gemini/src/acp/designSystem.ts",
+				"extensions/gemini/src/host/designSystemSync.ts",
+				"extensions/gemini/test/acp/designSystem.test.ts"
+			],
+			"run": {
+				"step": "stopped",
+				"stopped": "reader",
+				"rounds": 3,
+				"readings": 3,
+				"sent": 9,
+				"open": 0
+			},
+			"stopReason": "end_turn"
+		},
+		{
+			"key": "GC-135",
+			"model": "gemini-3.1-pro-preview",
+			"completed": true,
+			"turns": 4,
+			"requests": 50,
+			"tokensIn": 1500171,
+			"tokensOut": 5981,
+			"firstTextMs": 257146,
+			"wallMs": 610675,
+			"graderMs": 5594,
+			"graderExit": 0,
+			"changedFiles": [
+				"extensions/gemini/src/acp/designSystem.ts",
+				"extensions/gemini/src/host/designSystemSync.ts",
+				"extensions/gemini/test/acp/designSystem.test.ts"
+			],
+			"touchedByAuthorAlso": [
+				"extensions/gemini/src/acp/designSystem.ts",
+				"extensions/gemini/src/host/designSystemSync.ts",
+				"extensions/gemini/test/acp/designSystem.test.ts"
+			],
+			"run": {
+				"step": "ready",
+				"rounds": 1,
+				"readings": 2,
+				"sent": 1,
+				"open": 0
+			},
+			"stopReason": "end_turn"
+		},
+		{
+			"key": "GC-161",
+			"model": "gemini-3.1-pro-preview",
+			"completed": false,
+			"turns": 4,
+			"requests": 78,
+			"tokensIn": 2708195,
+			"tokensOut": 7490,
+			"firstTextMs": 230752,
+			"wallMs": 1037854,
+			"graderMs": 0,
+			"graderExit": null,
+			"changedFiles": [
+				"extensions/gemini/src/acp/gitHead.ts",
+				"extensions/gemini/test/acp/gitHead.test.ts"
+			],
+			"touchedByAuthorAlso": [
+				"extensions/gemini/src/acp/gitHead.ts"
+			],
+			"run": {
+				"step": "fix",
+				"rounds": 2,
+				"readings": 2,
+				"sent": 9,
+				"open": 0
+			},
+			"stopReason": "end_turn",
+			"error": "session/prompt: You have exhausted your capacity on this model. Your quota will reset after 16h56m56s."
+		},
+		{
+			"key": "GC-173",
+			"model": "gemini-3.1-pro-preview",
+			"completed": false,
+			"turns": 0,
+			"requests": 0,
+			"tokensIn": 0,
+			"tokensOut": 0,
+			"firstTextMs": null,
+			"wallMs": 205940,
+			"graderMs": 0,
+			"graderExit": null,
+			"changedFiles": [],
+			"touchedByAuthorAlso": [],
+			"run": {
+				"step": "implement",
+				"rounds": 0,
+				"readings": 0,
+				"sent": 0,
+				"open": 0
+			},
+			"stopReason": "not started",
+			"error": "session/prompt: You have exhausted your capacity on this model. Your quota will reset after 16h53m25s."
+		}
+	]
+}

@@ -27,8 +27,9 @@ function isStep(item: TranscriptItem): boolean {
 /**
  * Splits the items of a turn (after its prompt) into the fold and what shows
  * after it. Thoughts, tool calls, unknown updates, answered questions and
- * what the agent said between steps fold; its last words (the answer), the
- * plan, notices, a question still waiting and the turn's end do not.
+ * what the agent said between steps fold; its last words (the answer, even
+ * when only thoughts follow it), the plan, notices, a question still waiting
+ * and the turn's end do not.
  */
 export function turnLayout(items: readonly TranscriptItem[]): TurnLayout {
 	let lastStep = -1;
@@ -38,11 +39,15 @@ export function turnLayout(items: readonly TranscriptItem[]): TurnLayout {
 			break;
 		}
 	}
+	// Words followed only by thoughts are still the answer: a turn can end on a thought, and a
+	// project coordinator's post is all it says. Folded, the reply would look empty.
+	const lastWords = items.findLastIndex(item => item.kind === 'agent');
+	const answer = lastWords >= 0 && items.slice(lastWords + 1).every(item => !isStep(item) || item.kind === 'thought') ? lastWords : -1;
 	const folded: TranscriptItem[] = [];
 	const after: TranscriptItem[] = [];
 	items.forEach((item, i) => {
 		const folds = isStep(item)
-			|| (item.kind === 'agent' && i < lastStep)
+			|| (item.kind === 'agent' && i < lastStep && i !== answer)
 			|| (item.kind === 'permission' && !!item.answer);
 		(folds ? folded : after).push(item);
 	});

@@ -502,9 +502,13 @@ export async function removeWorktree(repository: string, worktree: AgentWorktree
 		await git(repository, ['branch', '-D', worktree.branch]);
 	}
 	if (deleteBranch) {
-		// What Test First kept for the branch's approved tests goes with it; most branches have none.
-		await git(repository, ['update-ref', '-d', testFirstRef(worktree.branch)]).catch(() => undefined);
+		await forgetApprovedTests(repository, worktree.branch);
 	}
+}
+
+/** Drops what Test First kept for `branch`'s approved tests: the branch is gone, or the agent whose tests they were. Most branches have none. */
+export function forgetApprovedTests(repository: string, branch: string): Promise<void> {
+	return git(repository, ['update-ref', '-d', testFirstRef(branch)]).then(() => undefined, () => undefined);
 }
 
 /**

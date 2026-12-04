@@ -7,7 +7,7 @@ import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { isAgentFolder, branchesInAgentCopies, branchExists, commitAll, createWorktree, createWorktreeFrom, currentBranch, folderInRepository, folderSize, freeFolder, git, inBatches, mainRepository, mergeBranch, mergeRefusal, pathExists, removeWorktree, repositoryRoot, restoreWorktree, unfinishedOperation, worktreesHome, worktreeStatus } from '../../src/acp/worktrees';
+import { isAgentFolder, branchesInAgentCopies, branchExists, commitAll, createWorktree, createWorktreeFrom, currentBranch, folderInRepository, forgetApprovedTests, folderSize, freeFolder, git, inBatches, mainRepository, mergeBranch, mergeRefusal, pathExists, removeWorktree, repositoryRoot, restoreWorktree, unfinishedOperation, worktreesHome, worktreeStatus } from '../../src/acp/worktrees';
 
 let root: string;
 let repo: string;
@@ -86,6 +86,22 @@ describe('worktrees', () => {
 		// Not even the branch itself: unknown, never 0.
 		await git(repo, ['update-ref', '-d', 'refs/heads/gemini/fix-total']);
 		expect((await worktreeStatus(worktree, 'main')).commits).toBeUndefined();
+	});
+
+	it('drops the tests approved for a branch with the branch, or when asked for a branch that stays', async () => {
+		const ref = (branch: string) => git(repo, ['rev-parse', '--verify', '--quiet', `refs/geminicode/test-first/${branch}`]).then(() => 'kept', () => 'gone');
+		const tree = (await git(repo, ['rev-parse', 'HEAD^{tree}'])).trim();
+		const kept = await createWorktree(repo, 'gemini/kept', '', home);
+		const deleted = await createWorktree(repo, 'gemini/deleted', '', home);
+		await git(repo, ['update-ref', 'refs/geminicode/test-first/gemini/kept', tree]);
+		await git(repo, ['update-ref', 'refs/geminicode/test-first/gemini/deleted', tree]);
+		await removeWorktree(repo, kept, false, home);
+		await removeWorktree(repo, deleted, true, home);
+		// Clean Up keeps a branch's approval with the branch: its agent may come back to it.
+		expect([await ref('gemini/kept'), await ref('gemini/deleted')]).toEqual(['kept', 'gone']);
+		await forgetApprovedTests(repo, 'gemini/kept');
+		await forgetApprovedTests(repo, 'gemini/none');
+		expect([await ref('gemini/kept'), await branchExists(repo, 'gemini/kept')]).toEqual(['gone', true]);
 	});
 
 	it('leaves a conflicting merge for the user to finish', async () => {

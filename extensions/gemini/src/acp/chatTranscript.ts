@@ -589,8 +589,10 @@ export class ChatTranscript {
 		return undefined;
 	}
 
-	/** Replaces the conversation with saved items, such as an agent's from an earlier window. */
+	/** Replaces the conversation with saved items, such as an agent's from an earlier window; thread cards already shown stay, as they are now. */
 	restore(items: readonly TranscriptItem[]): void {
+		// A project's thread cards can be shown before its saved chat is read: they are newer than the saved ones, and go back over them.
+		const cards = this._items.filter(item => item.kind === 'thread');
 		// A request still open when the chat was saved went with its session: nothing can answer its buttons now.
 		// Nor a failed turn's notice: its prompt went with the window. Long tool outputs are kept whole elsewhere again.
 		this._items = items.map(item => {
@@ -612,6 +614,7 @@ export class ChatTranscript {
 		this.lastMessageId = undefined;
 		this.reactionHeld = undefined;
 		this.onDidResetEmitter.fire();
+		cards.forEach(card => this.upsert(card));
 	}
 
 	/** Takes item `id` and everything after it out of the conversation, for Rewind. */

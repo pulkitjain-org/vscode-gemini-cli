@@ -152,12 +152,7 @@ export class AgentWorktrees implements vscode.Disposable {
 		return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t("Creating the agent's branch..."), cancellable: true }, async (progress, token) => {
 			const subfolder = await folderInRepository(folder);
 			const worktree = await inRepository(repository, async () => createWorktree(repository, free ? await freeBranchName([repository], branch) : branch, subfolder));
-			const command = await this.setupCommand(repository);
-			if (!command || token.isCancellationRequested) {
-				return worktree;
-			}
-			progress.report({ message: vscode.l10n.t("Running the setup script...") });
-			await this.runSetup(command, worktree, repository, worktree.branch, token);
+			await this.setUp(repository, worktree, progress, token);
 			return worktree;
 		});
 	}
@@ -173,14 +168,18 @@ export class AgentWorktrees implements vscode.Disposable {
 			const repository = await mainRepository(parent);
 			const subfolder = await folderInRepository(parent);
 			const worktree = await inRepository(repository, () => createWorktreeFrom(parent, branch, subfolder));
-			const command = await this.setupCommand(repository);
-			if (!command || token.isCancellationRequested) {
-				return worktree;
-			}
-			progress.report({ message: vscode.l10n.t("Running the setup script...") });
-			await this.runSetup(command, worktree, repository, branch, token);
+			await this.setUp(repository, worktree, progress, token);
 			return worktree;
 		});
+	}
+
+	/** Runs the repository's setup in a worktree just made, under the notification that made it; nothing when the repository has none or the user cancelled. */
+	private async setUp(repository: string, worktree: AgentWorktree, progress: vscode.Progress<{ message?: string }>, token: vscode.CancellationToken): Promise<void> {
+		const command = await this.setupCommand(repository);
+		if (command && !token.isCancellationRequested) {
+			progress.report({ message: vscode.l10n.t("Running the setup script...") });
+			await this.runSetup(command, worktree, repository, worktree.branch, token);
+		}
 	}
 
 	/** The repository's setup command for a new worktree, asking first for a repository's own script; none in an untrusted workspace. */
@@ -244,8 +243,10 @@ export class AgentWorktrees implements vscode.Disposable {
 				if (record.project?.role !== 'thread' || await branchExists(repository, worktree.branch).catch(() => true)) {
 					return false;
 				}
-				return inRepository(repository, () => rebuildWorktree(repository, worktree)).then(rebuilt => {
+				return inRepository(repository, () => rebuildWorktree(repository, worktree)).then(async rebuilt => {
 					this.model.rebuiltThreadCopy(id, rebuilt);
+					// A new copy, so the repository's setup runs in it, as in the copy the thread started with.
+					await this.setUpThread(repository, rebuilt);
 					return true;
 				}, () => false);
 			}));
@@ -285,11 +286,7 @@ export class AgentWorktrees implements vscode.Disposable {
 			// As a new agent's copy is made (`make`): the branch, then the repository's setup script, which a failure of never holds up.
 			const rebuilt = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t("Creating the agent's branch..."), cancellable: true }, async (progress, token) => {
 				const made = await inRepository(repository, () => rebuildWorktree(repository, worktree));
-				const command = await this.setupCommand(repository);
-				if (command && !token.isCancellationRequested) {
-					progress.report({ message: vscode.l10n.t("Running the setup script...") });
-					await this.runSetup(command, made, repository, made.branch, token);
-				}
+				await this.setUp(repository, made, progress, token);
 				return made;
 			});
 			this.model.rebuildCopy(id, rebuilt);

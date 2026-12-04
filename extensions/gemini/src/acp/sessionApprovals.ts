@@ -672,6 +672,13 @@ export class SessionApprovals {
 	/** The redirect targets an approved command wrote, so later commands may write them too. */
 	private readonly targets = new Set<string>();
 
+	/**
+	 * Set while the agent's work moves on to another session (a Run's next
+	 * step): the session ends, which would clear this, but the work the user
+	 * approved these for does not.
+	 */
+	keep = false;
+
 	constructor(private readonly context: () => ApprovalContext = () => ({})) { }
 
 	/** The prefixes approved this session, in the order they were approved. */
@@ -753,6 +760,9 @@ export class SessionApprovals {
 	}
 
 	clear(): void {
+		if (this.keep) {
+			return;
+		}
 		this.session.clear();
 		this.targets.clear();
 	}

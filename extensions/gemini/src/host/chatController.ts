@@ -350,7 +350,8 @@ export class ChatController implements vscode.Disposable {
 	 * agent does not remember it.
 	 */
 	restore(items: readonly TranscriptItem[], sessionId: string | undefined): void {
-		if (this.busy || this.transcript.items.length || !items.length) {
+		// A project's thread cards may be there already (projects.ts shows them as the project opens): they are no conversation, and skipping the saved chat for them would have the next save drop it.
+		if (this.busy || this.transcript.items.some(item => item.kind !== 'thread') || !items.length) {
 			return;
 		}
 		this.transcript.restore(items);

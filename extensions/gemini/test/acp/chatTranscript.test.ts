@@ -236,6 +236,17 @@ describe('ChatTranscript tool outputs', () => {
 		expect(transcript.items[0].kind === 'toolCall' && transcript.items[0].details[0]).toEqual({ type: 'text', text: 'done' });
 	});
 
+	it('keeps the thread cards shown before a saved project chat is read, over the saved ones and after the conversation', () => {
+		const saved = new ChatTranscript();
+		saved.addPrompt('Start a thread');
+		saved.showThread({ thread: 't1', title: 'Fix the total', state: 'working', startedAt: 1 });
+		const opened = new ChatTranscript();
+		opened.showThread({ thread: 't1', title: 'Fix the total', state: 'done', startedAt: 1 });
+		opened.showThread({ thread: 't2', title: 'Later', state: 'working', startedAt: 1 });
+		opened.restore(saved.items);
+		expect(opened.items.map(item => item.kind === 'thread' ? `${item.thread} ${item.state}` : item.kind)).toEqual(['user', 't1 done', 't2 working']);
+	});
+
 	it('trims a saved chat\'s long outputs as it is restored', () => {
 		const store = new ToolOutputStore(1024 * 1024);
 		const saved = new ChatTranscript();
