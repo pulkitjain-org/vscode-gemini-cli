@@ -151,21 +151,28 @@ export type CliPatchResult = 'patched' | 'unchanged' | 'unrecognized';
  * file is replaced whole (written beside it, then renamed), so a CLI starting
  * meanwhile reads the old file or the new one. `unchanged` when it is patched
  * already; `unrecognized` when no file holds the code the patch knows.
+ *
+ * The files are megabytes, and this runs before every start of the agent, so
+ * `checked` remembers each file found patched with the time and size it had:
+ * a file that still has them is not read again. A file that was replaced
+ * (an install, an update) has another time, and is read and patched as before.
  */
-export async function patchCliBundle(bundleDir: string): Promise<CliPatchResult> {
+export async function patchCliBundle(bundleDir: string, checked?: CliPatchMemo): Promise<CliPatchResult> {
 	const names = (await fs.readdir(bundleDir)).filter(name => patchedFile.test(name));
-	let patched = 0;
-	let already = 0;
-	for (const name of names) {
+	const results = await Promise.all(names.map(async (name): Promise<'patched' | 'already' | 'other'> => {
 		const file = path.join(bundleDir, name);
+		const stamp = async () => fs.stat(file).then(stat => `${stat.mtimeMs}:${stat.size}`);
+		if (checked && checked.get(file) === await stamp()) {
+			return 'already';
+		}
 		const source = await fs.readFile(file, 'utf8');
 		if (source.includes(cliPatchMarker)) {
-			already++;
-			continue;
+			checked?.set(file, await stamp());
+			return 'already';
 		}
 		const next = patchAcpToolOutput(source);
 		if (next === undefined) {
-			continue;
+			return 'other';
 		}
 		const staging = `${file}.${process.pid}.tmp`;
 		try {
@@ -175,7 +182,14 @@ export async function patchCliBundle(bundleDir: string): Promise<CliPatchResult>
 			await fs.rm(staging, { force: true });
 			throw err;
 		}
-		patched++;
-	}
-	return patched ? 'patched' : already ? 'unchanged' : 'unrecognized';
+		checked?.set(file, await stamp());
+		return 'patched';
+	}));
+	return results.includes('patched') ? 'patched' : results.includes('already') ? 'unchanged' : 'unrecognized';
+}
+
+/** Which CLI files were found patched, by path, each with the time and size it had then. */
+export interface CliPatchMemo {
+	get(file: string): string | undefined;
+	set(file: string, stamp: string): void;
 }

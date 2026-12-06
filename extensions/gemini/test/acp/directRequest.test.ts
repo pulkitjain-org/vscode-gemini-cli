@@ -7,7 +7,7 @@ import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cliEnvProject, detectAuth, DirectClient, DirectRequestError, parseQuota, readCliBundle, readEvents, refusalDetails } from '../../src/acp/directRequest';
+import { CliBundleCache, cliEnvProject, detectAuth, DirectClient, DirectRequestError, parseQuota, readCliBundle, readEvents, refusalDetails, type StoredCliBundle } from '../../src/acp/directRequest';
 
 let home: string;
 
@@ -218,6 +218,44 @@ describe('readCliBundle', () => {
 			codeAssistFlash: 'gemini-3-flash',
 			version: '0.62.0',
 		});
+	});
+});
+
+describe('CliBundleCache', () => {
+	it('reads a CLI\'s bundle once, across launches too, and again when the CLI changed', async () => {
+		const entry = path.join(home, 'gemini.js');
+		await fs.writeFile(entry, '// 1');
+		let stored: StoredCliBundle | undefined;
+		const store = { get: () => stored, set: (value: StoredCliBundle) => void (stored = value) };
+		const reads: string[] = [];
+		const read = async (file: string) => {
+			reads.push(await fs.readFile(file, 'utf8'));
+			return { oauthClient: { id: 'id', secret: 'public' }, latestFlash: `flash-${reads.length}` };
+		};
+		const cache = new CliBundleCache(store, read);
+		const first = [await cache.get(entry), await cache.get(entry)].map(info => info.latestFlash);
+		// The next launch: nothing in memory, the kept values answer.
+		const next = (await new CliBundleCache(store, read).get(entry)).latestFlash;
+		await fs.writeFile(entry, '// 2, a longer file');
+		const updated = (await cache.get(entry)).latestFlash;
+		expect({ first, next, updated, reads }).toEqual({ first: ['flash-1', 'flash-1'], next: 'flash-1', updated: 'flash-2', reads: ['// 1', '// 2, a longer file'] });
+	});
+
+	it('does not keep a reading that found nothing, or one that failed', async () => {
+		const entry = path.join(home, 'gemini.js');
+		await fs.writeFile(entry, '');
+		let stored: StoredCliBundle | undefined;
+		let calls = 0;
+		const cache = new CliBundleCache({ get: () => stored, set: value => void (stored = value) }, async () => {
+			if (++calls === 1) {
+				throw new Error('busy');
+			}
+			return {};
+		});
+		const failed = await cache.get(entry).then(() => 'read', () => 'failed');
+		await cache.get(entry);
+		await new CliBundleCache({ get: () => stored, set: value => void (stored = value) }, async () => ({ version: `${++calls}` })).get(entry);
+		expect({ failed, calls, stored }).toEqual({ failed: 'failed', calls: 3, stored: undefined });
 	});
 });
 

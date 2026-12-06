@@ -40,7 +40,7 @@ export interface GeminiProductInfo {
 	readonly reportIssueUrl?: string;
 }
 
-/** GeminiCode's fields from product.json; empty until `loadProductInfo`, which activation awaits first. */
+/** GeminiCode's fields from product.json; empty until `loadProductInfo` resolves, which activation waits for before anything reads them. */
 export const productInfo: { -readonly [K in keyof GeminiProductInfo]: GeminiProductInfo[K] } = {};
 
 export async function loadProductInfo(): Promise<void> {
@@ -140,7 +140,7 @@ export function setAgentEnvOverride(env: NodeJS.ProcessEnv): void {
  * The command that starts the CLI. `ownFolderOnly` leaves out the window's other folders even when
  * `gemini.agents.allWorkspaceFolders` is on, for an agent that works somewhere else, as the benchmark's do.
  */
-export async function getAgentCommand(options: { interactive?: boolean; cli?: CliResolution; subcommand?: readonly string[]; ownFolderOnly?: boolean; allowedMcpServers?: readonly string[] } = {}): Promise<AgentCommand> {
+export async function getAgentCommand(options: { interactive?: boolean; cli?: CliResolution | Promise<CliResolution>; subcommand?: readonly string[]; ownFolderOnly?: boolean; allowedMcpServers?: readonly string[] } = {}): Promise<AgentCommand> {
 	const [cli, settings, policyArgs, mcpArgs] = await Promise.all([
 		options.cli ?? getCliResolution(),
 		readCliSettings(),

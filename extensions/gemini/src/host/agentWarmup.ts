@@ -12,7 +12,6 @@
 import { access } from 'node:fs/promises';
 import * as vscode from 'vscode';
 import { detectAuth, DirectAuth } from '../acp/directRequest';
-import { aliasedSetting } from '../acp/settingAlias';
 import { AgentService } from './agentService';
 import { configSection, getProjectSettings } from './configuration';
 
@@ -47,14 +46,14 @@ export class AgentWarmup implements vscode.Disposable {
 	private checked: Promise<boolean> | undefined;
 	private disposed = false;
 
-	/** `isSetUp` says whether a session has opened before (`SetupState`). */
-	constructor(private readonly service: AgentService, private readonly isSetUp: () => boolean, private readonly log: vscode.LogOutputChannel) {
-		this.timer = setTimeout(() => this.startSoon(), startDelayMs);
+	/** `isSetUp` says whether a session has opened before (`SetupState`); `after` is what the first start waits for, such as the product info the project comes from. */
+	constructor(private readonly service: AgentService, private readonly isSetUp: () => boolean, private readonly log: vscode.LogOutputChannel, after: Promise<unknown> = Promise.resolve()) {
+		this.timer = setTimeout(() => void after.then(() => this.disposed || this.startSoon()), startDelayMs);
 	}
 
 	/** Starts the agent now if it can start quietly, such as when the user starts typing a task. */
 	startSoon(): void {
-		if (this.service.isStarted || !startEarly() || !this.isSetUp()) {
+		if (this.service.isStarted || !vscode.workspace.getConfiguration(configSection).get<boolean>('agents.startEarly', true) || !this.isSetUp()) {
 			return;
 		}
 		// A project number stops the start with an error, which belongs to a chat the user opened.
@@ -78,10 +77,4 @@ export class AgentWarmup implements vscode.Disposable {
 		this.disposed = true;
 		clearTimeout(this.timer);
 	}
-}
-
-/** `gemini.agents.startEarly`, or the setting's old name, `gemini.agent.startEarly`, which still counts until it is removed. */
-function startEarly(): boolean {
-	const config = vscode.workspace.getConfiguration(configSection);
-	return aliasedSetting(config.inspect<boolean>('agents.startEarly'), config.inspect<boolean>('agent.startEarly'), true);
 }

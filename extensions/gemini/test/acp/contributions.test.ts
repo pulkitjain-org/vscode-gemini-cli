@@ -79,8 +79,8 @@ describe('package.json', () => {
 		const enums = contributes.configuration.flatMap(section => Object.entries(section.properties).filter(([, p]) => Array.isArray((p as { enum?: unknown }).enum) && !Array.isArray((p as { enumItemLabels?: unknown }).enumItemLabels)).map(([key]) => key));
 		expect({ sections, deprecated, enums }).toEqual({
 			sections: [
-				{ title: 'Gemini: Account and CLI', order: 1, settings: 8 },
-				{ title: 'Gemini: Agents', order: 2, settings: 16 },
+				{ title: 'Gemini: Account and CLI', order: 1, settings: 7 },
+				{ title: 'Gemini: Agents', order: 2, settings: 14 },
 				{ title: 'Gemini: Chat', order: 3, settings: 8 },
 				{ title: 'Gemini: Browser', order: 4, settings: 3 },
 				{ title: 'Gemini: Workspace Index and Docs', order: 5, settings: 5 },
@@ -88,7 +88,7 @@ describe('package.json', () => {
 				{ title: 'Gemini: Safety and Limits', order: 7, settings: 10 },
 				{ title: 'Gemini: Developer', order: 8, settings: 1 },
 			],
-			deprecated: ['gemini.agent.startEarly', 'gemini.notifications.enabled', 'gemini.agents.mergeBack', 'gemini.storage.keepLogsDays'],
+			deprecated: ['gemini.storage.keepLogsDays'],
 			enums: [],
 		});
 	});

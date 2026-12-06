@@ -74,6 +74,8 @@ export interface AgentRuntimeOptions {
 		/** How long a folder's process stays up with no session; one minute by default. */
 		readonly idleMs?: number;
 	};
+	/** Overrides how long updates for a session nobody registered are kept (`earlyUpdatesTtlMs`), such as in tests. */
+	readonly earlyUpdatesTtlMs?: number;
 }
 
 /** The connection to a folder's own process, and the agent it answered `initialize` with. */
@@ -118,7 +120,9 @@ const earlyUpdatesSlack = 500;
  * How long updates for a session nobody registered are kept. A session being
  * opened registers within this; one that never will (a tab closed mid-turn, a
  * reopen that lost a race, a spare replaced) would otherwise keep its updates,
- * whole file diffs included, until the process ends.
+ * whole file diffs included, until the process ends. The spare session is the
+ * exception: it waits for a chat for as long as it takes, and its updates hold
+ * the CLI's slash commands, which the CLI sends once.
  */
 const earlyUpdatesTtlMs = 60_000;
 /** Sessions whose chat went away, remembered so the rest of their updates are dropped. */
@@ -151,12 +155,14 @@ export class AgentRuntime {
 	private _state: AgentRuntimeState = { kind: 'idle' };
 	private connection: AgentConnection | undefined;
 	private readonly sessions = new Map<string, SessionHandlers>();
-	private readonly earlyUpdates = new Map<string, { readonly since: number; readonly updates: acp.SessionUpdate[] }>();
+	private readonly earlyUpdates = new Map<string, { since: number; readonly updates: acp.SessionUpdate[] }>();
+	/** Drops the updates kept too long for sessions nobody registered; set while any are kept. */
+	private earlySweep: ReturnType<typeof setTimeout> | undefined;
 	/** A reopened session's check waiting for its replayed prompt (`replayStartsWith`). */
 	private readonly replayWaiters = new Map<string, () => void>();
 	private readonly closedSessions = new Set<string>();
 	/** A session opened ahead of use (`prepareSession`), keyed by its folder and servers. */
-	private spare: { readonly key: string; readonly connection: AgentConnection; readonly session: Promise<RuntimeSession> } | undefined;
+	private spare: { readonly key: string; readonly connection: AgentConnection; readonly session: Promise<RuntimeSession>; sessionId?: string } | undefined;
 	private readonly realFolders = new Map<string, Promise<string>>();
 	/** Shared by concurrent `session/new` calls so the user's settings are rewritten at most once. */
 	private authenticating: Promise<void> | undefined;
@@ -362,7 +368,14 @@ export class AgentRuntime {
 		const replaced = this.spare?.connection === connection ? this.spare.session : undefined;
 		const session = this.openNewSession(cwd, mcpServers);
 		session.catch(err => this.debug(`Could not open a spare session in ${cwd}: ${errorMessage(err)}`));
-		this.spare = { key, connection, session };
+		const spare: NonNullable<AgentRuntime['spare']> = { key, connection, session };
+		this.spare = spare;
+		// Known by its id from here on, so its updates are kept while it waits (`sweepEarlyUpdates`).
+		void session.then(opened => spare.sessionId = opened.session.sessionId, () => undefined);
+		if (replaced) {
+			// The replaced spare's updates are nobody's now.
+			this.scheduleEarlySweep();
+		}
 		if (replaced && state.agent.agentCapabilities?.sessionCapabilities?.close) {
 			void replaced.then(old => connection.close(old.session.sessionId), () => undefined).catch(err => this.debug(`Could not close the replaced spare session: ${errorMessage(err)}`));
 		}
@@ -379,7 +392,41 @@ export class AgentRuntime {
 			return undefined;
 		}
 		this.spare = undefined;
+		// Its chat registers it next; until then its updates count as just arrived.
+		const early = spare.sessionId === undefined ? undefined : this.earlyUpdates.get(spare.sessionId);
+		if (early) {
+			early.since = Date.now();
+			this.scheduleEarlySweep();
+		}
 		return spare.session;
+	}
+
+	/** Drops the updates kept longer than the limit for sessions nobody registered, the spare's apart. */
+	private sweepEarlyUpdates(): void {
+		const now = Date.now();
+		const ttl = this.options.earlyUpdatesTtlMs ?? earlyUpdatesTtlMs;
+		const spare = this.spare?.connection === this.connection ? this.spare?.sessionId : undefined;
+		for (const [id, entry] of this.earlyUpdates) {
+			if (id !== spare && now - entry.since > ttl) {
+				this.earlyUpdates.delete(id);
+			}
+		}
+	}
+
+	/** Sweeps once the limit has passed, and again while updates other than the spare's are kept: no later update has to arrive for the old ones to go. */
+	private scheduleEarlySweep(): void {
+		if (this.earlySweep !== undefined) {
+			return;
+		}
+		this.earlySweep = setTimeout(() => {
+			this.earlySweep = undefined;
+			this.sweepEarlyUpdates();
+			const spare = this.spare?.sessionId;
+			if ([...this.earlyUpdates.keys()].some(id => id !== spare)) {
+				this.scheduleEarlySweep();
+			}
+		}, (this.options.earlyUpdatesTtlMs ?? earlyUpdatesTtlMs) + 1);
+		this.earlySweep.unref?.();
 	}
 
 	/**
@@ -518,9 +565,17 @@ export class AgentRuntime {
 				}
 				connecting = state.process;
 				const pending = settle;
-				this.connectFolder(state.process).then(ready => {
+				const agentProcess = state.process;
+				this.connectFolder(agentProcess).then(ready => {
 					connection = ready.connection;
 					pending.resolve(ready);
+					// A stream that closes while the process lives on fails every later request, as on the shared process: the process is ended, and its sessions open again on a fresh one.
+					void ready.connection.closed.then(async () => {
+						if (connection === ready.connection && !await exitsWithin(agentProcess, 1_000) && connection === ready.connection) {
+							this.debug(`The connection to the agent process for ${cwd} closed while it kept running; ending it`);
+							this.endFolder(folder);
+						}
+					});
 				}, err => {
 					// A connection that cannot be made, or an initialize that fails, settles the wait: its sessions fall back to the shared process (`processFor`).
 					pending.reject(err instanceof AgentError ? err : new AgentError(classifyAgentError(err)));
@@ -548,6 +603,9 @@ export class AgentRuntime {
 	/** Connects to a folder's process and runs `initialize` on it. */
 	private async connectFolder(agentProcess: ChildProcessWithoutNullStreams): Promise<FolderConnection> {
 		const connection = this.createConnection(await this.loadConnectionModule(), agentProcess);
+		// An agent that stopped reading its input fails the next write, which nothing else reports.
+		agentProcess.stdin.once('error', () => connection.dispose());
+		agentProcess.stdin.once('close', () => connection.dispose());
 		try {
 			return { connection, agent: await connection.initialize() };
 		} catch (err) {
@@ -802,14 +860,10 @@ export class AgentRuntime {
 		}
 		let early = this.earlyUpdates.get(params.sessionId);
 		if (!early) {
-			const now = Date.now();
-			for (const [id, entry] of this.earlyUpdates) {
-				if (now - entry.since > earlyUpdatesTtlMs) {
-					this.earlyUpdates.delete(id);
-				}
-			}
-			early = { since: now, updates: [] };
+			this.sweepEarlyUpdates();
+			early = { since: Date.now(), updates: [] };
 			this.earlyUpdates.set(params.sessionId, early);
+			this.scheduleEarlySweep();
 		}
 		early.updates.push(params.update);
 		if (params.update.sessionUpdate === 'user_message_chunk') {
@@ -833,9 +887,13 @@ export class AgentRuntime {
 		this.realFolders.clear();
 		this.connection?.dispose();
 		this.connection = undefined;
+		// A connect still loading its code is for a process that is gone: it must not put the state back to connecting.
+		this.connectingTo = undefined;
 		this.spare = undefined;
 		this.authenticating = undefined;
 		this.earlyUpdates.clear();
+		clearTimeout(this.earlySweep);
+		this.earlySweep = undefined;
 		this.closedSessions.clear();
 	}
 

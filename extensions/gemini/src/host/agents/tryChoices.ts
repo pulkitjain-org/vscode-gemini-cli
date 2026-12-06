@@ -4,7 +4,6 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as vscode from 'vscode';
-import { configSection } from '../configuration';
 import type { TryChoice } from '../panelProtocol';
 import type { TryChoiceStrings } from '../panelStrings';
 
@@ -26,13 +25,9 @@ export class TryChoices {
 
 	constructor(private readonly state: vscode.Memento) { }
 
-	/** The choice remembered for `repository`; until one is, Merge Back where the removed `gemini.agents.mergeBack` still says "commit", else Try. */
+	/** The choice remembered for `repository`; Try until one is. */
 	get(repository: string): TryChoice {
-		const remembered = this.state.get<Record<string, TryChoice>>(choicesKey)?.[repository];
-		if (remembered) {
-			return remembered;
-		}
-		return vscode.workspace.getConfiguration(configSection).get<string>('agents.mergeBack') === 'commit' ? 'merge' : 'try';
+		return this.state.get<Record<string, TryChoice>>(choicesKey)?.[repository] ?? 'try';
 	}
 
 	async set(repository: string, choice: TryChoice): Promise<void> {

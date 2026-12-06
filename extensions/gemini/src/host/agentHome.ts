@@ -42,6 +42,8 @@ import { background } from './background';
 const homeViewType = 'gemini.agentHome';
 const layoutKey = 'gemini.home.layout';
 const firstConnectedKey = 'gemini.home.firstConnectedAt';
+/** Whether the CLI had a saved sign-in when Home last looked, for the first view of the next launch. */
+const signedInKey = 'gemini.home.signedIn';
 /** How fresh the tools' data must be when Home shows or the window gets focus. */
 const showRefreshMs = 60_000;
 /** How often the tools' data is refreshed while Home is visible. */
@@ -57,6 +59,47 @@ export interface HomeOptions {
 	readonly startup?: () => StartupState;
 	/** Merge request reviews in progress, and when they change. */
 	readonly reviews?: { readonly inProgress: () => DashboardInput['reviewsInProgress']; readonly onDidChange: vscode.Event<void>; readonly onDidPost?: vscode.Event<void> };
+	/** Home's page when activation opened it ahead of the agent list (`openHomeEarly`). */
+	readonly early?: EarlyHome;
+}
+
+/** Home's page, opened before there is anything to show in it but its composer, with what it has said since. */
+export interface EarlyHome {
+	/** The page; undefined when it could not be opened. */
+	readonly panel: Promise<vscode.WebviewPanel | undefined>;
+	/** Whether the user closed it meanwhile. */
+	readonly closed: () => boolean;
+	/** Stops keeping the page's messages and gives those it sent so far, its `ready` among them. */
+	readonly take: () => FromHome[];
+}
+
+/**
+ * Opens Home's page at once, as activation starts: its HTML needs nothing
+ * that is read from disk, so it is on screen while the agent list is read,
+ * and `AgentHome` takes it over when the list is there. Undefined when Home
+ * does not open at startup.
+ */
+export function openHomeEarly(extensionUri: vscode.Uri): EarlyHome | undefined {
+	if (!vscode.workspace.getConfiguration(configSection).get<boolean>('home.openOnStartup', true)) {
+		return undefined;
+	}
+	const messages: FromHome[] = [];
+	let listener: vscode.Disposable | undefined;
+	let closed = false;
+	const panel = agentsColumn().then(viewColumn => {
+		const opened = AgentHome.open(extensionUri, viewColumn, false);
+		listener = opened.webview.onDidReceiveMessage((message: FromHome) => messages.push(message));
+		opened.onDidDispose(() => closed = true);
+		return opened;
+	}).catch(() => undefined);
+	return {
+		panel,
+		closed: () => closed,
+		take: () => {
+			listener?.dispose();
+			return messages.splice(0);
+		},
+	};
 }
 /** How often agent updates reach the page at most. */
 const updateDelayMs = 200;
@@ -137,7 +180,24 @@ export class AgentHome implements vscode.Disposable {
 		);
 		void Promise.resolve(vscode.commands.executeCommand<Mode>('_gemini.getMode')).then(mode => this.setMode(mode), () => undefined);
 		// In front of the restored tabs, in either mode; off, Home opens as Agent Home did.
-		if (vscode.workspace.getConfiguration(configSection).get<boolean>('home.openOnStartup', true)) {
+		const early = options?.early;
+		if (early) {
+			// Opened as activation began: taken over with what the page asked for meanwhile.
+			this.opening = early.panel.then(panel => {
+				this.opening = undefined;
+				if (!panel) {
+					this.show(false);
+					return;
+				}
+				const asked = early.take();
+				if (!early.closed() && !this.panel) {
+					this.adopt(panel);
+					for (const message of asked) {
+						this.receive(message);
+					}
+				}
+			});
+		} else if (vscode.workspace.getConfiguration(configSection).get<boolean>('home.openOnStartup', true)) {
 			this.show(false);
 		}
 	}
@@ -161,17 +221,31 @@ export class AgentHome implements vscode.Disposable {
 			this.panel.reveal(undefined, preserveFocus);
 			return;
 		}
-		const media = vscode.Uri.joinPath(this.extensionUri, 'media');
+		this.adopt(AgentHome.open(this.extensionUri, viewColumn, preserveFocus));
+	}
+
+	/** Opens Home's page with its HTML set; nobody answers it until an `AgentHome` takes it (`adopt`). */
+	static open(extensionUri: vscode.Uri, viewColumn: vscode.ViewColumn, preserveFocus: boolean): vscode.WebviewPanel {
+		const media = vscode.Uri.joinPath(extensionUri, 'media');
 		const panel = vscode.window.createWebviewPanel(homeViewType, vscode.l10n.t("Home"), { viewColumn, preserveFocus }, {
 			enableScripts: true,
 			localResourceRoots: [media],
 			// Kept while an agent's tab is in front, so coming back to Home is a tab switch, not a page load and a rebuild.
 			retainContextWhenHidden: true,
 		});
-		panel.iconPath = vscode.Uri.joinPath(this.extensionUri, 'media', 'gemini.svg');
-		panel.webview.html = this.html(panel.webview, media);
+		panel.iconPath = vscode.Uri.joinPath(extensionUri, 'media', 'gemini.svg');
+		panel.webview.html = AgentHome.html(panel.webview, media);
 		markStartup('home shown');
-		panel.webview.onDidReceiveMessage((message: FromHome) => this.onMessage(message).catch(err => void showError(vscode.l10n.t("Home couldn't do that: {0}", errorMessage(err)))));
+		return panel;
+	}
+
+	private receive(message: FromHome): void {
+		this.onMessage(message).catch(err => void showError(vscode.l10n.t("Home couldn't do that: {0}", errorMessage(err))));
+	}
+
+	/** Answers `panel`, an open Home page, from here on. */
+	private adopt(panel: vscode.WebviewPanel): void {
+		panel.webview.onDidReceiveMessage((message: FromHome) => this.receive(message));
 		panel.onDidChangeViewState(e => {
 			if (e.webviewPanel.visible) {
 				this.schedule(0);
@@ -261,12 +335,21 @@ export class AgentHome implements vscode.Disposable {
 		}, delay);
 	}
 
-	private async update(): Promise<void> {
+	/**
+	 * `first` is the view a page that just loaded waits for: it is built from
+	 * what is in memory and the last known sign-in, and the reads it left out
+	 * follow in a second view.
+	 */
+	private async update(first = false): Promise<void> {
 		const panel = this.panel;
 		if (!panel) {
 			return;
 		}
-		const view = await this.build();
+		const view = await this.build(first);
+		if (first) {
+			// Built once this one is posted, below: its timer fires after this function returns.
+			this.schedule(0);
+		}
 		const json = JSON.stringify(view);
 		// Closed while building (the webview throws once disposed), or nothing changed.
 		if (this.panel !== panel || json === this.lastView) {
@@ -277,13 +360,24 @@ export class AgentHome implements vscode.Disposable {
 		void panel.webview.postMessage({ type: 'view', view } satisfies ToHome);
 	}
 
-	private async build(): Promise<HomeView> {
+	private async build(first = false): Promise<HomeView> {
 		const now = Date.now();
 		const trust = this.agents.folderTrust;
-		const workspaces = await Promise.all((await this.agents.workspaces()).map(async w => {
-			const trusted = await trust.label(w.folder).catch(() => undefined);
-			return { folder: w.folder, name: path.basename(w.folder) || w.folder, description: tildify(path.dirname(w.folder)), git: w.git, ...trusted ? { trust: trusted } : {} };
-		}));
+		const known = this.options?.state.get<boolean>(signedInKey);
+		// Read together: none needs another's answer. The first view takes the sign-in as it was last seen, and leaves
+		// what a quit cut off and the comment box's default to the view that follows it.
+		const [workspaces, unfinished, signedIn, defaults] = await Promise.all([
+			this.agents.workspaces().then(all => Promise.all(all.map(async w => {
+				const trusted = await trust.label(w.folder).catch(() => undefined);
+				return { folder: w.folder, name: path.basename(w.folder) || w.folder, description: tildify(path.dirname(w.folder)), git: w.git, ...trusted ? { trust: trusted } : {} };
+			}))),
+			first ? undefined : this.unfinished(),
+			first && known !== undefined ? known : this.signedIn(),
+			first ? undefined : this.agents.teamTools?.workspaceDefaults().catch(() => undefined),
+		]);
+		if (signedIn !== known) {
+			void this.options?.state.update(signedInKey, signedIn);
+		}
 		// Archived agents are only under the pane's Archived row.
 		const all = this.agents.summaries().filter(a => !a.archived || a.idle);
 		return {
@@ -299,7 +393,7 @@ export class AgentHome implements vscode.Disposable {
 			modes: this.agents.startModes(),
 			defaultMode: effectiveStartMode(configuredDefaultMode(), this.agents.cliDefaultMode, modeId => isModeAllowed(getApprovalPolicy(), modeId)) ?? 'default',
 			...preferredModel() ? { model: preferredModel() } : {},
-			dashboard: this.dashboard(all, await this.unfinished(), await this.signedIn(), (await this.agents.teamTools?.workspaceDefaults().catch(() => undefined))?.jira?.commentVisibility),
+			dashboard: this.dashboard(all, unfinished, signedIn, defaults?.jira?.commentVisibility),
 		};
 	}
 
@@ -550,7 +644,7 @@ export class AgentHome implements vscode.Disposable {
 				// A page loaded afresh has no list open.
 				this.listCard = undefined;
 				this.lastView = undefined;
-				await this.update();
+				await this.update(true);
 				void this.panel?.webview.postMessage({ type: 'focus' } satisfies ToHome);
 				this.refreshTools(showRefreshMs);
 				return;
@@ -659,7 +753,7 @@ export class AgentHome implements vscode.Disposable {
 		}
 	}
 
-	private html(webview: vscode.Webview, media: vscode.Uri): string {
+	private static html(webview: vscode.Webview, media: vscode.Uri): string {
 		const nonce = createNonce();
 		const strings: HomeStrings = {
 			title: vscode.l10n.t("What should an agent do?"),

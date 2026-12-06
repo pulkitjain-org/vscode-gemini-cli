@@ -10,7 +10,7 @@ import { AgentClient, AgentClientState, WaitAbortedError } from '../acp/agentCli
 import { AgentCommand, includeDirectoryArgs } from '../acp/agentProcess';
 import { AgentRuntime, AgentRuntimeState } from '../acp/agentRuntime';
 import { AgentError, AgentErrorInfo, errorMessage, parseCliRetry } from '../acp/errors';
-import { patchCliBundle } from '../acp/cliPatches';
+import { patchCliBundle, type CliPatchMemo } from '../acp/cliPatches';
 import { provideRipgrep } from '../acp/cliRipgrep';
 import { appRipgrep } from '../acp/index/ripgrepPath';
 import { createFileHandlers, type WriteGuard } from '../acp/fileAccess';
@@ -36,6 +36,7 @@ import { withoutContainment } from '../acp/containment';
 const recycleSessions = 8;
 const recycleIdleMs = 30 * 60 * 1000;
 const recycleCheckMs = 60 * 1000;
+const patchedCliKey = 'gemini.cli.patchedFiles';
 
 /** How long the first agent process of a launch took, from its spawn. */
 export interface StartupTimes {
@@ -118,7 +119,7 @@ export class AgentService implements vscode.Disposable {
 	 * `debugLog` is where the agent writes its debug log, read for MCP failures the CLI does not report over ACP;
 	 * `state` keeps folder trust's Not Now answers.
 	 */
-	constructor(private readonly log: vscode.LogOutputChannel, debugLog?: string, state?: vscode.Memento) {
+	constructor(private readonly log: vscode.LogOutputChannel, debugLog?: string, private readonly state?: vscode.Memento) {
 		this.trust = new FolderTrust(state, {
 			runningTurns: () => this.runtime.runningTurns,
 			reloadWhenIdle: () => this.started && this.restartWhenIdle('restarting so the agents get the new folder trust'),
@@ -421,11 +422,16 @@ export class AgentService implements vscode.Disposable {
 
 	/** The agent's command, with its debug log pointed at a file GeminiCode reads, unless the user set one. */
 	private async agentCommand(): Promise<AgentCommand> {
-		// Before the process reads the trust file, which it does once.
-		await this.trust.beforeLaunch();
 		this.includedFolders = includeDirectoryArgs(includedFolderPaths()).join('\n');
-		const command = await getAgentCommand({ cli: await this.resolveCli() });
-		if (!this.mcpDiagnostics || command.env.GEMINI_DEBUG_LOG_FILE || !await this.mcpDiagnostics.reset()) {
+		// Everything the process reads once as it starts is in place before it is spawned: the trust file, the CLI
+		// with its patch, the policy files and the settings the command is built from, and an empty debug log. Each
+		// writes files of its own, so they are prepared together rather than one after the other.
+		const [, command, logReset] = await Promise.all([
+			this.trust.beforeLaunch(),
+			getAgentCommand({ cli: this.resolveCli() }),
+			this.mcpDiagnostics?.reset(),
+		]);
+		if (!this.mcpDiagnostics || command.env.GEMINI_DEBUG_LOG_FILE || !logReset) {
 			return command;
 		}
 		if (this._mcpProblems.length) {
@@ -481,12 +487,16 @@ export class AgentService implements vscode.Disposable {
 		this.log.info(`Using the Gemini CLI from ${where}${cli.cliPath ? ` (${cli.cliPath})` : ''}`);
 		// A copy installed before GeminiCode patched installs gets the cap on tool output now (cliPatches.ts).
 		if (cli.source === 'managed' && cli.cliPath) {
-			const patched = await patchCliBundle(path.dirname(cli.cliPath)).catch(err => `failed: ${errorMessage(err)}`);
+			const bundle = path.dirname(cli.cliPath);
+			// The two touch different files of the copy, so neither waits for the other.
+			const [patched, ripgrep] = await Promise.all([
+				patchCliBundle(bundle, this.patchedCliFiles()).catch(err => `failed: ${errorMessage(err)}`),
+				// The CLI's grep_search falls back to git grep without ripgrep beside it (cliRipgrep.ts).
+				appRipgrep(vscode.env.appRoot).then(rg => provideRipgrep(bundle, rg)).catch(err => `failed: ${errorMessage(err)}`),
+			]);
 			if (patched !== 'unchanged') {
 				this.log[patched === 'patched' ? 'info' : 'warn'](`Capping tool output in ACP mode for Gemini CLI ${cli.version}: ${patched}`);
 			}
-			// The CLI's grep_search falls back to git grep without ripgrep beside it (cliRipgrep.ts).
-			const ripgrep = await provideRipgrep(path.dirname(cli.cliPath), await appRipgrep(vscode.env.appRoot)).catch(err => `failed: ${errorMessage(err)}`);
 			if (ripgrep !== 'present') {
 				this.log[ripgrep === 'added' ? 'info' : 'warn'](`Ripgrep for Gemini CLI ${cli.version}: ${ripgrep}`);
 			}
@@ -499,6 +509,16 @@ export class AgentService implements vscode.Disposable {
 			}
 		}
 		return cli;
+	}
+
+	/** The CLI files found patched before, kept between launches so a start does not read megabytes to find the patch's mark again (`patchCliBundle`). */
+	private patchedCliFiles(): CliPatchMemo | undefined {
+		const state = this.state;
+		return state && {
+			get: file => state.get<Record<string, string>>(patchedCliKey)?.[file],
+			// Only the copies in use are kept: one entry per file of the bundle read last.
+			set: (file, stamp) => void state.update(patchedCliKey, { ...Object.fromEntries(Object.entries(state.get<Record<string, string>>(patchedCliKey) ?? {}).filter(([known]) => path.dirname(known) === path.dirname(file))), [file]: stamp }),
+		};
 	}
 
 	private onRuntimeState(state: AgentRuntimeState): void {

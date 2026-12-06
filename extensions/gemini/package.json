@@ -1541,13 +1541,6 @@
               "advanced"
             ],
             "markdownDescription": "%configuration.cli.registry%"
-          },
-          "gemini.agent.startEarly": {
-            "type": "boolean",
-            "default": true,
-            "scope": "machine",
-            "markdownDescription": "%configuration.agent.startEarly%",
-            "deprecationMessage": "%configuration.agent.startEarly.deprecated%"
           }
         }
       },
@@ -1698,27 +1691,6 @@
             },
             "additionalProperties": false,
             "markdownDescription": "%configuration.agents.branchDefaults%"
-          },
-          "gemini.notifications.enabled": {
-            "type": "boolean",
-            "default": true,
-            "scope": "application",
-            "markdownDescription": "%configuration.notifications.enabled%",
-            "deprecationMessage": "%configuration.notifications.enabled.deprecated%"
-          },
-          "gemini.agents.mergeBack": {
-            "type": "string",
-            "enum": [
-              "try",
-              "commit"
-            ],
-            "default": "try",
-            "markdownDescription": "%configuration.agents.mergeBack%",
-            "deprecationMessage": "%configuration.agents.mergeBack.deprecated%",
-            "enumItemLabels": [
-              "Try in Workspace",
-              "Merge Back"
-            ]
           }
         }
       },
@@ -2079,8 +2051,12 @@
   "scripts": {
     "compile": "gulp compile-extension:gemini",
     "watch": "gulp watch-extension:gemini",
+    "dev": "node scripts/dev.mts",
+    "dev:app": "node scripts/dev-app.mts",
     "typecheck-tests": "tsc -p tsconfig.test.json",
-    "check": "node esbuild.mts && node esbuild.webview.mts && vitest run && tsc -p tsconfig.json --noEmit && tsc -p webview-src/tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "typecheck-scripts": "tsc -p tsconfig.scripts.json",
+    "check": "node scripts/check.mts",
+    "check:quick": "node scripts/check.mts --quick",
     "bundle-cli": "node scripts/bundle-cli.mts",
     "emoji-data": "node scripts/build-emoji-data.mts",
     "test": "vitest run"

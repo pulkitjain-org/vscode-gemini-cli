@@ -6,7 +6,7 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { AgentChanges } from '../acp/agentChanges';
-import { CliBundleInfo, cliEnvProject, detectAuth, DirectClient, DirectRequest, DirectRequestError, readCliBundle } from '../acp/directRequest';
+import { CliBundleCache, CliBundleInfo, cliEnvProject, detectAuth, DirectClient, DirectRequest, DirectRequestError, type StoredCliBundle } from '../acp/directRequest';
 import { errorMessage } from '../acp/errors';
 import { cleanCommitMessage, cleanEdit, commitMessagePrompt, inlineEditPrompt, latestFlashModel, partialEdit, quickEditModels } from '../acp/quickPrompts';
 import { configSection, getCliResolution, getProjectSettings, getWorkspaceCwd } from './configuration';
@@ -19,6 +19,7 @@ const enabledSetting = 'inlineEdit.enabled';
 const modelSetting = 'inlineEdit.model';
 /** How long a refusal of the latest Flash model sends requests straight to the fallback. */
 const refusalMemoryMs = 30 * 60_000;
+const cliBundleKey = 'gemini.cliBundle';
 
 /** The parts of the built-in Git extension's API used here. */
 interface GitRepository {
@@ -45,18 +46,23 @@ export class QuickEdits implements vscode.Disposable {
 	private readonly source: ReviewSource;
 	private readonly disposables: vscode.Disposable[] = [];
 	private lastInstruction = '';
-	private cliBundle: Promise<CliBundleInfo> | undefined;
+	private readonly cliBundle: CliBundleCache;
 	/** When the account was last refused the latest Flash model; for a while after, requests go straight to the one every account has. */
 	private latestRefusedAt = 0;
 
-	constructor(review: ReviewController, private readonly log: vscode.LogOutputChannel) {
+	/** `state` keeps the CLI bundle's values between launches, so the bundle is read once per CLI. */
+	constructor(review: ReviewController, private readonly log: vscode.LogOutputChannel, state?: vscode.Memento) {
+		this.cliBundle = new CliBundleCache(state && {
+			get: () => state.get<StoredCliBundle>(cliBundleKey),
+			set: value => void state.update(cliBundleKey, value),
+		});
 		this.client = new DirectClient({
 			// As the agent gets it: GeminiCode's setting or the environment, else the .env file the CLI reads.
 			projectId: async () => getProjectSettings().resolved?.projectId ?? await cliEnvProject(getWorkspaceCwd()),
 			oauthClient: () => this.readCliBundle().then(info => info.oauthClient),
 			cliVersion: () => this.readCliBundle().then(info => info.version),
 		});
-		// Reading the CLI's bundle takes a moment, so do it before the first request needs it.
+		// Reading a CLI's bundle for the first time takes a moment, so do it before the first request needs it.
 		const warm = setTimeout(() => void this.readCliBundle(), 5000);
 		const changes = new AgentChanges(path.sep);
 		this.source = { title: vscode.l10n.t("inline edit"), changes, saves: false };
@@ -82,9 +88,10 @@ export class QuickEdits implements vscode.Disposable {
 	}
 
 	private readCliBundle(): Promise<CliBundleInfo> {
-		return this.cliBundle ??= findCliEntry()
-			.then(entry => entry ? readCliBundle(entry) : {})
-			.catch(err => {
+		// Asked for the CLI each time, so one installed or picked since is the one read.
+		return findCliEntry()
+			.then(entry => entry ? this.cliBundle.get(entry) : {})
+			.catch((err): CliBundleInfo => {
 				this.log.warn(`Could not read the Gemini CLI bundle: ${errorMessage(err)}`);
 				return {};
 			});

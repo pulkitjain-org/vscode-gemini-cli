@@ -778,16 +778,17 @@ function isAgentRecord(value: unknown): value is AgentRecord {
 	const a = value as AgentRecord;
 	return typeof a?.id === 'string' && typeof a.workspaceId === 'string' && typeof a.title === 'string'
 		&& typeof a.createdAt === 'number' && typeof a.updatedAt === 'number'
-		&& (a.worktree === undefined || (typeof a.worktree.folder === 'string' && typeof a.worktree.cwd === 'string' && typeof a.worktree.branch === 'string' && typeof a.worktree.base === 'string'))
+		// `?.` where a field may hold null: a record written by hand or by another version must not throw here, which would take the whole list with it.
+		&& (a.worktree === undefined || (typeof a.worktree?.folder === 'string' && typeof a.worktree.cwd === 'string' && typeof a.worktree.branch === 'string' && typeof a.worktree.base === 'string'))
 		&& (a.repos === undefined || (Array.isArray(a.repos) && a.repos.every(r => typeof r?.key === 'string' && typeof r.folder === 'string' && typeof r.repository === 'string' && typeof r.branch === 'string')))
-		&& (a.forkedFrom === undefined || (typeof a.forkedFrom.agent === 'string' && typeof a.forkedFrom.at === 'number' && (a.forkedFrom.sharedFolder === undefined || (typeof a.forkedFrom.sharedFolder === 'string' && path.isAbsolute(a.forkedFrom.sharedFolder)))))
+		&& (a.forkedFrom === undefined || (typeof a.forkedFrom?.agent === 'string' && typeof a.forkedFrom.at === 'number' && (a.forkedFrom.sharedFolder === undefined || (typeof a.forkedFrom.sharedFolder === 'string' && path.isAbsolute(a.forkedFrom.sharedFolder)))))
 		&& (a.testFirst === undefined || isTestFirstState(a.testFirst))
 		&& (a.acceptedTests === undefined || isAcceptedTests(a.acceptedTests))
 		&& (a.run === undefined || isRunState(a.run))
 		&& (a.readerOf === undefined || typeof a.readerOf === 'string')
 		&& (a.phase === undefined || isRunPhase(a.phase))
 		&& (a.contained === undefined || typeof a.contained === 'boolean')
-		&& (a.project === undefined || (a.project.role === 'coordinator' && (a.project.model === undefined || typeof a.project.model === 'string')) || (a.project.role === 'thread' && typeof a.project.coordinator === 'string'));
+		&& (a.project === undefined || (a.project?.role === 'coordinator' && (a.project.model === undefined || typeof a.project.model === 'string')) || (a.project?.role === 'thread' && typeof a.project.coordinator === 'string'));
 }
 
 /**

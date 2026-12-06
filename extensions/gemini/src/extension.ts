@@ -10,7 +10,7 @@ import { filesToAttach, selectionsToAttach } from './host/addToChat';
 import { AppUpdateNotice } from './host/appUpdateNotice';
 import { removeOldAccent } from './host/oldAccent';
 import { AgentService } from './host/agentService';
-import { AgentHome } from './host/agentHome';
+import { AgentHome, openHomeEarly } from './host/agentHome';
 import { AgentWarmup } from './host/agentWarmup';
 import { AgentsView, loadSavedAgents } from './host/agentsView';
 import { TerminalGemini } from './host/terminalGemini';
@@ -76,10 +76,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	// One line per launch, to measure startup on real machines (FINDINGS.md, startup marks): once the first
 	// session opens, and again with every mark once the first reply's text arrives. scripts/startup-log.mts reads them.
 	const marks = beginStartup(activationStart, () => log.info(marks.line()));
-	// The agent list is read while the product info loads.
+	// Nothing is awaited before Home's page is open, and there is one wait in all, for the agent list and the product
+	// info together: each await hands the starting extension host to every other extension, which cost Home and the
+	// agent's start up to a second apiece (FINDINGS.md, startup marks).
 	const savedAgents = loadSavedAgents(context);
-	await loadProductInfo();
-	marks.mark('product loaded');
+	const product = loadProductInfo().then(() => void marks.mark('product loaded'));
+	// Home's page needs nothing from disk: it is on screen while the agent list is read, and Home takes it over below.
+	const earlyHome = openHomeEarly(context.extensionUri);
 	initModelPreference(context.globalState);
 	initReactionRecents(context.globalState);
 	setStorageDirs({
@@ -108,7 +111,30 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		onDirectFailed: err => log.info(`Prompt enhancement's direct request failed (${errorMessage(err)}); asking the CLI`),
 		onDidEnhance: ({ ms, model }) => log.info(`Prompt enhanced in ${ms} ms with ${model ?? 'the default model'}`),
 	});
-	const agents = await savedAgents;
+	// The agent process starts while the agent list is read: on real machines it takes 6 to 21 s to answer, so every
+	// millisecond before its spawn is added to the first prompt. Starting it needs the product info (an organisation's
+	// default project), the settings and the sign-in; the launch's own checks (folder trust, the CLI's patch, the
+	// policy files) run before the spawn as they always did, and no session opens or prompt goes out before the
+	// agents below exist.
+	const setup = new SetupState(service, context.globalState);
+	const warmup = new AgentWarmup(service, () => setup.isSetUp, log, product);
+	// For Home's card after a start: when the window opened and when the agent was first ready.
+	const activatedAt = Date.now();
+	let readyAt: number | undefined;
+	context.subscriptions.push(service.onDidChangeStatus(status => {
+		if (status.phase === 'ready' && readyAt === undefined) {
+			readyAt = Date.now();
+		}
+	}));
+	const started = service.onDidStart(times => {
+		started.dispose();
+		marks.mark('agent spawned', times.spawnedAt);
+		marks.mark('agent ready', times.spawnedAt + times.processReadyMs);
+		marks.mark('first session', times.spawnedAt + times.firstSessionMs);
+		log.info(marks.line());
+	});
+	context.subscriptions.push(started);
+	const [agents] = await Promise.all([savedAgents, product]);
 	marks.mark('records loaded');
 	const agentsView = new AgentsView(context, service, diffPreview, fileIndex, enhancer, agents);
 	saveBeforeExit = () => agentsView.saveAll();
@@ -118,16 +144,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	void applyLayoutDefaults(context);
 	// Add to Chat goes to the agent tab in front, else the running agent used last, else a new agent.
 	const chatInFront = (orNew = false) => agentsView.chatFor(orNew);
-	const quickEdits = new QuickEdits(agentsView.review, log);
+	const quickEdits = new QuickEdits(agentsView.review, log, context.globalState);
 	const statusBar = new GeminiStatusBar(service);
-	// For Home's card after a start: when the window opened and when the agent was first ready.
-	const activatedAt = Date.now();
-	let readyAt: number | undefined;
-	context.subscriptions.push(service.onDidChangeStatus(status => {
-		if (status.phase === 'ready' && readyAt === undefined) {
-			readyAt = Date.now();
-		}
-	}));
 	const usageMeter = new UsageMeter(quickEdits.client, log);
 	agentsView.usage = usageMeter;
 	// Drafts a project's Memory text with the same direct request quick edits use.
@@ -139,8 +157,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		},
 		workspaceFolder: getWorkspaceCwd,
 	});
-	const setup = new SetupState(service, context.globalState);
-	const warmup = new AgentWarmup(service, () => setup.isSetUp, log);
 	const browserTools = new BrowserTools(String(context.extension.packageJSON.version ?? ''), log, {
 		stop: agent => agentsView.stopTurn(agent),
 		title: agent => agentsView.agentTitle(agent) ?? vscode.l10n.t("Agent"),
@@ -303,7 +319,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		changesPanel,
 		agentsView.onDidFocus(source => changesPanel.show(source)),
 		agentsView.onDidChangeTurn(agent => changesPanel.turnChanged(agent)),
-		new AgentHome(context.extensionUri, agentsView, () => warmup.startSoon(), { state: context.globalState, version: productInfo.version ?? String(context.extension.packageJSON.version ?? ''), cli: () => service.status.agentVersion, startup: () => ({ activatedAt, agent: agentPhase(service.status.phase), ...readyAt ? { readyAt } : {} }), reviews: { inProgress: () => reviews.inProgress, onDidChange: reviews.onDidChange, onDidPost: reviews.onDidPost } }),
+		new AgentHome(context.extensionUri, agentsView, () => warmup.startSoon(), { state: context.globalState, version: productInfo.version ?? String(context.extension.packageJSON.version ?? ''), cli: () => service.status.agentVersion, startup: () => ({ activatedAt, agent: agentPhase(service.status.phase), ...readyAt ? { readyAt } : {} }), reviews: { inProgress: () => reviews.inProgress, onDidChange: reviews.onDidChange, onDidPost: reviews.onDidPost }, ...earlyHome ? { early: earlyHome } : {} }),
 		new LazyFeature(['gemini.projectSettings', 'gemini.newSkill'], () => new (pages().SettingsPage)(context.extensionUri, service, {
 			getAgentCommand,
 			forgetSkills,
@@ -403,14 +419,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		vscode.commands.registerCommand('gemini.signIn', () => setup.signIn()),
 	);
 	marks.mark('services up');
-	const started = service.onDidStart(times => {
-		started.dispose();
-		marks.mark('agent spawned', times.spawnedAt);
-		marks.mark('agent ready', times.spawnedAt + times.processReadyMs);
-		marks.mark('first session', times.spawnedAt + times.firstSessionMs);
-		log.info(marks.line());
-	});
-	context.subscriptions.push(started);
 }
 
 export function deactivate(): Promise<void> | undefined {

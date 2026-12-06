@@ -155,8 +155,21 @@ export async function installCli(options: InstallOptions): Promise<string> {
 			throw new Error(`${cliPackageName} ${version} has no bundle/gemini.js.`);
 		}
 		const final = path.join(options.managedDir, version);
+		// Another window may have installed this version meanwhile, and may be running it: a whole copy is kept, never
+		// removed to make room for the same files. Only what is left of an install that never finished gives way.
+		const installed = () => fs.promises.access(path.join(final, 'bundle', 'gemini.js')).then(() => true, () => false);
+		if (await installed()) {
+			await fs.promises.rm(staging, { recursive: true, force: true });
+			return version;
+		}
 		await fs.promises.rm(final, { recursive: true, force: true });
-		await fs.promises.rename(staging, final);
+		await fs.promises.rename(staging, final).catch(async err => {
+			// The other window's copy arrived between the look and the rename.
+			if (!await installed()) {
+				throw err;
+			}
+			await fs.promises.rm(staging, { recursive: true, force: true });
+		});
 	} catch (err) {
 		await fs.promises.rm(staging, { recursive: true, force: true });
 		throw err;

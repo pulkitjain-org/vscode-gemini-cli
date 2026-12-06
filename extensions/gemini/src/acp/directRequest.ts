@@ -145,6 +145,49 @@ export async function readCliBundle(entry: string): Promise<CliBundleInfo> {
 	return { oauthClient, latestFlash, baseFlash, codeAssistFlash, ...(typeof version === 'string' ? { version } : {}) };
 }
 
+/** What `CliBundleCache` keeps between launches: the bundle's values, and the CLI file they were read from as it was then. */
+export interface StoredCliBundle {
+	readonly stamp: string;
+	readonly info: CliBundleInfo;
+}
+
+/**
+ * The CLI bundle's values, read once per CLI: the bundle is tens of megabytes
+ * and the values are five constants, so they are kept with the entry file's
+ * path, time and size, in memory and in `store` for the next launch. A CLI
+ * installed or updated since has another time, and is read again.
+ */
+export class CliBundleCache {
+
+	private last: { readonly stamp: string; readonly info: Promise<CliBundleInfo> } | undefined;
+
+	constructor(private readonly store?: { get(): StoredCliBundle | undefined; set(value: StoredCliBundle): void }, private readonly read: (entry: string) => Promise<CliBundleInfo> = readCliBundle) { }
+
+	async get(entry: string): Promise<CliBundleInfo> {
+		const real = await fs.realpath(entry);
+		const stat = await fs.stat(real);
+		const stamp = `${real}:${stat.mtimeMs}:${stat.size}`;
+		if (this.last?.stamp === stamp) {
+			return this.last.info;
+		}
+		const stored = this.store?.get();
+		const info = stored?.stamp === stamp && stored.info.oauthClient ? Promise.resolve(stored.info) : this.read(entry).then(read => {
+			// Only a reading that found the CLI's values is worth keeping; another is tried again.
+			if (read.oauthClient && read.latestFlash) {
+				this.store?.set({ stamp, info: read });
+			}
+			return read;
+		});
+		const last = this.last = { stamp, info };
+		info.catch(() => {
+			if (this.last === last) {
+				this.last = undefined;
+			}
+		});
+		return info;
+	}
+}
+
 const projectEnvVars = ['GOOGLE_CLOUD_QUOTA_PROJECT', 'GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_PROJECT_ID'];
 
 /**

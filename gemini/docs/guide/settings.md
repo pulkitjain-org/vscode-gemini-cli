@@ -102,9 +102,6 @@ These names are still read for a release, so nothing you set is lost; the editor
 
 | Setting | What happened |
 | --- | --- |
-| `gemini.agent.startEarly` | Renamed to gemini.agents.startEarly in 1.6; this name is read until 1.8. |
-| `gemini.notifications.enabled` | Replaced by gemini.notifications in 1.7: true is "all", false is "off". Read until 1.8. |
-| `gemini.agents.mergeBack` | Removed in 1.7: the button's chevron offers Merge into Your Branch and Open Merge Request and remembers your pick per repository. |
 | `gemini.storage.keepLogsDays` | Renamed to gemini.audit.keepDays in 1.7, since it keeps the audit log only; this name is read until 1.8. |
 
 ## When a change applies
