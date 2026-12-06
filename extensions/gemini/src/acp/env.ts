@@ -29,9 +29,16 @@ const secretValue = /^[a-z][a-z0-9+.-]*:\/\/[^/@\s]*:[^/@\s]*@/i;
 /** The CLI's own variables, which it needs however their names look (its API key, its Google settings). */
 const cliOwn = /^(GEMINI|GOOGLE)_/;
 
+/**
+ * Names the credential pattern catches that hold no credential: the ssh-agent's socket path (the keys stay in
+ * the agent, and without it `git push` over SSH fails only inside GeminiCode), and the names of git settings
+ * passed through the environment (`GIT_CONFIG_KEY_0`), whose count and values pass already.
+ */
+const notSecret = /^(?:SSH_AUTH_SOCK|GIT_CONFIG_KEY_\d+)$/;
+
 /** Whether the variable `name` with `value` looks like a credential: by its name, or by a URL value that carries a password. */
 export function isSecretVariable(name: string, value: string | undefined): boolean {
-	return !cliOwn.test(name) && (secretName.test(name) || (value !== undefined && secretValue.test(value)));
+	return !cliOwn.test(name) && ((secretName.test(name) && !notSecret.test(name)) || (value !== undefined && secretValue.test(value)));
 }
 
 /**

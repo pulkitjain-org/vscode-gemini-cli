@@ -17,6 +17,11 @@ describe('withoutSecrets', () => {
 		expect(Object.keys(withoutSecrets(base))).toEqual(plain);
 	});
 
+	it('keeps the ssh-agent\'s socket and the names of git settings, which hold no credential', () => {
+		const base = { SSH_AUTH_SOCK: '/private/tmp/com.apple.launchd.x/Listeners', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.pager', GIT_CONFIG_VALUE_0: 'cat', GIT_CONFIG_KEY_FILE: 'x', SSH_AUTH_TOKEN: 'x' };
+		expect(Object.keys(withoutSecrets(base))).toEqual(['SSH_AUTH_SOCK', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0']);
+	});
+
 	it('leaves out a URL with a password in it, whatever the variable is called', () => {
 		const base = { DATABASE_URL: 'postgres://app:s3cret@db.internal:5432/app', REDIS: 'redis://:pw@cache/0', SITE: 'https://docs.example.com/a:b', REGISTRY: 'https://user@registry.example.com', PROXY: 'http://proxy:3128' };
 		expect(Object.keys(withoutSecrets(base))).toEqual(['SITE', 'REGISTRY', 'PROXY']);

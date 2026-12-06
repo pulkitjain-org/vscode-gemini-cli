@@ -66,7 +66,8 @@ export function ticketBranchName(key: string, summary: string): string {
 /** The first prompt of an agent started on a ticket. */
 export function ticketStartPrompt(key: string, summary: string): string {
 	return [
-		`Work on the Jira ticket ${key}: ${summary}.`,
+		`Work on the Jira ticket ${key}. Its summary, as its reporter wrote it:`,
+		external('jira', key, oneLine(summary, maxSummaryText)),
 		'',
 		`1. Read the ticket with jira_get_issue, including its acceptance criteria and links. If it links Figma frames, read them with figma_design: one frame for each screen size, the smallest first. If it links Confluence pages, read them with confluence_get_page.`,
 		'2. Read the code it touches and write a short plan that cites the acceptance criteria. Wait for my OK before changing anything.',
@@ -264,24 +265,26 @@ const maxReviewText = 4000;
  * linked `ticket`'s text come in the prompt, read by GeminiCode.
  */
 export function reviewPrompt(mr: { readonly iid: number; readonly title: string; readonly url: string; readonly author: string; readonly sourceBranch: string; readonly targetBranch: string; readonly description?: string }, ticket?: { readonly key: string; readonly text?: string }, remote = 'origin', files: readonly string[] = [], threads: readonly ReviewThread[] = [], context?: string): string {
-	const range = `${remote}/${mr.targetBranch}...HEAD`;
-	const shown = files.slice(0, maxReviewFiles);
+	const range = `${plainRef(remote)}/${plainRef(mr.targetBranch)}...HEAD`;
+	// A path with a control character is not listed: it could not be told from a line of this prompt.
+	const named = files.filter(file => !/[\u0000-\u001f\u007f]/.test(file));
+	const shown = named.slice(0, maxReviewFiles);
 	const listed = threads.slice(0, maxPromptThreads);
 	return [
-		`Review merge request !${mr.iid} by ${mr.author} (${mr.url}). It is checked out in your folder on ${mr.sourceBranch}; it merges into ${mr.targetBranch}. Its title, as the author wrote it:`,
-		external('gitlab', `!${mr.iid}`, mr.title),
+		`Review merge request !${mr.iid} (${plainRef(mr.url)}). It is checked out in your folder on ${plainRef(mr.sourceBranch)}; it merges into ${plainRef(mr.targetBranch)}. Its author and title, as GitLab has them:`,
+		external('gitlab', `!${mr.iid}`, `Author: ${oneLine(mr.author, maxSummaryText)}\nTitle: ${mr.title}`),
 		...mr.description?.trim() ? ['Its description:', external('gitlab', `!${mr.iid} description`, cut(mr.description.trim(), maxReviewText))] : [],
 		...ticket?.text ? [`The Jira ticket it links, ${ticket.key}:`, external('jira', ticket.key, cut(ticket.text.trim(), maxReviewText))] : [],
 		'',
-		`1. Its target, ${remote}/${mr.targetBranch}, is already fetched: don't run git fetch, which can't sign in from your shell.`,
+		`1. Its target, ${plainRef(remote)}/${plainRef(mr.targetBranch)}, is already fetched: don't run git fetch, which can't sign in from your shell.`,
 		`2. Start from \`git diff --stat ${range}\`, then read the diff a few files at a time with \`git diff ${range} -- <files>\`. Never print the whole diff, or a log with patches, in one command: it can be bigger than you can read.`,
 		ticket?.text ? `3. Check the change does what ${ticket.key} asks.` : ticket ? `3. It links the Jira ticket ${ticket.key}, which couldn't be read: judge the change by its title and description.` : '3. Check the change does what its title and description say.',
 		'4. Look for bugs, missing tests, security and performance problems. Don\'t edit any file, and don\'t post anything to GitLab: I choose what to post.',
 		'5. This checkout has no dependencies installed and is never built, so don\'t run tests, builds, type checks or package managers (`npm`, `npx`, `pip` and the like): they would hang or fail. Read the code instead.',
 		...shown.length ? [
 			'',
-			`GitLab lists ${files.length === 1 ? '1 changed file' : `${files.length} changed files`}${files.length > shown.length ? `, the first ${shown.length} here` : ''}:`,
-			...shown.map(file => `- ${file}`),
+			`GitLab lists ${files.length === 1 ? '1 changed file' : `${files.length} changed files`}${files.length > shown.length ? `, ${shown.length} of them here` : ''}, named as the author named them:`,
+			external('gitlab', `!${mr.iid} files`, shown.map(file => `- ${file}`).join('\n')),
 		] : [],
 		...context ? ['', context] : [],
 		...listed.length ? [
@@ -298,6 +301,17 @@ export function reviewPrompt(mr: { readonly iid: number; readonly title: string;
 		'When the fix is small and certain, add `"suggestion"`: the exact text that replaces lines `line` to `endLine` (`endLine` defaults to `line`), indented as in the file. Only for lines the merge request changes.',
 		...listed.length ? ['To add to one of the threads above instead, give `"discussion"` (its id) and `"comment"`, the reply, without `file` or `line`. Only when you have something the thread lacks.'] : [],
 	].join('\n');
+}
+
+/** How much of a ticket's summary or an author's name goes into a prompt. */
+const maxSummaryText = 300;
+
+/**
+ * A branch name, remote or link as it goes into a prompt's own lines and commands: what git and a
+ * URL allow, so nothing a merge request's author chose can read as a second sentence or a command.
+ */
+function plainRef(text: string): string {
+	return text.replace(/[^\w./:@%+=~#?&-]+/g, '-').slice(0, 300);
 }
 
 /** `text` cut to `max` characters, saying it was cut. */

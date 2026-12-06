@@ -627,7 +627,7 @@ async function runTeamTool(context: TeamToolContext, folder: string | undefined,
 				const code = name === 'snyk_code_test';
 				return await readThrough(context, context.children?.().snyk?.for(folder))(
 					async server => ok(external('snyk', folder, clip(code ? await snykVia.code(server, folder) : await snykVia.dependencies(server, folder), 20_000))),
-					async () => ok(describeSnyk(code ? await snyk.testCode(folder) : await snyk.testDependencies(folder))));
+					async () => ok(external('snyk', folder, describeSnyk(code ? await snyk.testCode(folder) : await snyk.testDependencies(folder)))));
 			}
 			case 'figma': {
 				if (!connectors.figma) {
@@ -746,7 +746,7 @@ async function jiraCall(jira: JiraApi, via: Through, name: string, args: Record<
 			const to = arg(args, 'to');
 			if (!to) {
 				const people = await jira.assignableUsers(key ?? '');
-				return ok(people.length ? `${key} can be assigned to:\n${people.map(u => `- ${u.displayName}${u.emailAddress ? ` (${u.emailAddress})` : ''}`).join('\n')}` : `Nobody can be assigned ${key}.`);
+				return ok(people.length ? `${key} can be assigned to:\n${external('jira', `${key} assignable`, people.map(u => `- ${u.displayName}${u.emailAddress ? ` (${u.emailAddress})` : ''}`).join('\n'))}` : `Nobody can be assigned ${key}.`);
 			}
 			if (/^unassigned$/i.test(to)) {
 				await via(server => jiraVia.assign(server, key ?? '', null), () => jira.assign(key ?? '', null));
@@ -763,7 +763,7 @@ async function jiraCall(jira: JiraApi, via: Through, name: string, args: Record<
 			const to = arg(args, 'to');
 			if (!to) {
 				const moves = await jira.transitions(key ?? '');
-				return ok(moves.length ? `${key} can move to:\n${moves.map(t => `- ${t.to}${t.fields.filter(f => f.required).length ? ` (needs ${t.fields.filter(f => f.required).map(f => f.name).join(', ')})` : ''}`).join('\n')}` : `${key} can't move from its current status.`);
+				return ok(moves.length ? `${key} can move to:\n${external('jira', `${key} transitions`, moves.map(t => `- ${t.to}${t.fields.filter(f => f.required).length ? ` (needs ${t.fields.filter(f => f.required).map(f => f.name).join(', ')})` : ''}`).join('\n'))}` : `${key} can't move from its current status.`);
 			}
 			const fields = typeof args.fields === 'object' && args.fields ? Object.fromEntries(Object.entries(args.fields as Record<string, unknown>).map(([k, v]) => [k, String(v)])) : {};
 			const comment = arg(args, 'comment');
@@ -831,7 +831,7 @@ async function gitlabCall(gitlab: GitLabClient, via: Through, name: string, args
 		case 'gitlab_list_mrs': {
 			const list = arg(args, 'which') === 'mine' ? await gitlab.myMergeRequests() : await gitlab.reviewRequests();
 			const more = list.total !== undefined && list.total > list.length ? `\n(${list.length} of ${list.total}, the most recently updated.)` : '';
-			return ok(list.length ? `${list.map(mr => `!${mr.iid} ${mr.title} · ${mr.project} · ${mr.sourceBranch} → ${mr.targetBranch} · by ${mr.author}${mr.draft ? ' · draft' : ''} (${mr.url})`).join('\n')}${more}` : 'None.');
+			return ok(list.length ? `${external('gitlab', 'merge requests', list.map(mr => `!${mr.iid} ${mr.title} · ${mr.project} · ${mr.sourceBranch} → ${mr.targetBranch} · by ${mr.author}${mr.draft ? ' · draft' : ''} (${mr.url})`).join('\n'))}${more}` : 'None.');
 		}
 		case 'gitlab_job_log': {
 			const job = arg(args, 'job');
@@ -1004,7 +1004,7 @@ async function sonarCall(sonar: SonarClient, via: Through, name: string, args: R
 			return ok(external('sonar', ref, clip([`Quality gate:\n${gate}`, issues && `Open issues:\n${issues}`].filter(Boolean).join('\n\n'), 20_000)));
 		}, async () => {
 			const [gate, issues] = await Promise.all([sonar.gate(target), sonar.issues(target, 20).catch(() => [])]);
-			return ok(describeSonar(target, gate, issues, (issues as { readonly total?: number }).total));
+			return ok(external('sonar', ref, describeSonar(target, gate, issues, (issues as { readonly total?: number }).total)));
 		});
 	}
 	return via(async server => {
@@ -1013,7 +1013,7 @@ async function sonarCall(sonar: SonarClient, via: Through, name: string, args: R
 	}, async () => {
 		const [issues, hotspots] = await Promise.all([sonar.issues(target), sonar.hotspots(target).catch(() => [])]);
 		const total = (issues.total ?? issues.length) + ((hotspots as { readonly total?: number }).total ?? hotspots.length);
-		return ok(describeSonar(target, undefined, [...issues, ...hotspots], total));
+		return ok(external('sonar', ref, describeSonar(target, undefined, [...issues, ...hotspots], total)));
 	});
 }
 

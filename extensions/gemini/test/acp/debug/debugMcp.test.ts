@@ -151,6 +151,10 @@ describe('debug MCP server', () => {
 		session.evidence.record('p2', 'values', '{"y":2}');
 		const byHypothesis = text(await callDebugTool(backend, 'agent-1', 'debug_evidence', { ids: ['h2'] }));
 		const bad = text(await callDebugTool(backend, 'agent-1', 'debug_evidence', { ids: ['zz'] }));
+		// The stopped frame's language is unknown: the whole environment is refused in every form the checks know, and nothing reaches the debugger.
+		const before = calls.length;
+		const refused = [['globalThis.process.env'], ['cart', 'sys.modules["os"].environ'], ['JSON.stringify(process.env)']].map(expressions => callDebugTool(backend, 'agent-1', 'debug_inspect', { stop: 's1', expressions }));
+		expect([(await Promise.all(refused)).map(text), calls.length - before]).toEqual([Array(3).fill('error: The whole environment is never shown: name the one variable you need, such as process.env.PORT.'), 0]);
 		const passthrough = [
 			await callDebugTool(backend, 'agent-1', 'debug_configs', {}),
 			await callDebugTool(backend, 'agent-1', 'debug_launch', { config: 'Launch Server', kind: 'server' }),

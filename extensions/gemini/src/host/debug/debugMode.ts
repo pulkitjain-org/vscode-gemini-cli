@@ -119,7 +119,7 @@ export class DebugMode implements DebugSessionView, BridgeClient, EditorSource, 
 	private readonly specs = new Map<string, { readonly condition?: string; readonly hitCondition?: string; readonly logMessage?: string }>();
 	/** Sessions Debug mode started or attached, by kind. */
 	private readonly started = new Map<vscode.DebugSession, { readonly attached: boolean; readonly config: vscode.DebugConfiguration; readonly kind: LaunchKind; readonly card?: LaunchCard }>();
-	private lastLaunch: { readonly config: vscode.DebugConfiguration; readonly kind: LaunchKind; readonly folder: vscode.WorkspaceFolder | undefined } | undefined;
+	private lastLaunch: { readonly config: vscode.DebugConfiguration; readonly kind: LaunchKind; readonly folder: vscode.WorkspaceFolder | undefined; readonly card?: LaunchCard } | undefined;
 	private attached = false;
 	private readonly holds = new Holds();
 	private readonly heldStops = new Map<string, { readonly session: vscode.DebugSession; readonly threadId: number }>();
@@ -319,9 +319,15 @@ export class DebugMode implements DebugSessionView, BridgeClient, EditorSource, 
 		const detail = [
 			vscode.l10n.t("Configuration: {0}", `${card.name} (${card.type})`),
 			card.program ? vscode.l10n.t("Program: {0}", [card.program, ...card.args].join(' ')) : '',
+			// Everything that names code is shown, not only the program: each of these runs as surely as it does.
+			card.runtime && card.runtime !== card.program ? vscode.l10n.t("Run with: {0}", card.runtime) : '',
+			card.command ? vscode.l10n.t("Command: {0}", card.command) : '',
 			card.cwd ? vscode.l10n.t("Folder: {0}", card.cwd) : '',
 			card.preLaunchTask ? vscode.l10n.t("Before start: {0}", card.preLaunchTask) : '',
+			card.postDebugTask ? vscode.l10n.t("After it ends: {0}", card.postDebugTask) : '',
+			card.loads.length ? vscode.l10n.t("Environment that loads code: {0}", card.loads.join(', ')) : '',
 			card.envNames.length ? vscode.l10n.t("Environment: {0} (values not shown)", card.envNames.join(', ')) : '',
+			card.also.length ? vscode.l10n.t("Also set: {0}", card.also.join('; ')) : '',
 		].filter(Boolean).join('\n');
 		const picked = await vscode.window.showWarningMessage(vscode.l10n.t("Start the program under the debugger?"), { modal: true, detail }, once, session);
 		return picked === once ? 'once' : picked === session ? 'session' : 'reject';
@@ -345,7 +351,7 @@ export class DebugMode implements DebugSessionView, BridgeClient, EditorSource, 
 		}
 		this.started.set(session, { attached, config, kind, card });
 		if (!attached) {
-			this.lastLaunch = { config, kind, folder };
+			this.lastLaunch = { config, kind, folder, ...card ? { card } : {} };
 		}
 		this.host.log.info(`Debug mode: ${attached ? 'attached to' : 'launched'} ${config.name} for agent ${this.agent}`);
 		this.saveRecord();
@@ -646,7 +652,18 @@ export class DebugMode implements DebugSessionView, BridgeClient, EditorSource, 
 		}
 		const launch = this.lastLaunch;
 		if (launch && launch.kind !== 'server') {
-			const text = await this.startSession(launch.folder, launch.config, launch.kind, false);
+			// The code changed since the user allowed this launch once: running it again is asked again, unless they allowed the configuration for the session.
+			if (launch.card && !this.allowedConfigs.has(JSON.stringify(launch.config))) {
+				const choice = await this.launchCard(launch.card);
+				if (choice === 'reject') {
+					this.post();
+					return 'Verify: the user did not allow the program to run again. Ask them to run the same reproduction, then compare the runs with debug_evidence.';
+				}
+				if (choice === 'session') {
+					this.allowedConfigs.add(JSON.stringify(launch.config));
+				}
+			}
+			const text = await this.startSession(launch.folder, launch.config, launch.kind, false, launch.card);
 			return `Verify: ran the same program again. ${text} When it ends, compare the runs with debug_evidence.`;
 		}
 		this.newRun(vscode.l10n.t("After the fix"));

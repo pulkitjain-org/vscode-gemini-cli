@@ -16,7 +16,7 @@ import { debugModeInstructions } from './debugPrompts';
 import { allows, type DebugState, debugToolNames, refusal } from './debugState';
 import type { EvidenceStore } from './evidenceStore';
 import { formatEvidence } from './evidenceFormat';
-import { checkExpression, isPlainCondition, languageOf } from './expressions';
+import { checkExpression, isPlainCondition, languageOf, readsWholeEnvironment, wholeEnvironmentRefusal } from './expressions';
 import { checkHypotheses, findHypothesis, type Hypothesis } from './hypotheses';
 import { type Channel, isPointId, type PointInput, type PointSet } from './points';
 
@@ -331,7 +331,10 @@ export async function callDebugTool(backend: DebugBackend, agent: string, name: 
 				return text(`${name} needs at least one expression.`, true);
 			}
 			for (const expression of exprs) {
-				const check = language ? checkExpression(expression, language) : { kind: 'asks' as const, why: 'Expressions in this language are not checked; the user sees it.' };
+				// A language the checks do not know still never gets the whole environment, in any of the forms they do know.
+				const check = language ? checkExpression(expression, language)
+					: readsWholeEnvironment(expression) ? { kind: 'refused' as const, why: wholeEnvironmentRefusal }
+						: { kind: 'asks' as const, why: 'Expressions in this language are not checked; the user sees it.' };
 				if (check.kind === 'refused') {
 					return text(check.why, true);
 				}
@@ -381,10 +384,11 @@ export async function callDebugTool(backend: DebugBackend, agent: string, name: 
 			if (!stop || !exprs.length) {
 				return text('debug_inspect needs the held stop and at least one expression.', true);
 			}
-			const asks = exprs.filter(e => {
-				const check = checkExpression(e, 'javascript');
-				return check.kind !== 'plain';
-			});
+			// The stopped frame's language is not known here: the whole environment is refused in every form the checks know, and the rest is shown to the user.
+			if (exprs.some(e => readsWholeEnvironment(e))) {
+				return text(wholeEnvironmentRefusal, true);
+			}
+			const asks = exprs.filter(e => checkExpression(e, 'javascript').kind !== 'plain');
 			return text(await backend.inspect(agent, { stop, frame: num('frame') ?? 0, expressions: exprs, asks }));
 		}
 		case 'debug_request_log': {

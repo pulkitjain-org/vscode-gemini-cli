@@ -181,6 +181,9 @@ function environmentUse(expression: string, language: Language): { readonly name
 	return one === undefined ? undefined : { name: one, whole: false };
 }
 
+/** What the model is told when an expression reads the whole environment. */
+export const wholeEnvironmentRefusal = 'The whole environment is never shown: name the one variable you need, such as process.env.PORT.';
+
 /** Whether `expression` has the whole environment somewhere in it, in `language` or, without one, in any language the checks know. */
 export function readsWholeEnvironment(expression: string, language?: Language): boolean {
 	const languages: readonly Language[] = language ? [language] : ['javascript', 'python', 'go', 'java'];
@@ -195,7 +198,7 @@ export function checkExpression(expression: string, language: Language): Express
 	}
 	const environment = environmentUse(text, language);
 	if (environment?.whole) {
-		return { kind: 'refused', why: 'The whole environment is never shown: name the one variable you need, such as process.env.PORT.' };
+		return { kind: 'refused', why: wholeEnvironmentRefusal };
 	}
 	if (environment) {
 		return { kind: 'asks', why: `${environment.name} holds the program's environment, which can include credentials.` };
