@@ -336,7 +336,7 @@ function shell(): PageShell {
 		dismiss: vscode.l10n.t("Dismiss"),
 		trigger: vscode.l10n.t("When"),
 		evidence: vscode.l10n.t("Rests on"),
-		uncheckedFinding: vscode.l10n.t("The code this finding quotes isn't in the file, so it is not ticked. Read it before you send it."),
+		uncheckedFinding: vscode.l10n.t("The code this finding quotes isn't in the file, so it is not ticked. Read it before it goes out."),
 		notReviewed: vscode.l10n.t("The reader left these unread: {0}"),
 		readerFindings: vscode.l10n.t("Findings"),
 		readerReading: vscode.l10n.t("A second agent is reading the changes, in Plan mode..."),

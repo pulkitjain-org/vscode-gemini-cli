@@ -110,7 +110,8 @@ describe('teamRequest time limit', () => {
 			res.write('{"partial":');
 		});
 		const failure: unknown = await teamRequest('gitlab', `${url}/api/v4/user`, { timeoutMs: 200 }).catch(err => err);
-		expect(failure instanceof TeamToolError && failure.kind).toBe('unreachable');
+		// It answered, so this read failed by itself: the server is not taken for unreachable, which would stop every other call to it.
+		expect({ kind: failure instanceof TeamToolError && failure.kind, blocked: teamReachability.blocked('gitlab', url) }).toEqual({ kind: 'failed', blocked: undefined });
 	});
 });
 
@@ -177,6 +178,18 @@ describe('busy servers and slow writes', () => {
 		expect(await teamRequest('gitlab', `${url}/api/v4/x`)).toEqual({ done: true });
 		await expect(teamRequest('gitlab', `${url}/api/v4/x`, { method: 'POST', body: {} })).rejects.toMatchObject({ status: 503 });
 		expect(seen).toEqual(['GET', 'GET', 'POST']);
+	});
+
+	it('treats a POST that only reads, such as a search, as a read: sent again when the server is busy, and never "it may have gone through"', async () => {
+		let calls = 0;
+		const url = await serve((_req, res) => {
+			calls++;
+			res.writeHead(calls === 1 ? 429 : 200, { 'Content-Type': 'application/json', 'Retry-After': '0' }).end('{"issues":[]}');
+		});
+		expect(await teamRequest('jira', `${url}/rest/api/3/search/jql`, { method: 'POST', reads: true, body: { jql: 'x' } })).toEqual({ issues: [] });
+		const silent = await serve(() => undefined);
+		const failure: unknown = await teamRequest('jira', `${silent}/rest/api/3/search/jql`, { method: 'POST', reads: true, body: { jql: 'x' }, timeoutMs: 200 }).catch(err => err);
+		expect({ calls, unsure: failure instanceof TeamToolError && !!failure.detail.unsure, kind: failure instanceof TeamToolError && failure.kind }).toEqual({ calls: 2, unsure: false, kind: 'unreachable' });
 	});
 
 	it('says how long a rate limit lasts, and waits for a short one', async () => {

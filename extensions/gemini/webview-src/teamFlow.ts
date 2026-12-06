@@ -645,6 +645,13 @@ function review(view: ReviewView): ReturnType<typeof dialog> {
 	if (view.state !== 'preparing' && !view.author) {
 		main.append(button('flow-add', strings.addReviewComment, () => act('addComment'), 'add'));
 	}
+	if (view.threadsError) {
+		// A failed read is not "no threads": say so where they would be, with the way to read again.
+		const failed = el('div', 'flow-banner warn');
+		failed.setAttribute('role', 'alert');
+		failed.append(icon('warning'), el('span', 'grow', view.threadsError), button('secondary small', strings.retry, () => act('retryThreads'), 'refresh'));
+		main.append(failed);
+	}
 	if (view.threads.length || view.resolvedThreads) {
 		// A drafted reply resolves nothing until it is posted, so its thread is counted apart, not as closed.
 		const drafted = view.threads.filter(t => t.reply).length;

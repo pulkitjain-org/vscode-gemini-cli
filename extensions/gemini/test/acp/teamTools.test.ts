@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { designSystemFiles } from '../../src/acp/designSystem';
 import { figmaDesignSystem } from '../../src/acp/designTokens';
 import { type FigmaClient, lastEvent, parseFigmaLink } from '../../src/acp/figma';
-import { describeMr, GitLabClient, GitLabMr, mergeReadiness, parseMrRef, projectPathFromRemote, stripAnsi } from '../../src/acp/gitlab';
+import { describeMr, GitLabClient, GitLabMr, mergeReadiness, parseMrRef, parseProjectLink, projectPathFromRemote, stripAnsi } from '../../src/acp/gitlab';
 import { adfToText, formatDuration, JiraClient, jiraKeyIn, parseDuration, textToAdf } from '../../src/acp/jira';
 import { locateInLoginShell, parseSnykCode, parseSnykTest, Run, SnykCli } from '../../src/acp/snyk';
 import { isReleaseBranch, releaseBranchForVersion, sortReleaseBranches } from '../../src/acp/teamDefaults';
@@ -140,6 +140,29 @@ describe('GitLab', () => {
 		expect(parseMrRef('https://gitlab.acme.internal/shop/acme-checkout/-/merge_requests/318/diffs')).toEqual({ project: 'shop/acme-checkout', iid: 318 });
 		expect(parseMrRef('!322')).toEqual({ iid: 322 });
 		expect(parseMrRef('feature')).toBeUndefined();
+	});
+
+	it('reads the project of a job, issue or merge request link, and tells a link to another server apart', () => {
+		const base = 'https://gitlab.acme.internal';
+		expect([
+			parseProjectLink('https://gitlab.acme.internal/shop/acme-checkout/-/jobs/912', ['jobs'], base),
+			parseProjectLink('https://gitlab.acme.internal/shop/web/acme%20checkout/-/work_items/7?x=1', ['issues', 'work_items'], base),
+			// A server under a path keeps the path out of the project.
+			parseProjectLink('https://code.acme.internal/gitlab/shop/a/-/issues/3', ['issues'], 'https://code.acme.internal/gitlab'),
+			parseProjectLink('shop/a/-/jobs/5', ['jobs'], base),
+			parseProjectLink('https://gitlab.com/shop/a/-/jobs/5', ['jobs'], base),
+			parseProjectLink('https://gitlab.acme.internal/shop/a/-/pipelines/5', ['jobs'], base),
+			parseProjectLink('912', ['jobs'], base),
+		]).toEqual([
+			{ project: 'shop/acme-checkout', id: 912 },
+			{ project: 'shop/web/acme checkout', id: 7 },
+			{ project: 'shop/a', id: 3 },
+			{ project: 'shop/a', id: 5 },
+			{ otherHost: 'gitlab.com' },
+			undefined,
+			undefined,
+		]);
+		expect(() => parseMrRef('https://gitlab.com/shop/a/-/merge_requests/3', base)).toThrow('That link is on gitlab.com, not the connected GitLab (gitlab.acme.internal).');
 	});
 
 	it('sends the token in PRIVATE-TOKEN and lists review requests for the user', async () => {
@@ -537,5 +560,65 @@ describe('gitlab_job_log', () => {
 		const result = await callTeamTool(context, 'a1', 'gitlab_job_log', { job: 'build' });
 		expect({ result, requests: fake.requests.length }).toEqual({ result: { isError: true, content: [{ type: 'text', text: expect.stringMatching(/"build" is not a job number/) }] }, requests: 0 });
 		await rm(folder, { recursive: true, force: true });
+	});
+
+	it('reads a job\'s log and an issue from their full links, and refuses a link to another server without asking it', async () => {
+		const fake = await serve(req => {
+			if (req.url === '/api/v4/projects/g%2Fr') { return { body: { id: 7 } }; }
+			if (req.url === '/api/v4/projects/7/jobs/5/trace') { return { text: 'FAILED: tests' }; }
+			if (req.url === '/api/v4/projects/7/issues/12') { return { body: { iid: 12, title: 'Totals are rounded twice', state: 'opened', web_url: 'https://x/12', labels: [], description: 'Round once.' } }; }
+			return { status: 404, body: {} };
+		});
+		const context: TeamToolContext = { connected: () => new Set(['gitlab']), connectors: () => ({ gitlab: new GitLabClient({ url: fake.url, token: 't' }) }), folder: () => undefined, defaults: async () => ({}) };
+		const text = (result: { content: readonly { type: string; text?: string }[] }) => result.content.map(c => c.text ?? '').join('');
+		const log = await callTeamTool(context, 'a1', 'gitlab_job_log', { job: `${fake.url}/g/r/-/jobs/5` });
+		const issue = await callTeamTool(context, 'a1', 'gitlab_get_issue', { issue: `${fake.url}/g/r/-/issues/12` });
+		const before = fake.requests.length;
+		const elsewhere = [
+			await callTeamTool(context, 'a1', 'gitlab_job_log', { job: 'https://gitlab.com/g/r/-/jobs/5' }),
+			await callTeamTool(context, 'a1', 'gitlab_get_issue', { issue: 'https://gitlab.com/g/r/-/issues/12' }),
+			await callTeamTool(context, 'a1', 'gitlab_get_mr', { mr: 'https://gitlab.com/g/r/-/merge_requests/3' }),
+		];
+		expect({
+			log: [log.isError ?? false, text(log).includes('FAILED: tests')],
+			issue: [issue.isError ?? false, text(issue).includes('Totals are rounded twice')],
+			elsewhere: elsewhere.map(result => [result.isError, text(result).startsWith('That link is on gitlab.com, not the connected GitLab')]),
+			asked: fake.requests.length - before,
+		}).toEqual({ log: [false, true], issue: [false, true], elsewhere: [[true, true], [true, true], [true, true]], asked: 0 });
+	});
+
+});
+
+describe('lists longer than a page, and a head that moved', () => {
+	it('reads every page of a pipeline\'s jobs, and approves at the head that was reviewed', async () => {
+		const page = (n: number, from: number) => Array.from({ length: n }, (_, i) => ({ id: from + i, name: `job-${from + i}`, stage: 'test', status: from + i === 150 ? 'failed' : 'success', web_url: '' }));
+		let approveStatus = 201;
+		const fake = await serve(req => {
+			if (req.url === '/api/v4/projects/7/pipelines/9/jobs?per_page=100&page=1') { return { body: page(100, 1) }; }
+			if (req.url === '/api/v4/projects/7/pipelines/9/jobs?per_page=100&page=2') { return { body: page(60, 101) }; }
+			if (req.url === '/api/v4/projects/7/merge_requests/3/approve') { return { status: approveStatus, body: {} }; }
+			return { status: 404, body: {} };
+		});
+		const gitlab = new GitLabClient({ url: fake.url, token: 't' });
+		const jobs = await gitlab.jobs(7, 9);
+		await gitlab.approve(7, 3, 'abc123');
+		approveStatus = 409;
+		const moved: unknown = await gitlab.approve(7, 3, 'abc123').catch(err => err);
+		expect({
+			jobs: jobs.length, failed: jobs.filter(j => j.status === 'failed').map(j => j.id),
+			approved: fake.requests.filter(r => r.url.endsWith('/approve')).map(r => r.body),
+			moved: moved instanceof Error && moved.message,
+		}).toEqual({ jobs: 160, failed: [150], approved: ['{"sha":"abc123"}', '{"sha":"abc123"}'], moved: '!3 has new commits since it was reviewed, so it was not approved. Look at them, then approve again.' });
+	});
+
+	it('reads a ticket\'s newest comments when it has more than the first page', async () => {
+		const comment = (n: number) => ({ author: { displayName: 'Ana' }, created: `2026-11-0${n}`, body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: `c${n}` }] }] } });
+		const fake = await serve(req => {
+			if (req.url?.startsWith('/rest/api/3/issue/ACME-1?')) { return { body: { key: 'ACME-1', fields: { summary: 'S', comment: { total: 9, comments: [comment(1), comment(2)] } } } }; }
+			if (req.url === '/rest/api/3/issue/ACME-1/comment?orderBy=-created&maxResults=5') { return { body: { comments: [comment(9), comment(8), comment(7)] } }; }
+			return { status: 404, body: {} };
+		});
+		const issue = await new JiraClient({ site: fake.url, email: 'me@acme.com', token: 't' }).issue('ACME-1');
+		expect(issue.comments.map(c => c.body.trim())).toEqual(['c7', 'c8', 'c9']);
 	});
 });

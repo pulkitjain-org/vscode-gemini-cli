@@ -162,10 +162,11 @@ export function mergeFindings(draft: ReviewDraft, findings: readonly ReviewFindi
 			}
 			return;
 		}
-		// A second reader's finding is checked against the file: its quoted code puts it on the right line, or marks it.
-		const found = fileLines && f.file && f.evidence ? evidenceLine(fileLines(f.file), f.evidence, f.line) : undefined;
+		// A finding is checked against the file: its quoted code puts it on the right line, or marks it. A file that could not be read checks nothing.
+		const have = fileLines && f.file ? fileLines(f.file) : undefined;
+		const found = have && f.evidence ? evidenceLine(have, f.evidence, f.line) : undefined;
 		const line = found ?? f.line;
-		const unchecked = !!fileLines && !!f.file && (!f.evidence || !found);
+		const unchecked = !!have && (!f.evidence || !found);
 		if (repeats({ ...f, ...line ? { line } : {} })) {
 			return;
 		}
@@ -362,40 +363,78 @@ export function fileLabels(paths: readonly string[]): Map<string, { readonly dir
 
 // --- A newer commit
 
-/**
- * Where a comment's line is in a newer version of its file (`lines`): the
- * same line when its text is unchanged, else the nearest line with the same
- * text; `changed` when the text is nowhere.
- */
-export function relocate(line: number, anchor: string | undefined, lines: readonly string[]): { readonly line: number; readonly changed: boolean } {
-	if (anchor === undefined) {
-		return { line, changed: false };
-	}
-	const same = (n: number) => n >= 1 && n <= lines.length && lines[n - 1].trimEnd() === anchor.trimEnd();
-	if (same(line)) {
-		return { line, changed: false };
-	}
-	for (let d = 1; d < lines.length; d++) {
-		if (same(line - d)) {
-			return { line: line - d, changed: false };
-		}
-		if (same(line + d)) {
-			return { line: line + d, changed: false };
-		}
-	}
-	return { line: Math.min(Math.max(1, line), Math.max(1, lines.length)), changed: true };
+/** One change between two versions of a file, as a diff's header gives it: `oldCount` lines from `oldStart` became `newCount` lines from `newStart`. */
+export interface LineChange {
+	readonly oldStart: number;
+	readonly oldCount: number;
+	readonly newStart: number;
+	readonly newCount: number;
 }
 
-/** The draft on a newer commit: line comments moved to where their lines are now, flagged when a line changed. */
-export function moveDraft(draft: ReviewDraft, fileLines: (file: string) => readonly string[] | undefined): ReviewDraft {
+/** The changes in one file's diff between two commits (`git diff -U0`), from its `@@ -a,b +c,d @@` headers; context lines, when the diff has them, count as changed. */
+export function parseLineChanges(diff: string): LineChange[] {
+	const changes: LineChange[] = [];
+	for (const text of diff.split('\n')) {
+		const header = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(text);
+		if (header) {
+			changes.push({ oldStart: Number(header[1]), oldCount: header[2] === undefined ? 1 : Number(header[2]), newStart: Number(header[3]), newCount: header[4] === undefined ? 1 : Number(header[4]) });
+		}
+	}
+	return changes;
+}
+
+/** Where `line` of the old version is in the new one, by `changes` in file order: shifted by what was added and removed above it, or `changed` when the line itself was rewritten or removed. */
+export function mapLine(line: number, changes: readonly LineChange[]): { readonly line: number; readonly changed: boolean } {
+	let shift = 0;
+	for (const change of changes) {
+		// With nothing removed, the new lines come after `oldStart`.
+		if (line < change.oldStart || (!change.oldCount && line === change.oldStart)) {
+			break;
+		}
+		if (change.oldCount && line < change.oldStart + change.oldCount) {
+			return { line: Math.max(1, change.newStart), changed: true };
+		}
+		shift += change.newCount - change.oldCount;
+	}
+	return { line: line + shift, changed: false };
+}
+
+/**
+ * Where a comment's line is in a newer version of its file (`lines`). With
+ * `changes`, git's diff between the two versions, the line is followed
+ * exactly: a line git says is unchanged moves with the lines above it, and
+ * one it rewrote or removed is `changed`. Without them (the older commit is
+ * gone), the line stays when its text is the same there, moves when that text
+ * is in the file exactly once, and is `changed` otherwise: a line like `}` is
+ * in a file many times, and the nearest one is not the one commented on.
+ */
+export function relocate(line: number, anchor: string | undefined, lines: readonly string[], changes?: readonly LineChange[]): { readonly line: number; readonly changed: boolean } {
+	const same = (n: number) => anchor === undefined || (n >= 1 && n <= lines.length && lines[n - 1].trimEnd() === anchor.trimEnd());
+	const kept = (n: number) => ({ line: Math.min(Math.max(1, n), Math.max(1, lines.length)), changed: true });
+	if (changes) {
+		const mapped = mapLine(line, changes);
+		return mapped.changed || !same(mapped.line) ? kept(mapped.line) : mapped;
+	}
+	if (anchor === undefined || same(line)) {
+		return { line, changed: false };
+	}
+	const found = lines.flatMap((text, i) => text.trimEnd() === anchor.trimEnd() ? [i + 1] : []);
+	return found.length === 1 ? { line: found[0], changed: false } : kept(line);
+}
+
+/**
+ * The draft on a newer commit: line comments moved to where their lines are now, flagged and
+ * unticked when a line changed. `fileChanges` is git's diff of a file between the two commits.
+ */
+export function moveDraft(draft: ReviewDraft, fileLines: (file: string) => readonly string[] | undefined, fileChanges?: (file: string) => readonly LineChange[] | undefined): ReviewDraft {
 	return {
 		...draft,
 		comments: draft.comments.map(c => {
 			const lines = c.file && c.line ? fileLines(c.file) : undefined;
-			if (!lines || !c.line) {
+			if (!lines || !c.line || !c.file) {
 				return c;
 			}
-			const moved = relocate(c.line, c.anchor, lines);
+			const moved = relocate(c.line, c.anchor, lines, fileChanges?.(c.file));
 			const shift = moved.line - c.line;
 			return {
 				...c,

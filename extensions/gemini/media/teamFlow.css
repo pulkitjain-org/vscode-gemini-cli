@@ -827,6 +827,12 @@ button.flow-file:hover {
 	color: var(--gemini-warn);
 }
 
+/* Read before a read that failed: the marks keep their shape and lose their colour, as the pills do. */
+.mr-card.stale .mr-check .mr-check-mark {
+	background: var(--gemini-hover);
+	color: var(--gemini-muted);
+}
+
 .mr-check-text {
 	min-width: 0;
 }

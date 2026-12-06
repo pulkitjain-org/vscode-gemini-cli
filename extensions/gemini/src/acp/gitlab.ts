@@ -114,6 +114,8 @@ export interface GitLabDiffFile {
 	readonly diff: string;
 	readonly newFile: boolean;
 	readonly deletedFile: boolean;
+	/** GitLab left the diff out as too large: `diff` is empty though the file changed. */
+	readonly tooLarge?: boolean;
 }
 
 export interface GitLabBranch {
@@ -165,18 +167,76 @@ export function projectPathFromRemote(remote: string, gitlabUrl: string): string
 	return project.includes('/') ? project : undefined;
 }
 
-/** The project and iid of an MR link such as `https://host/group/repo/-/merge_requests/12`, or `!12` with a default project. */
-export function parseMrRef(ref: string): { readonly project?: string; readonly iid: number } | undefined {
-	const link = /\/(.+?)\/-\/merge_requests\/(\d+)/.exec(ref);
-	if (link) {
+/**
+ * The project and number in a GitLab link such as `https://host/group/repo/-/jobs/12`, for the
+ * `kinds` of page given (`jobs`, `issues`, `merge_requests`). With `baseUrl`, the connected server,
+ * a link to another host answers `otherHost`: its project path would be asked of the wrong server.
+ * A server under a path (`https://host/gitlab`) has that path left out of the project.
+ */
+export function parseProjectLink(ref: string, kinds: readonly string[], baseUrl?: string): { readonly project: string; readonly id: number; readonly otherHost?: undefined } | { readonly otherHost: string; readonly project?: undefined } | undefined {
+	const page = new RegExp(`^/*(.+?)/-/(?:${kinds.join('|')})/(\\d+)`);
+	let path = ref.trim();
+	if (/^[a-z][a-z0-9+.-]*:\/\//i.test(path)) {
+		let url: URL;
 		try {
-			return { project: decodeURIComponent(new URL(ref).pathname.replace(/\/-\/merge_requests\/.*$/, '').replace(/^\//, '')), iid: Number(link[2]) };
+			url = new URL(path);
 		} catch {
-			return { project: link[1].replace(/^https?:\/\/[^/]+\//, ''), iid: Number(link[2]) };
+			return undefined;
 		}
+		path = url.pathname;
+		if (baseUrl) {
+			let base: URL | undefined;
+			try {
+				base = new URL(baseUrl);
+			} catch {
+				// A server address that does not parse compares with nothing.
+			}
+			if (base) {
+				if (base.host !== url.host) {
+					return page.test(path) ? { otherHost: url.host } : undefined;
+				}
+				const under = base.pathname.replace(/\/+$/, '');
+				if (under && (path === under || path.startsWith(`${under}/`))) {
+					path = path.slice(under.length);
+				}
+			}
+		}
+	}
+	const link = page.exec(path);
+	if (!link) {
+		return undefined;
+	}
+	let project = link[1];
+	try {
+		project = decodeURIComponent(project);
+	} catch {
+		// Not percent-encoded after all.
+	}
+	return { project, id: Number(link[2]) };
+}
+
+/** The project and iid of an MR link such as `https://host/group/repo/-/merge_requests/12`, or `!12` with a default project. A link to another host than `baseUrl` throws. */
+export function parseMrRef(ref: string, baseUrl?: string): { readonly project?: string; readonly iid: number } | undefined {
+	const link = parseProjectLink(ref, ['merge_requests'], baseUrl);
+	if (link) {
+		if (link.otherHost !== undefined) {
+			throw new Error(otherServer(link.otherHost, baseUrl));
+		}
+		return { project: link.project, iid: link.id };
 	}
 	const bang = /^\s*!?(\d+)\s*$/.exec(ref);
 	return bang ? { iid: Number(bang[1]) } : undefined;
+}
+
+/** What a tool answers for a link to a GitLab that is not the connected one. */
+export function otherServer(host: string, baseUrl: string | undefined): string {
+	let connected = baseUrl ?? '';
+	try {
+		connected = new URL(connected).host;
+	} catch {
+		// Shown as it was given.
+	}
+	return `That link is on ${host}, not the connected GitLab (${connected}). Only the connected server can be read.`;
 }
 
 /** The most merge requests whose review state is kept: a few loads of Home's 20. */
@@ -371,8 +431,8 @@ export class GitLabClient {
 	/** The MR's changed files, read page by page up to `maxListPages` pages; `total` says how many there are when there are more. */
 	async diffs(project: string | number, iid: number): Promise<Listed<GitLabDiffFile>> {
 		const id = await this.projectId(project);
-		const files = await this.allPages<{ old_path: string; new_path: string; diff: string; new_file: boolean; deleted_file: boolean }>(`/projects/${id}/merge_requests/${iid}/diffs`);
-		return listed(files.map(f => ({ oldPath: f.old_path, newPath: f.new_path, diff: f.diff, newFile: f.new_file, deletedFile: f.deleted_file })), files.total);
+		const files = await this.allPages<{ old_path: string; new_path: string; diff: string; new_file: boolean; deleted_file: boolean; too_large?: boolean; collapsed?: boolean }>(`/projects/${id}/merge_requests/${iid}/diffs`);
+		return listed(files.map(f => ({ oldPath: f.old_path, newPath: f.new_path, diff: f.diff, newFile: f.new_file, deletedFile: f.deleted_file, ...(f.too_large || f.collapsed) && !f.diff ? { tooLarge: true } : {} })), files.total);
 	}
 
 	/** The MR's threads that people wrote (not system notes), oldest first, read page by page. */
@@ -418,7 +478,8 @@ export class GitLabClient {
 
 	async jobs(project: string | number, pipeline: number, failedOnly = false): Promise<Listed<GitLabJob>> {
 		const id = await this.projectId(project);
-		const jobs = await this.list<{ id: number; name: string; stage: string; status: string; web_url: string }>(`/projects/${id}/pipelines/${pipeline}/jobs?per_page=100${failedOnly ? '&scope[]=failed' : ''}`);
+		// Page by page: a pipeline of more than 100 jobs has its failed ones anywhere in the list.
+		const jobs = await this.allPages<{ id: number; name: string; stage: string; status: string; web_url: string }>(`/projects/${id}/pipelines/${pipeline}/jobs${failedOnly ? '?scope[]=failed' : ''}`);
 		return listed(jobs.map(j => ({ id: j.id, name: j.name, stage: j.stage, status: j.status, url: j.web_url })), jobs.total);
 	}
 
@@ -593,9 +654,17 @@ export class GitLabClient {
 		return { sha: result?.merge_commit_sha ?? result?.sha };
 	}
 
-	async approve(project: string | number, iid: number): Promise<void> {
+	/** Approves the merge request; with `sha`, the head that was reviewed, GitLab refuses when commits were pushed since. */
+	async approve(project: string | number, iid: number, sha?: string): Promise<void> {
 		const id = await this.projectId(project);
-		await this.request(`/projects/${id}/merge_requests/${iid}/approve`, { method: 'POST' });
+		try {
+			await this.request(`/projects/${id}/merge_requests/${iid}/approve`, { method: 'POST', ...sha ? { body: { sha } } : {} });
+		} catch (err) {
+			if (sha && err instanceof TeamToolError && err.status === 409) {
+				throw new TeamToolError('failed', `!${iid} has new commits since it was reviewed, so it was not approved. Look at them, then approve again.`, 409);
+			}
+			throw err;
+		}
 	}
 
 	/**

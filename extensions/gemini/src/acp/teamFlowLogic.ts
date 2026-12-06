@@ -264,12 +264,15 @@ const maxReviewText = 4000;
  * the agent has no MCP tools there: the merge request's description and the
  * linked `ticket`'s text come in the prompt, read by GeminiCode.
  */
-export function reviewPrompt(mr: { readonly iid: number; readonly title: string; readonly url: string; readonly author: string; readonly sourceBranch: string; readonly targetBranch: string; readonly description?: string }, ticket?: { readonly key: string; readonly text?: string }, remote = 'origin', files: readonly string[] = [], threads: readonly ReviewThread[] = [], context?: string): string {
+export function reviewPrompt(mr: { readonly iid: number; readonly title: string; readonly url: string; readonly author: string; readonly sourceBranch: string; readonly targetBranch: string; readonly description?: string }, ticket?: { readonly key: string; readonly text?: string }, remote = 'origin', files: readonly string[] = [], threads: readonly ReviewThread[] | 'unread' = [], context?: string): string {
 	const range = `${plainRef(remote)}/${plainRef(mr.targetBranch)}...HEAD`;
 	// A path with a control character is not listed: it could not be told from a line of this prompt.
 	const named = files.filter(file => !/[\u0000-\u001f\u007f]/.test(file));
 	const shown = named.slice(0, maxReviewFiles);
-	const listed = threads.slice(0, maxPromptThreads);
+	// 'unread': GitLab did not give the threads. The reviewer is told, so it does not take that for none.
+	const unread = threads === 'unread';
+	const open = unread ? [] : threads;
+	const listed = open.slice(0, maxPromptThreads);
 	return [
 		`Review merge request !${mr.iid} (${plainRef(mr.url)}). It is checked out in your folder on ${plainRef(mr.sourceBranch)}; it merges into ${plainRef(mr.targetBranch)}. Its author and title, as GitLab has them:`,
 		external('gitlab', `!${mr.iid}`, `Author: ${oneLine(mr.author, maxSummaryText)}\nTitle: ${mr.title}`),
@@ -289,15 +292,16 @@ export function reviewPrompt(mr: { readonly iid: number; readonly title: string;
 		...context ? ['', context] : [],
 		...listed.length ? [
 			'',
-			`Reviewers already opened ${threads.length === 1 ? 'this thread' : `these ${threads.length} threads`}${threads.length > listed.length ? `, the first ${listed.length} here` : ''}. Don't raise what they already raised:`,
+			`Reviewers already opened ${open.length === 1 ? 'this thread' : `these ${open.length} threads`}${open.length > listed.length ? `, the first ${listed.length} here` : ''}. Don't raise what they already raised:`,
 			external('gitlab', `!${mr.iid} threads`, listed.map(t => `- [discussion ${t.id}] ${t.author}${t.path ? ` on ${t.path}${t.line ? `:${t.line}` : ''}` : ''}: ${oneLine(t.body, maxThreadText)}`).join('\n')),
 		] : [],
+		...unread ? ['', 'GitLab did not answer when asked for the threads reviewers already opened on this merge request, so some of what you find may already be raised there. Say so in your opening sentences.'] : [],
 		'',
 		'Start with two or three sentences on what the change does and whether it is ready. Then end your reply with the findings as a JSON block, worst first, like this:',
 		'```json',
-		'[{"kind": "bug", "file": "src/a.ts", "line": 58, "title": "Short title", "comment": "The comment to post, written to the author."}]',
+		'[{"kind": "bug", "file": "src/a.ts", "line": 58, "title": "Short title", "comment": "The comment to post, written to the author.", "evidence": "the line of code it rests on, copied from the file"}]',
 		'```',
-		'`kind` is one of bug, shouldFix, nit, question. `line` is a line in the new version of the file. Use [] when there is nothing to raise.',
+		'`kind` is one of bug, shouldFix, nit, question. `line` is a line in the new version of the file. `evidence` is one to three lines copied exactly from the new version of the file at that line: the comment is posted on the line where that code is, and a finding whose evidence is not in the file is left unticked. Use [] when there is nothing to raise.',
 		'When the fix is small and certain, add `"suggestion"`: the exact text that replaces lines `line` to `endLine` (`endLine` defaults to `line`), indented as in the file. Only for lines the merge request changes.',
 		...listed.length ? ['To add to one of the threads above instead, give `"discussion"` (its id) and `"comment"`, the reply, without `file` or `line`. Only when you have something the thread lacks.'] : [],
 	].join('\n');
@@ -615,4 +619,24 @@ export function fixPushDecision(end: FixTurnEnd): 'push' | 'nothing' | 'stopped'
 		return 'other-branch';
 	}
 	return end.uncommitted ? 'uncommitted' : 'push';
+}
+
+/** When a page's reading of a server was last answered (`at`, 0 for never) and last tried, and the error of a try that failed. */
+export interface ReadTimes {
+	readonly at: number;
+	readonly tried: number;
+	readonly error?: string;
+}
+
+/** Whether to read again: nothing read yet, or the last try is older than `freshMs`. A failed try waits as long as an answered one. */
+export function readIsDue(state: ReadTimes | undefined, now: number, freshMs: number): boolean {
+	return !state || now - state.tried > freshMs;
+}
+
+/**
+ * A reading after a try that failed: what was read before stays, with the time it was read at, so
+ * a page can say how old it is; only the try and its error are new. `empty` when nothing was read yet.
+ */
+export function afterFailedRead<T extends object>(previous: (T & ReadTimes) | undefined, empty: T, now: number, error: string): T & ReadTimes {
+	return { ...previous ?? { ...empty, at: 0 }, tried: now, error };
 }

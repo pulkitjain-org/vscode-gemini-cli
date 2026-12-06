@@ -69,6 +69,16 @@ describe('partial counts and unread checks', () => {
 		}).toEqual({ pending: true, files: true, leftover: true, actions: ['retrySide', 'keepReviewer', 'removeReviewer'] });
 	});
 
+	it('shows threads that could not be read as an error with Retry, never as none', () => {
+		posted.length = 0;
+		const failed = 'Couldn\'t read this merge request\'s threads: GitLab answered 502.';
+		sendToPage({ type: 'state', state: { view: { ...review, threadsError: failed } } });
+		const banner = document.querySelector('.flow-main .flow-banner.warn');
+		(banner?.querySelector('button') as HTMLElement | null)?.click();
+		expect({ text: banner?.textContent?.includes(failed), role: banner?.getAttribute('role'), actions: posted.filter(message => message.type === 'act').map(message => message.action) })
+			.toEqual({ text: true, role: 'alert', actions: ['retryThreads'] });
+	});
+
 	it('says the reviewer and its checkout went with an approval, with nothing left to remove or keep', () => {
 		const cleaned = 'The reviewer agent and its checkout were removed. Ask Gemini Again starts a new one if you review this merge request once more.';
 		const { leftover, ...approved } = review;
@@ -244,5 +254,36 @@ describe('the merge card in the Changes panel', () => {
 			checks: [['Pipeline', ['test · semgrep-sast']], ['Review threads', ['Ana · Rename this step']], ['No conflicts with the target', []]],
 			sent: [{ type: 'team', action: 'fixJob', job: 7 }, { type: 'team', action: 'fixMr', jobs: true, threads: ['t1'] }],
 		});
+	});
+
+	it('says a read failed above what was read before, with Refresh, pills without their colour and threads as not read', async () => {
+		const { renderTeam } = await startScript('mrPanel') as { renderTeam: (view: unknown, post: (message: unknown) => void) => HTMLElement };
+		const sent: unknown[] = [];
+		const text = 'GitLab could not be reached. This is what was read 2 minutes ago.';
+		const section = renderTeam({
+			notice: { text, detail: 'Can\'t reach GitLab at gitlab.example.com. Check that your VPN is on.', refresh: 'Refresh' },
+			mr: {
+				iid: 31, stale: true, heading: '!31 Round the order total once', target: '\u2192 main', url: 'https://gitlab.example.com/x', openIn: 'Open in GitLab',
+				rows: [
+					{ tool: 'gitlab', label: 'Pipeline', pill: { text: 'passed', tone: 'ok' } },
+					{ tool: 'review', label: 'Review threads', pill: { text: 'Not read', tone: 'muted' } },
+				],
+			},
+		}, message => sent.push(message));
+		const banner = section.querySelector('.flow-banner.warn');
+		banner?.querySelector('button')?.click();
+		expect({
+			first: section.firstElementChild === banner,
+			banner: banner?.textContent,
+			stale: !!section.querySelector('.mr-card.stale'),
+			pills: [...section.querySelectorAll('.pill')].map(pill => `${pill.textContent}: ${pill.className}`),
+			sent,
+		}).toEqual({ first: true, banner: `${text}Refresh`, stale: true, pills: ['passed: pill muted', 'Not read: pill muted'], sent: [{ type: 'team', action: 'retry' }] });
+	});
+
+	it('shows the error alone when nothing was read yet', async () => {
+		const { renderTeam } = await startScript('mrPanel') as { renderTeam: (view: unknown, post: (message: unknown) => void) => HTMLElement };
+		const section = renderTeam({ notice: { text: 'The merge request could not be read: timed out', detail: 'timed out', refresh: 'Refresh' } }, () => undefined);
+		expect({ banner: section.querySelector('.flow-banner')?.textContent, card: !!section.querySelector('.mr-card') }).toEqual({ banner: 'The merge request could not be read: timed outRefresh', card: false });
 	});
 });

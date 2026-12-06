@@ -67,6 +67,11 @@ export interface TeamRequest {
 	readonly timeoutMs?: number;
 	/** Return the body as text instead of parsing JSON (job logs). */
 	readonly text?: boolean;
+	/**
+	 * A POST that only reads, such as a search whose query goes in the body: it gets a read's
+	 * time, is sent once more when the server is busy, and a timeout is never "it may have gone through".
+	 */
+	readonly reads?: boolean;
 }
 
 export type Fetch = typeof fetch;
@@ -114,7 +119,7 @@ export async function teamRequestPage<T>(tool: TeamToolId, url: string, request:
 
 /** Whether `request` changes something: a write, which is never sent twice. */
 function isWrite(request: TeamRequest): boolean {
-	return (request.method ?? 'GET') !== 'GET';
+	return (request.method ?? 'GET') !== 'GET' && !request.reads;
 }
 
 /** Sends once; a read that met a busy server is sent once more after the wait it asked for, when that is short. */
@@ -235,8 +240,9 @@ async function sendWithin<T>(tool: TeamToolId, url: string, request: TeamRequest
 	try {
 		body = await response.text();
 	} catch (err) {
-		// The time ran out, or the connection dropped, while the answer came in.
-		throw noAnswer(err);
+		// The time ran out, or the connection dropped, while the answer came in. The server did answer, so a read
+		// that was too large or too slow fails by itself: it does not mark the server as unreachable for every other call.
+		throw isWrite(request) ? noAnswer(err) : new TeamToolError('failed', `${name} at ${host} started to answer and didn't finish within ${Math.max(1, Math.round(timeoutMs / 1000))} s. Try again, or ask for less.`);
 	}
 	if (request.text) {
 		return { body: body as T, ...page };

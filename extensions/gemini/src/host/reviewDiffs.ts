@@ -5,6 +5,7 @@
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { type LineChange, parseLineChanges } from '../acp/reviewDraft';
 import { git } from '../acp/worktrees';
 
 const reviewScheme = 'gemini-review';
@@ -71,6 +72,14 @@ export class ReviewDiffs implements vscode.TextDocumentContentProvider, vscode.D
 
 	async lines(repository: string, sha: string, file: string): Promise<string[]> {
 		return (await this.text(repository, sha, file)).split(/\r?\n/);
+	}
+
+	/** What changed in `file` between two commits or trees, for moving a comment's line from one to the other; undefined when git can't compare them (one is not in the clone). */
+	async changes(repository: string, from: string, to: string, file: string): Promise<LineChange[] | undefined> {
+		if (!from || !to) {
+			return undefined;
+		}
+		return git(repository, ['diff', '-U0', '--no-color', '--no-ext-diff', '--no-renames', from, to, '--', file]).then(parseLineChanges, () => undefined);
 	}
 
 	/** Fetches each commit the clone doesn't have yet; one that can't be fetched is left out quietly. */
