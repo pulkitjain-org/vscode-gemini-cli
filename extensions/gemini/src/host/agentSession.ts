@@ -61,6 +61,7 @@ export class AgentSession implements ChatHost, vscode.Disposable {
 			modelList: sessionModelList,
 			isModeAllowed: modeId => isModeAllowed(getApprovalPolicy(), modeId),
 			alwaysAsks,
+			contained,
 			onDidWriteFile: filePath => this.permissions.approvals.noteWrite(filePath),
 			requestPermission: params => this.permissions.request(params),
 			// A folder outside this window's workspace is the agent's only root.

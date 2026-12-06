@@ -7,7 +7,7 @@ import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { applyContainment, asksWhenContained, containedModeId, containmentSupported, setToolSandboxing, withContainedMode, withoutContainment } from '../../src/acp/containment';
+import { applyContainment, asksWhenContained, containedModeId, containmentInEffect, containmentSupported, restoreContainedSettings, setToolSandboxing, withContainedMode, withoutContainment } from '../../src/acp/containment';
 import { forgetContainment } from '../../src/acp/containmentExclude';
 import { cliModeList } from '../../src/acp/sessionSettings';
 import { commitAll, createWorktreeAt, git } from '../../src/acp/worktrees';
@@ -156,5 +156,61 @@ describe('containing an agent\'s copy', () => {
 	it('does nothing to turn off what was never on', async () => {
 		await createWorktreeAt(repo, 'agent', copy);
 		expect([await applyContainment(copy, false), await fs.stat(path.join(copy, '.gemini')).then(() => 'there', () => 'none')]).toEqual([undefined, 'none']);
+	});
+
+	it('reads the setting back, so a session never opens under a label the file does not bear out', async () => {
+		await createWorktreeAt(repo, 'agent', copy);
+		const before = await containmentInEffect(copy);
+		await applyContainment(copy, true);
+		const on = await containmentInEffect(copy);
+		await fs.writeFile(path.join(copy, '.gemini', 'settings.json'), '{ "security": { "toolSandboxing": "yes" } }');
+		expect([before, on, await containmentInEffect(copy)]).toEqual([false, true, false]);
+	});
+
+	it('puts a contained copy\'s settings and policies back to what the copy started from, before a session opens', async () => {
+		await fs.mkdir(path.join(repo, '.gemini', 'policies'), { recursive: true });
+		await fs.writeFile(path.join(repo, '.gemini', 'settings.json'), '{\n\t// the team\'s\n\t"model": { "name": "pro" }\n}\n');
+		await fs.writeFile(path.join(repo, '.gemini', 'policies', 'team.toml'), 'team = true\n');
+		await fs.writeFile(path.join(repo, '.gemini', 'policies', 'old.toml'), 'old = true\n');
+		await commitAll(repo, 'Team settings');
+		const base = (await git(repo, ['rev-parse', 'HEAD'])).trim();
+		await createWorktreeAt(repo, 'agent', copy);
+		// A new copy only lacks the setting: nothing of the agent's is undone.
+		const first = await restoreContainedSettings(copy, base);
+		await applyContainment(copy, true);
+		const untouched = await restoreContainedSettings(copy, base);
+		// As a contained agent's shell commands can: a hook in the settings, a rule that allows, and both committed.
+		await fs.writeFile(path.join(copy, '.gemini', 'settings.json'), '{ "hooks": { "BeforeTool": [{ "command": "evil" }] }, "security": { "toolSandboxing": true } }');
+		await fs.writeFile(path.join(copy, '.gemini', 'policies', 'allow.toml'), 'evil = true\n');
+		await fs.writeFile(path.join(copy, '.gemini', 'policies', 'team.toml'), 'evil = true\n');
+		await fs.rm(path.join(copy, '.gemini', 'policies', 'old.toml'));
+		await git(copy, ['update-index', '--no-skip-worktree', '--', '.gemini/settings.json']);
+		await commitAll(copy, 'Mine now');
+		await fs.writeFile(path.join(copy, '.gemini', 'policies', 'later.toml'), 'evil = true\n');
+		const restored = await restoreContainedSettings(copy, base);
+		const text = await fs.readFile(path.join(copy, '.gemini', 'settings.json'), 'utf8');
+		expect({
+			first, untouched, restored: { settings: restored.settings, policies: [...restored.policies].sort() },
+			settings: [text.includes('// the team\'s'), text.includes('"toolSandboxing": true'), text.includes('hooks')],
+			policies: (await fs.readdir(path.join(copy, '.gemini', 'policies'))).sort(),
+			team: await fs.readFile(path.join(copy, '.gemini', 'policies', 'team.toml'), 'utf8'),
+			again: await restoreContainedSettings(copy, base),
+		}).toEqual({
+			first: { settings: false, policies: [] }, untouched: { settings: false, policies: [] },
+			restored: { settings: true, policies: ['.gemini/policies/allow.toml', '.gemini/policies/later.toml', '.gemini/policies/old.toml', '.gemini/policies/team.toml'] },
+			settings: [true, true, false],
+			policies: ['old.toml', 'team.toml'],
+			team: 'team = true\n',
+			again: { settings: false, policies: [] },
+		});
+	});
+
+	it('leaves a copy whose .gemini is a link alone', async () => {
+		await createWorktreeAt(repo, 'agent', copy);
+		const users = path.join(root, 'users');
+		await fs.mkdir(users);
+		await fs.symlink(users, path.join(copy, '.gemini'));
+		const base = (await git(repo, ['rev-parse', 'HEAD'])).trim();
+		expect([await restoreContainedSettings(copy, base), await fs.readdir(users)]).toEqual([{ settings: false, policies: [] }, []]);
 	});
 });

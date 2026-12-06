@@ -10,7 +10,7 @@ import { compareVersions } from './cliResolution';
 import { AgentError, AgentErrorInfo, classifyAgentError, errorMessage, isConnectionClosed, parseAcpRetry } from './errors';
 import { FileAccessDeniedError } from './fileAccess';
 import { isAllowed, protectedWriteRequest } from './permissions';
-import { decidesWhatRuns } from './sessionApprovals';
+import { decidesWhatRuns, isProtectedSetting } from './sessionApprovals';
 import { Emitter } from './events';
 import { AgentRuntime, AgentRuntimeState, FileSystemHandlers } from './agentRuntime';
 import { readCliSession } from './cliSessions';
@@ -127,6 +127,12 @@ export interface AgentClientOptions {
 	readonly isModeAllowed?: (modeId: string) => boolean;
 	/** Requests the user answers even in YOLO: the confirm class, which GeminiCode's tool policy makes ask in every mode (toolPolicy.ts). */
 	readonly alwaysAsks?: (params: acp.RequestPermissionRequest) => boolean;
+	/**
+	 * Whether the session is contained (containment.ts). Its YOLO then still asks before an edit to a
+	 * protected setting (the CLI's project settings and policies, the editor's tasks): the CLI or the
+	 * editor runs what those name outside the sandbox.
+	 */
+	readonly contained?: () => boolean;
 	/** Told after the agent wrote a file through the client. */
 	readonly onDidWriteFile?: (filePath: string) => void;
 	/**
@@ -886,10 +892,14 @@ export class AgentClient {
 	 * decides what runs next (a git hook, a build file, the worktree setup
 	 * script, the CLI's project settings, the folder's editor settings and
 	 * tasks, the ignore files) asks here, as a card, before the write. Other
-	 * modes ask already (Default) or never (YOLO).
+	 * modes ask already (Default) or never (YOLO), but for a contained
+	 * session's YOLO: there a protected setting asks too, since what it names
+	 * runs outside the sandbox.
 	 */
 	private async confirmProtectedWrite(sessionId: string, filePath: string, content: string): Promise<void> {
-		if (this._settings.mode?.currentId !== 'autoEdit' || !decidesWhatRuns(filePath)) {
+		const mode = this._settings.mode?.currentId;
+		const asks = mode === 'autoEdit' ? decidesWhatRuns(filePath) : mode === 'yolo' && !!this.options.contained?.() && isProtectedSetting(filePath);
+		if (!asks) {
 			return;
 		}
 		const oldText = await fs.readFile(filePath, 'utf8').catch(() => null);

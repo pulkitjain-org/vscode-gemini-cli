@@ -403,7 +403,7 @@ export class AgentTree implements vscode.TreeDataProvider<AgentTreeNode>, vscode
 			: record.forkedFrom?.sharedFolder
 				? vscode.l10n.t("In the folder of the agent it was forked from, {0}", escapeMarkdown(tildify(record.forkedFrom.sharedFolder)))
 				: `${escapeMarkdown(tildify(node.folder))}${branch ? ` (${escapeMarkdown(branch)})` : ''}`;
-		const forked = `${record.contained ? `\n\n${vscode.l10n.t("Contained: shell commands can write only in its copy")}` : ''}${parent ? `\n\n${vscode.l10n.t("Forked from \"{0}\"", escapeMarkdown(parent.title))}` : ''}`;
+		const forked = `${record.contained ? `\n\n${vscode.l10n.t("Contained: shell commands write only in its copy, the temp folders and the repository's .git; its own file edits are not bounded")}` : ''}${parent ? `\n\n${vscode.l10n.t("Forked from \"{0}\"", escapeMarkdown(parent.title))}` : ''}`;
 		const counts = changes?.files ? `\n\n${escapeMarkdown(formatCounts(changes))}` : '';
 		item.tooltip = new vscode.MarkdownString(`**${escapeMarkdown(record.title)}**\n\n${escapeMarkdown(state.status)}${counts}\n\n${where}${forked}`);
 		// A coordinator isn't forked, nor yet a thread in several repositories; any other thread forks as a new thread.

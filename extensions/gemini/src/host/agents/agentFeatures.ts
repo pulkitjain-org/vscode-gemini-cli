@@ -324,7 +324,7 @@ export class AgentFeatures {
 		const record = host.model.agent(id);
 		const workspace = record && host.model.workspace(record.workspaceId);
 		return record && workspace ? {
-			folder: agentFolder(record, workspace.folder), title: record.title,
+			folder: agentFolder(record, workspace.folder), title: record.title, ...record.contained ? { contained: true } : {},
 			...record.worktree && !record.repos?.length ? { worktree: { repository: workspace.folder, branch: record.worktree.branch, base: record.worktree.base } } : {},
 		} : undefined;
 	}

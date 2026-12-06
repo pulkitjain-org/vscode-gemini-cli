@@ -73,6 +73,54 @@ async function ownSsh(cwd: string): Promise<boolean> {
 }
 
 /**
+ * Names the folders of contained agents, in this process's environment: git run there by GeminiCode runs
+ * nothing the repository's settings name. Kept in the environment, not in a variable of this module, since
+ * the bundles loaded on first use each carry their own copy of this module and must agree.
+ */
+const hardenedVariable = 'GEMINICODE_GIT_HARDENED';
+
+function hardenedFolders(env: NodeJS.ProcessEnv = process.env): string[] {
+	return (env[hardenedVariable] ?? '').split(path.delimiter).filter(Boolean);
+}
+
+/**
+ * Marks `folder`, a contained agent's copy, as one where GeminiCode's own git runs no hook and no
+ * file-system monitor. The sandbox lets a contained agent's git commands write the repository's
+ * shared `.git` (a commit needs to), so a hook or a `core.fsmonitor` program written there would
+ * otherwise run, outside the sandbox, the next time GeminiCode asks git for the copy's status.
+ */
+export function setGitHardened(folder: string, on: boolean): void {
+	const key = path.resolve(folder);
+	const folders = [...hardenedFolders().filter(each => each !== key), ...on ? [key] : []];
+	if (folders.length) {
+		process.env[hardenedVariable] = folders.join(path.delimiter);
+	} else {
+		delete process.env[hardenedVariable];
+	}
+}
+
+/** The settings git is given, above the repository's own, when it runs in a hardened folder. */
+const hardenedSettings: readonly (readonly [string, string])[] = [['core.fsmonitor', 'false'], ['core.hooksPath', '/dev/null'], ['diff.external', ''], ['core.pager', 'cat']];
+
+/**
+ * The environment that gives git `hardenedSettings` when `cwd` is in a hardened folder, after any
+ * settings the user's own environment already passes this way; empty elsewhere.
+ */
+export function hardenedGitEnv(cwd: string, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+	const resolved = path.resolve(cwd);
+	if (!hardenedFolders().some(folder => resolved === folder || resolved.startsWith(`${folder}${path.sep}`))) {
+		return {};
+	}
+	const first = Math.max(0, Number.parseInt(env.GIT_CONFIG_COUNT ?? '0', 10) || 0);
+	const added: Record<string, string> = { GIT_CONFIG_COUNT: String(first + hardenedSettings.length) };
+	for (const [i, [key, value]] of hardenedSettings.entries()) {
+		added[`GIT_CONFIG_KEY_${first + i}`] = key;
+		added[`GIT_CONFIG_VALUE_${first + i}`] = value;
+	}
+	return added;
+}
+
+/**
  * Runs git in `cwd`; rejects with its stderr. A command that talks to a
  * server (fetch, push...) is given up after `networkGitTimeoutMs`, runs ssh
  * in batch mode unless the user set their own, and fails in plain words for
@@ -82,7 +130,7 @@ export async function git(cwd: string, args: readonly string[]): Promise<string>
 	const network = networkCommands.includes(args[0]);
 	const ssh = network && !await ownSsh(cwd) ? { GIT_SSH_COMMAND: batchSsh } : {};
 	return new Promise((resolve, reject) => {
-		execFile('git', args, { cwd, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', ...ssh }, ...network ? { timeout: networkGitTimeoutMs } : {} }, (err, stdout, stderr) => {
+		execFile('git', args, { cwd, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', ...ssh, ...hardenedGitEnv(cwd) }, ...network ? { timeout: networkGitTimeoutMs } : {} }, (err, stdout, stderr) => {
 			if (err) {
 				const raw = String(stderr);
 				const detail = (raw.trim() || err.message).split('\n').filter(line => !/^hint:/.test(line)).join('\n');
