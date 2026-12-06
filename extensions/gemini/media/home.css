@@ -214,16 +214,13 @@ button.start-as-option[aria-checked="true"] {
 	padding: 0 var(--gc-space-2);
 }
 
-/* Get started and the cards: panels with a hairline, a step above the page. */
+/* Get started and the cards: the shared card (tokens.css), without its gap, since a card's head and rows space themselves. */
 .dash-setup,
 .dash-card {
 	display: flex;
 	flex-direction: column;
+	gap: 0;
 	min-width: 0;
-	padding: 12px 16px;
-	border: 1px solid var(--gemini-border);
-	border-radius: var(--gemini-radius-large);
-	background: var(--gemini-card);
 }
 
 .dash-setup {

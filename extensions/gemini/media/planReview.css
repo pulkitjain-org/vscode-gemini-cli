@@ -78,29 +78,18 @@ button.plan-file:hover {
 	background: var(--plan-edit);
 }
 
+/*
+ * The shared banner (tokens.css) as a strip across the page, under the header: a bottom edge only, the
+ * page's side padding, and room to wrap for the text an edit left behind. A revision under way takes
+ * the page's colour for an edit; done and failed take the banner's own tones.
+ */
 .plan-banner {
-	display: flex;
+	--banner-tone: var(--plan-edit);
 	flex-wrap: wrap;
-	align-items: center;
-	gap: 8px 12px;
-	padding: 8px 24px;
-	border-bottom: 1px solid color-mix(in srgb, var(--plan-edit) 30%, transparent);
-	background: color-mix(in srgb, var(--plan-edit) 10%, transparent);
-	font-size: var(--gc-text-md);
-}
-
-.plan-banner.ok {
-	border-bottom-color: color-mix(in srgb, var(--plan-changed) 30%, transparent);
-	background: color-mix(in srgb, var(--plan-changed) 8%, transparent);
-}
-
-.plan-banner.error {
-	border-bottom-color: color-mix(in srgb, var(--gemini-error) 35%, transparent);
-	background: color-mix(in srgb, var(--gemini-error) 10%, transparent);
-}
-
-.plan-banner-text {
-	margin-right: auto;
+	gap: var(--gc-space-2) var(--gc-space-3);
+	padding: var(--gc-space-2) var(--gc-space-5);
+	border-width: 0 0 1px;
+	border-radius: 0;
 }
 
 .plan-spin {

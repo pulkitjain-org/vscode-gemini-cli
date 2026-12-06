@@ -176,7 +176,7 @@ describe('Plan Review page', () => {
 	it('keeps an error, and the text that wasn\'t saved, through the next view', () => {
 		sendToPage({ type: 'error', message: 'That section is no longer there.', text: '## Gone\nMy words.' });
 		sendToPage({ type: 'view', view: view() });
-		expect({ error: query('.plan-banner.error .plan-banner-text')?.textContent, kept: query<HTMLTextAreaElement>('.plan-kept')?.value }).toEqual({ error: 'That section is no longer there.', kept: '## Gone\nMy words.' });
+		expect({ error: query('.plan-banner.error .banner-text')?.textContent, kept: query<HTMLTextAreaElement>('.plan-kept')?.value }).toEqual({ error: 'That section is no longer there.', kept: '## Gone\nMy words.' });
 	});
 
 	it('edits a comment from the panel in the panel\'s card', () => {

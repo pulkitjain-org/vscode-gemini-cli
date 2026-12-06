@@ -12,12 +12,23 @@
 	padding: 4px 10px;
 	font-size: 12px;
 	color: var(--vscode-foreground);
-	background: linear-gradient(90deg, rgba(79, 141, 247, 0.16), rgba(139, 92, 246, 0.16) 55%, rgba(224, 95, 168, 0.16));
+	/* The accent GeminiCode's pages use (the theme's button colour), as a wash under the theme's own text colour. */
+	background: color-mix(in srgb, var(--vscode-button-background, var(--vscode-focusBorder)) 14%, transparent);
 	border-bottom: 1px solid var(--vscode-widget-border, transparent);
 }
 
 .monaco-workbench .gemini-browser-bar .codicon {
-	color: #8b5cf6;
+	color: var(--vscode-button-background, var(--vscode-focusBorder));
+}
+
+/* The contrast themes have no washes, and their button colour is the background's: the bar is set off by the contrast border, its icon in the text colour. */
+.monaco-workbench:is(.hc-black, .hc-light) .gemini-browser-bar {
+	background: none;
+	border-bottom-color: var(--vscode-contrastBorder);
+}
+
+.monaco-workbench:is(.hc-black, .hc-light) .gemini-browser-bar .codicon {
+	color: inherit;
 }
 
 .monaco-workbench .gemini-browser-bar .label {

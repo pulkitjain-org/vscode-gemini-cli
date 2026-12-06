@@ -379,7 +379,7 @@ button.small {
 
 /*
  * One card for everything a transcript or a panel sets apart: a permission question, a thread, a fork,
- * the checks, a merge request, a finding. The card fill and one hairline; the stronger border is for the
+ * the checks, a merge request, a finding, a turn a quit cut off, the saved sessions, Home's cards. The card fill and one hairline; the stronger border is for the
  * card that waits on the user. Each page spaces its cards 12px apart.
  */
 .permission,
@@ -390,7 +390,11 @@ button.small {
 .verify-card,
 .mr-card,
 .flow-finding,
-.flow-thread {
+.flow-thread,
+.cut-off,
+.restore-card,
+.dash-setup,
+.dash-card {
 	gap: var(--gc-space-2);
 	padding: var(--gc-space-3) var(--gc-space-4);
 	border: var(--gc-hairline);

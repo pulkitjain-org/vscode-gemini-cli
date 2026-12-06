@@ -188,7 +188,7 @@ function showNewAgentDialog(container: HTMLElement, input: NewAgentDialogInput, 
 		const footer = append(dialog, $('.footer'));
 		append(footer, $('span.note', undefined, localize('gemini.newAgent.note', "It can read the page and click and type on it, as you.")));
 		const cancel = append(footer, $('button.secondary', { type: 'button' }, localize('gemini.newAgent.cancel', "Cancel")));
-		const start = append(footer, $('button.primary', { type: 'button' }, localize('gemini.newAgent.start', "Start agent")));
+		const start = append(footer, $('button.primary', { type: 'button' }, localize('gemini.newAgent.start', "Start Agent")));
 
 		const update = () => {
 			const inGit = git.get(folderValue() ?? '') ?? true;

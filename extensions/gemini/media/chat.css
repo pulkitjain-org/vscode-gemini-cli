@@ -406,12 +406,11 @@ body.has-parent-project .side-links {
 }
 
 /* Saved Gemini CLI sessions an empty agent chat offers to reopen. */
+/* The shared card (tokens.css) without its padding: the rows run edge to edge, each with its own. */
 .restore-card {
 	align-self: stretch;
 	margin-top: 24px;
-	border: 1px solid var(--gemini-border);
-	border-radius: var(--gemini-radius);
-	background: var(--gemini-card);
+	padding: 0;
 	text-align: left;
 	overflow: hidden;
 }
@@ -1718,16 +1717,13 @@ body:not(.developer) .first-token + .turn-dot {
 	color: inherit;
 }
 
-/* A turn GeminiCode's quit cut off: a warm card with what is on disk and what to do. */
+/* A turn GeminiCode's quit cut off: the shared card (tokens.css), warm in its hairline and fill, with what is on disk and what to do. */
 .cut-off {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
 	max-width: 720px;
 	margin: 12px 0;
-	padding: 8px 12px;
-	border: 1px solid color-mix(in srgb, var(--gemini-warn) 45%, var(--gemini-border-strong));
-	border-radius: var(--gc-radius-lg);
+	border-color: color-mix(in srgb, var(--gemini-warn) 45%, var(--gemini-border-strong));
 	background: color-mix(in srgb, var(--gemini-warn) 4%, var(--gemini-card));
 }
 
