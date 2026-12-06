@@ -157,11 +157,28 @@ describe('package.json', () => {
 		expect(strings['command.agents.moveToBranch']).toBe('Move to Its Own Branch');
 	});
 
-	it('has a string for every command title and setting description', () => {
+	it('has a string for every command title, setting description and option', () => {
+		const options = contributes.configuration.flatMap(section => Object.values(section.properties).flatMap(p => [...(p as { enumItemLabels?: string[] }).enumItemLabels ?? [], ...(p as { enumDescriptions?: string[] }).enumDescriptions ?? []]));
 		const keys = [
 			...contributes.commands.map(command => command.title),
 			...contributes.configuration.flatMap(section => [section.title, ...Object.values(section.properties).map(p => (p as { markdownDescription?: string }).markdownDescription ?? '')]),
+			...options,
 		].filter(text => /^%.+%$/.test(text)).map(text => text.slice(1, -1));
 		expect(keys.filter(key => !Object.hasOwn(strings, key))).toEqual([]);
+		// An option's label and its description are in the strings file too, never in package.json.
+		expect(options.filter(text => !/^%.+%$/.test(text))).toEqual([]);
+	});
+
+	it('gives every setting a scope', () => {
+		expect(contributes.configuration.flatMap(section => Object.entries(section.properties).filter(([, p]) => typeof (p as { scope?: unknown }).scope !== 'string').map(([key]) => key))).toEqual([]);
+	});
+
+	it('ends with ... the title of a command that asks before it does anything, and of no command that acts at once', () => {
+		const title = (command: string) => strings[contributes.commands.find(each => each.command === command)!.title.slice(1, -1)];
+		// A branch name, the Fork and New thread dialogs, the address of the docs.
+		const asks = ['gemini.agents.newAgentOnBranch', 'gemini.agents.fork', 'gemini.projects.newThread', 'gemini.index.addDocs', 'gemini.agents.rename', 'gemini.agents.addWorkspace'];
+		// The agent's tab, and the project's chat, open with no question.
+		const acts = ['gemini.agents.newAgent', 'gemini.projects.new'];
+		expect({ asks: asks.filter(command => !title(command).endsWith('...')), acts: acts.filter(command => title(command).endsWith('...')) }).toEqual({ asks: [], acts: [] });
 	});
 });

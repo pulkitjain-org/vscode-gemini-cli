@@ -7,7 +7,7 @@ import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { isAgentFolder, branchesInAgentCopies, branchExists, commitAll, createWorktree, createWorktreeFrom, currentBranch, folderInRepository, forgetApprovedTests, forgetMissingWorktree, folderSize, freeFolder, git, inBatches, mainRepository, mergeBranch, mergeRefusal, pathExists, removeWorktree, repositoryRoot, restoreWorktree, uncommittedCount, unfinishedOperation, worktreesHome, worktreeStatus } from '../../src/acp/worktrees';
+import { isAgentFolder, branchesInAgentCopies, branchExists, commitAll, createWorktree, createWorktreeFrom, currentBranch, folderInRepository, forgetApprovedTests, forgetMissingWorktree, folderSize, freeFolder, git, inBatches, mainRepository, mergeBranch, mergeRefusal, pathExists, removeWorktree, repositoryRoot, restoreWorktree, sharedWorktreesHome, uncommittedCount, unfinishedOperation, worktreesHome, worktreeStatus } from '../../src/acp/worktrees';
 import { templateRepo } from '../helpers';
 
 let root: string;
@@ -52,7 +52,10 @@ describe('worktrees', () => {
 		expect(await repositoryRoot(root)).toBeUndefined();
 		const worktree = await createWorktree(repo, 'gemini/fix-total', 'src', home);
 		expect(worktree).toEqual({ folder: path.join(worktreesHome(repo, home), 'fix-total'), cwd: path.join(worktreesHome(repo, home), 'fix-total', 'src'), branch: 'gemini/fix-total', base: 'main' });
-		expect(worktreesHome(repo, home)).toBe(path.join(home, '.geminicode', 'worktrees', 'shop'));
+		// The folder is trusted with its repository, so it carries the repository's path: another "shop" elsewhere gets its own.
+		const elsewhere = path.join(path.dirname(repo), 'elsewhere', 'shop');
+		expect([path.dirname(worktreesHome(repo, home)), /^shop-[0-9a-f]{8}$/.test(path.basename(worktreesHome(repo, home))), worktreesHome(repo, home) === worktreesHome(elsewhere, home), worktreesHome(repo, home) === worktreesHome(`${repo}${path.sep}`, home), sharedWorktreesHome(repo, home) === sharedWorktreesHome(elsewhere, home), sharedWorktreesHome(repo, home)])
+			.toEqual([path.join(home, '.geminicode', 'worktrees'), true, false, true, true, path.join(home, '.geminicode', 'worktrees', 'shop')]);
 		expect(await fs.readFile(path.join(worktree.cwd, 'cart.ts'), 'utf8')).toBe('export const total = 1;\n');
 		expect(await currentBranch(worktree.folder)).toBe('gemini/fix-total');
 		expect(await currentBranch(repo)).toBe('main');

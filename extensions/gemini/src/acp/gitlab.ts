@@ -632,13 +632,14 @@ export class GitLabClient {
 	 * An approvals or threads check that couldn't be read counts as pending,
 	 * never as passed.
 	 */
-	async mergeReadiness(project: string | number, iid: number): Promise<MergeReadiness> {
+	async mergeReadiness(project: string | number, iid: number, threads?: Promise<readonly GitLabDiscussion[] | undefined>): Promise<MergeReadiness> {
 		const id = await this.projectId(project);
 		const [raw, rules, settings, discussions] = await Promise.all([
 			this.request<RawMr>(`/projects/${id}/merge_requests/${iid}`),
 			this.approvalState(id, iid).catch(() => undefined),
 			this.mergeSettings(id),
-			this.discussions(id, iid).catch(() => undefined),
+			// A caller that reads the threads itself passes its read along, so they are asked for once.
+			threads ?? this.discussions(id, iid).catch(() => undefined),
 		]);
 		return mergeReadiness(raw, rules, settings, discussions?.filter(d => !d.resolved).length);
 	}

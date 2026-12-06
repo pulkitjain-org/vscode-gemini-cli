@@ -799,7 +799,8 @@ function isAgentRecord(value: unknown): value is AgentRecord {
 export function triedIn(record: Pick<AgentRecord, 'tried'>, folders: readonly string[]): boolean {
 	const inside = (inner: string, outer: string) => {
 		const relative = path.relative(outer, inner);
-		return !relative || (!relative.startsWith('..') && !path.isAbsolute(relative));
+		// A folder named `..foo` is inside; only `..` itself climbs out.
+		return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 	};
 	return !!record.tried?.repos.some(repo => folders.some(folder => inside(repo.repository, folder) || inside(folder, repo.repository)));
 }

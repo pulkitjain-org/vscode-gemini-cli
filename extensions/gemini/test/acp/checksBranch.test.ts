@@ -9,6 +9,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { attachChecksCheckout, branchChoices, changedFiles, checkoutForChecks, checkoutOf, listBranches, removeChecksCheckout } from '../../src/acp/checksBranch';
+import { worktreesHome } from '../../src/acp/worktrees';
 
 describe('branch choices for Run Checks', () => {
 	it('offers the current branch, then agents\', local and remote branches, once each', () => {
@@ -55,7 +56,7 @@ describe('a checkout for checks', () => {
 		const made = await checkoutForChecks(repo, 'origin', 'feature/x', home);
 		expect(made.created).toBe(true);
 		expect(made.worktree?.branch).toBe('feature/x');
-		expect(made.cwd.startsWith(path.join(home, '.geminicode', 'worktrees', 'repo', 'checks'))).toBe(true);
+		expect(made.cwd.startsWith(path.join(worktreesHome(repo, home), 'checks'))).toBe(true);
 		// Detached at the branch's commit: the branch stays free for the user to check out.
 		expect([run(made.cwd, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), run(made.cwd, 'rev-parse', 'HEAD'), await checkoutOf(repo, 'feature/x')])
 			.toEqual(['HEAD', run(repo, 'rev-parse', 'feature/x'), undefined]);

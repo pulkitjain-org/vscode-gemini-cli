@@ -1566,15 +1566,16 @@
             "scope": "machine",
             "markdownDescription": "%configuration.agents.defaultMode%",
             "enumItemLabels": [
-              "Default",
-              "Auto Edit",
-              "Plan",
-              "YOLO"
+              "%configuration.agents.defaultMode.default.label%",
+              "%configuration.agents.defaultMode.autoEdit.label%",
+              "%configuration.agents.defaultMode.plan.label%",
+              "%configuration.agents.defaultMode.yolo.label%"
             ]
           },
           "gemini.agents.ownBranch": {
             "type": "boolean",
             "default": false,
+            "scope": "machine",
             "markdownDescription": "%configuration.agents.ownBranch%"
           },
           "gemini.agents.worktreeSetup": {
@@ -1587,6 +1588,7 @@
             "type": "integer",
             "default": 7,
             "minimum": 0,
+            "scope": "machine",
             "markdownDescription": "%configuration.agents.idleCopyDays%"
           },
           "gemini.agents.allWorkspaceFolders": {
@@ -1640,9 +1642,9 @@
               "off"
             ],
             "enumItemLabels": [
-              "Every finish and every wait",
-              "Only when an agent needs you",
-              "Off"
+              "%configuration.notifications.all.label%",
+              "%configuration.notifications.needsYou.label%",
+              "%configuration.notifications.off.label%"
             ],
             "enumDescriptions": [
               "%configuration.notifications.all%",
@@ -1712,8 +1714,8 @@
             "scope": "machine",
             "markdownDescription": "%configuration.chat.sendWith%",
             "enumItemLabels": [
-              "Return",
-              "⌘Return"
+              "%configuration.chat.sendWith.enter.label%",
+              "%configuration.chat.sendWith.cmdEnter.label%"
             ]
           },
           "gemini.chat.foldFinishedWork": {
@@ -1738,9 +1740,9 @@
             "scope": "machine",
             "markdownDescription": "%configuration.chat.runCommands%",
             "enumItemLabels": [
-              "Ask when risky",
-              "Always ask",
-              "Off"
+              "%configuration.chat.runCommands.askWhenRisky.label%",
+              "%configuration.chat.runCommands.alwaysAsk.label%",
+              "%configuration.chat.runCommands.off.label%"
             ]
           },
           "gemini.chat.reactions.enabled": {
@@ -1832,9 +1834,9 @@
             "scope": "machine",
             "markdownDescription": "%configuration.index.buildOn%",
             "enumItemLabels": [
-              "When an agent starts",
-              "When the workspace opens",
-              "Manually"
+              "%configuration.index.buildOn.agentStart.label%",
+              "%configuration.index.buildOn.workspaceOpen.label%",
+              "%configuration.index.buildOn.manual.label%"
             ]
           },
           "gemini.index.include": {
@@ -1877,8 +1879,8 @@
               "browser"
             ],
             "enumItemLabels": [
-              "GeminiCode's browser",
-              "Default browser"
+              "%configuration.team.openMergeRequestsIn.geminicode.label%",
+              "%configuration.team.openMergeRequestsIn.browser.label%"
             ],
             "default": "geminicode",
             "scope": "window",
@@ -1899,6 +1901,7 @@
               "type": "string"
             },
             "default": [],
+            "scope": "window",
             "markdownDescription": "%configuration.figma.viewports%"
           }
         }

@@ -47,7 +47,9 @@ describe('a folder in use by another window', () => {
 			await busyElsewhere(path.join(thread, 'api'), home, 200, alive),
 			await busyElsewhere(path.join(home, 'two'), home, 200, alive),
 			await busyElsewhere(path.join(home, 'threads', 'one-more'), home, 200, alive),
-		]).toEqual([true, true, false]);
+			// A folder whose name starts with two dots is inside the marked one.
+			await busyElsewhere(path.join(thread, '..cache'), home, 200, alive),
+		]).toEqual([true, true, false, true]);
 	});
 
 	it('forgets the mark of a window that is gone', async () => {

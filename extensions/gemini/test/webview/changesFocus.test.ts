@@ -19,7 +19,7 @@ const { document } = page;
 function file(name: string, hunks: number[]): ChangedFileView {
 	return {
 		path: `/work/shop/${name}`, name, dir: '', created: false, added: hunks.length, removed: 0,
-		hunks: hunks.map(index => ({ index, hidden: 0, lines: [{ kind: 'add' as const, text: `${name} change ${index}` }] })),
+		hunks: hunks.map(index => ({ index, key: `k${index}`, hidden: 0, lines: [{ kind: 'add' as const, text: `${name} change ${index}` }] })),
 	};
 }
 
@@ -57,7 +57,7 @@ describe('Changes panel focus', () => {
 		chip('keep:/work/shop/total.ts:0').focus();
 		sendToPage({ type: 'view', view: view([file('cart.ts', [0])]) });
 		expect({ sent: posted.at(-1), afterLast, afterFile: focused() }).toEqual({
-			sent: { type: 'keep', path: '/work/shop/cart.ts', index: 1 },
+			sent: { type: 'keep', path: '/work/shop/cart.ts', index: 1, key: 'k1' },
 			afterLast: 'keep:/work/shop/total.ts:0',
 			afterFile: 'keep:/work/shop/cart.ts:0',
 		});

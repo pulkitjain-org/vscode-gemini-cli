@@ -393,10 +393,11 @@ describe('AgentRuntime', () => {
 	it('forgets the folder of a session it failed to reopen', async () => {
 		start({ storedSessions: ['earlier'] });
 		await ready(runtime!);
-		await runtime!.loadSession('/work/a', 'earlier');
+		const { connection } = await runtime!.loadSession('/work/a', 'earlier');
 		expect(runtime!.folderOf('earlier')).toBe('/work/a');
-		// The replay starts with another prompt than the one the chat shows: not the session asked for.
-		await expect(runtime!.loadSession('/work/a', 'earlier', 'who are you')).rejects.toThrow(/different session/);
+		// The agent no longer has it, as when its file went meanwhile.
+		connection.loadSession = async () => { throw new Error('The session was not found.'); };
+		await expect(runtime!.loadSession('/work/a', 'earlier')).rejects.toThrow();
 		expect(runtime!.folderOf('earlier')).toBeUndefined();
 	});
 

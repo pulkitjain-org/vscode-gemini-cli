@@ -17,11 +17,17 @@
 // gemini.docs.allowedDomains and the source's scope (a site's own files, such
 // as llms.txt and sitemaps, stay on the origin asked), sitemaps named by
 // robots.txt or a sitemap index likewise, and no request goes to a private or
-// loopback address unless the source's own address is one. Bodies are read
-// through a byte cap, whatever the server says their length is.
+// loopback address unless the source's own address is one. A request connects
+// to the address its host was checked at, not to whatever the name resolves to
+// a moment later. Bodies are read through a byte cap, whatever the server says
+// their length is.
 
-import { promises as dns } from 'node:dns';
-import { BlockList, isIP } from 'node:net';
+import { lookup as systemLookup, promises as dns } from 'node:dns';
+import * as http from 'node:http';
+import * as https from 'node:https';
+import { BlockList, isIP, type LookupFunction } from 'node:net';
+import { pipeline, Readable } from 'node:stream';
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import type { DocsPage } from '../index/indexerProtocol';
 import { domainAllowed, type DocsScope } from './docsProtocol';
 
@@ -33,7 +39,12 @@ export interface CrawlOptions {
 	readonly maxPages: number;
 	/** Each page's validators from the last fetch, by URL. */
 	readonly validators: Readonly<Record<string, { readonly etag?: string; readonly lastModified?: string }>>;
-	readonly fetch: typeof fetch;
+	/**
+	 * Sends one request, following no redirect. `addresses` are the ones the
+	 * host was checked at: the connection must go to one of them.
+	 * `pinnedFetch` unless a test gives its own.
+	 */
+	readonly fetch?: CrawlFetch;
 	/** Whether a site may be fetched from, per `gemini.docs.allowedDomains`. */
 	readonly allowedHost?: (host: string) => boolean;
 	readonly onBatch: (pages: readonly DocsPage[], unchanged: readonly string[]) => Promise<void>;
@@ -47,6 +58,8 @@ export interface CrawlOptions {
 	/** The addresses a host name resolves to; `dns.lookup` unless a test gives its own. */
 	readonly lookup?: (host: string) => Promise<readonly string[]>;
 }
+
+export type CrawlFetch = (url: string, init: { readonly headers: Record<string, string>; readonly redirect: 'manual'; readonly signal: AbortSignal }, addresses?: readonly string[]) => Promise<Response>;
 
 export type CrawlMode = 'page' | 'llms-full' | 'llms' | 'sitemap' | 'links';
 
@@ -77,6 +90,8 @@ interface Reach {
 	readonly start: URL;
 	/** Whether a URL may be asked for at all. */
 	readonly may: (url: URL) => Promise<boolean>;
+	/** The addresses a URL's host was checked at; none for an IP address or a name that didn't resolve here. */
+	readonly addresses: (url: URL) => Promise<readonly string[] | undefined>;
 }
 
 export async function crawl(options: CrawlOptions): Promise<CrawlResult> {
@@ -321,11 +336,11 @@ async function request(options: CrawlOptions, reach: Reach, url: string, headers
 			return { kind: 'outside', to: current.href };
 		}
 		const timeout = AbortSignal.timeout(timeoutMs);
-		const response = await options.fetch(current.href, {
+		const response = await (options.fetch ?? pinnedFetch)(current.href, {
 			headers: { 'User-Agent': options.userAgent ?? 'GeminiCode-Docs', Accept: 'text/html,text/markdown,text/plain;q=0.9,*/*;q=0.5', ...headers },
 			redirect: 'manual',
 			signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
-		});
+		}, await reach.addresses(current));
 		const location = response.headers.get('location');
 		if (response.status < 300 || response.status >= 400 || response.status === 304 || !location) {
 			return { kind: 'response', response, url: current.href };
@@ -386,42 +401,113 @@ async function readRobots(origin: string, options: CrawlOptions, reach: Reach): 
 /**
  * Where the crawl may go: http and https, allowed hosts, and no private,
  * loopback or link-local address unless the source's own address is one
- * (documentation on the company network). Host names are resolved once each.
+ * (documentation on the company network). Host names are resolved once each,
+ * and the requests to a host go to the addresses that were checked.
  */
 async function reachOf(start: URL, options: CrawlOptions): Promise<Reach> {
 	const lookup = options.lookup ?? (async (host: string) => (await dns.lookup(host, { all: true })).map(entry => entry.address));
-	const verdicts = new Map<string, Promise<boolean>>();
-	const isPrivateHost = (host: string) => {
-		let verdict = verdicts.get(host);
-		if (!verdict) {
-			verdict = hostIsPrivate(host, lookup);
-			verdicts.set(host, verdict);
+	const resolved = new Map<string, Promise<Resolved>>();
+	const resolve = (host: string) => {
+		let found = resolved.get(host);
+		if (!found) {
+			found = resolveHost(host, lookup);
+			resolved.set(host, found);
 		}
-		return verdict;
+		return found;
 	};
-	const privateAllowed = await isPrivateHost(start.hostname);
+	const privateAllowed = (await resolve(start.hostname)).isPrivate;
 	return {
 		start,
 		may: async url => (url.protocol === 'https:' || url.protocol === 'http:')
 			&& (!options.allowedHost || options.allowedHost(url.hostname))
-			&& (privateAllowed || !await isPrivateHost(url.hostname)),
+			&& (privateAllowed || !(await resolve(url.hostname)).isPrivate),
+		addresses: async url => (await resolve(url.hostname)).addresses,
 	};
 }
 
-/** Whether `host` is, or resolves to, a private, loopback or link-local address. A name that doesn't resolve is left to the request to fail. */
-async function hostIsPrivate(host: string, lookup: (host: string) => Promise<readonly string[]>): Promise<boolean> {
+interface Resolved {
+	/** Whether the host is, or resolves to, a private, loopback or link-local address. */
+	readonly isPrivate: boolean;
+	/** What the name resolved to, when it is a name and it resolved. */
+	readonly addresses?: readonly string[];
+}
+
+/** A host's addresses and whether any is private. A name that doesn't resolve is left to the request to fail. */
+async function resolveHost(host: string, lookup: (host: string) => Promise<readonly string[]>): Promise<Resolved> {
 	const name = host.replace(/^\[|\]$/g, '').toLowerCase();
 	if (name === 'localhost' || name.endsWith('.localhost')) {
-		return true;
+		return { isPrivate: true };
 	}
 	if (isIP(name)) {
-		return isPrivateAddress(name);
+		return { isPrivate: isPrivateAddress(name) };
 	}
 	try {
-		return (await lookup(name)).some(isPrivateAddress);
+		const addresses = (await lookup(name)).filter(address => isIP(address) !== 0);
+		return { isPrivate: addresses.some(isPrivateAddress), ...addresses.length ? { addresses } : {} };
 	} catch {
-		return false;
+		return { isPrivate: false };
 	}
+}
+
+/**
+ * One GET with Node's own http, which takes the addresses to connect to:
+ * `addresses` answer the lookup of the URL's host, so a name that resolves
+ * elsewhere between the check and the request still gets the checked address.
+ * The Host header and the TLS server name stay the URL's host. Redirects are
+ * not followed. Through a proxy the proxy resolves the name, and nothing here
+ * can hold it to an address.
+ */
+export const pinnedFetch: CrawlFetch = (url, init, addresses) => new Promise<Response>((resolve, reject) => {
+	const target = new URL(url);
+	const request = (target.protocol === 'https:' ? https : http).request(target, {
+		method: 'GET',
+		headers: { ...init.headers, 'Accept-Encoding': 'gzip, deflate, br' },
+		signal: init.signal,
+		...addresses?.length ? { lookup: pinnedLookup(target.hostname, addresses) } : {},
+	}, incoming => {
+		const status = incoming.statusCode ?? 502;
+		const headers = new Headers();
+		for (const [name, value] of Object.entries(incoming.headers)) {
+			for (const one of Array.isArray(value) ? value : value === undefined ? [] : [value]) {
+				headers.append(name, one);
+			}
+		}
+		const encoding = (incoming.headers['content-encoding'] ?? '').trim().toLowerCase();
+		const unpack = encoding === 'gzip' || encoding === 'x-gzip' ? createGunzip() : encoding === 'deflate' ? createInflate() : encoding === 'br' ? createBrotliDecompress() : undefined;
+		// A redirect's body is never read, and these statuses have none.
+		if (status < 200 || status === 204 || status === 205 || (status >= 300 && status < 400)) {
+			incoming.resume();
+			resolve(new Response(null, { status: status < 200 ? 502 : status, headers }));
+			return;
+		}
+		if (unpack) {
+			headers.delete('content-encoding');
+			headers.delete('content-length');
+		}
+		// A broken body ends the stream with its error, which the reader of the body gets.
+		const body = unpack ? pipeline(incoming, unpack, () => undefined) : incoming;
+		resolve(new Response(Readable.toWeb(body) as ReadableStream<Uint8Array>, { status, headers }));
+	});
+	request.on('error', reject);
+	request.end();
+});
+
+/** A lookup that answers `host` with `addresses` and nothing else; any other name (a proxy's) resolves as usual. */
+function pinnedLookup(host: string, addresses: readonly string[]): LookupFunction {
+	const entries = addresses.map(address => ({ address, family: isIP(address) }));
+	return (hostname, options, callback) => {
+		if (hostname.toLowerCase() !== host.toLowerCase()) {
+			systemLookup(hostname, options, callback);
+			return;
+		}
+		const wanted = entries.filter(entry => !options.family || entry.family === options.family);
+		const answer = wanted.length ? wanted : entries;
+		if (options.all) {
+			callback(null, answer);
+		} else {
+			callback(null, answer[0].address, answer[0].family);
+		}
+	};
 }
 
 /**

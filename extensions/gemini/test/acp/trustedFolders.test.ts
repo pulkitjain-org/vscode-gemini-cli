@@ -8,6 +8,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ensureOwnTrustRules, foldersTrusted, folderTrustApplies, folderTrustState, isFolderTrusted, readTrustRules, removeTrustRules, setFolderTrust, staleTrustRules, trustedFoldersPath, trustFolder, type TrustRule } from '../../src/acp/trustedFolders';
+import { worktreesHome } from '../../src/acp/worktrees';
 
 describe('trustedFoldersPath', () => {
 	it('follows the CLI: its own variable, then GEMINI_CLI_HOME, then the home folder', async () => {
@@ -167,10 +168,12 @@ describe('staleTrustRules and removeTrustRules', () => {
 			{ path: path.join(home, '.geminicode', 'projects'), level: 'TRUST_FOLDER' },
 			// A trusted repository and its worktrees folder, which no agent has made yet.
 			{ path: '/work/app', level: 'TRUST_FOLDER' },
+			{ path: worktreesHome('/work/app', home), level: 'TRUST_FOLDER' },
+			// The folder every repository named "app" shared before: nothing says whose it was, so it goes once it is empty.
 			{ path: path.join(home, '.geminicode', 'worktrees', 'app'), level: 'TRUST_FOLDER' },
 		];
 		const stale = await staleTrustRules(rules, { home, temporary: [path.resolve('/tmp')], exists: async folder => there.has(path.resolve(folder)) });
-		expect(stale.map(rule => rule.path)).toEqual(['/tmp/test-home-1/workspace-2', '/work/deleted', path.join(home, '.geminicode', 'worktrees', 'deleted')]);
+		expect(stale.map(rule => rule.path)).toEqual(['/tmp/test-home-1/workspace-2', '/work/deleted', path.join(home, '.geminicode', 'worktrees', 'deleted'), path.join(home, '.geminicode', 'worktrees', 'app')]);
 
 		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gemini-trust-'));
 		try {
@@ -178,7 +181,7 @@ describe('staleTrustRules and removeTrustRules', () => {
 			fs.writeFileSync(file, JSON.stringify(Object.fromEntries(rules.map(rule => [rule.path, rule.level]))));
 			expect(await removeTrustRules(file, stale.map(rule => rule.path))).toBe(true);
 			expect(await removeTrustRules(file, stale.map(rule => rule.path))).toBe(false);
-			expect((await readTrustRules(file)).map(rule => rule.path)).toEqual(rules.slice(3).map(rule => rule.path));
+			expect((await readTrustRules(file)).map(rule => rule.path)).toEqual(rules.slice(3, -1).map(rule => rule.path));
 		} finally {
 			fs.rmSync(dir, { recursive: true, force: true });
 		}

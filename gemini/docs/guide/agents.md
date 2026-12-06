@@ -114,7 +114,7 @@ Files outside the agent's folder, and files that may hold secrets, such as `.env
 
 ## Agents on their own branch
 
-Two agents in the same folder can trip over each other's edits. To keep them apart, give an agent its own branch: choose **New Agent on Its Own Branch** (the branch icon next to **+** on a workspace in a Git repository) and enter a branch name. The agent gets its own copy of the repository, on that new branch, in `~/.geminicode/worktrees/<repository>/`. It reads, edits and runs commands there, so your folder and other agents are untouched.
+Two agents in the same folder can trip over each other's edits. To keep them apart, give an agent its own branch: choose **New Agent on Its Own Branch** (the branch icon next to **+** on a workspace in a Git repository) and enter a branch name. The agent gets its own copy of the repository, on that new branch, in the repository's folder under `~/.geminicode/worktrees/`. It reads, edits and runs commands there, so your folder and other agents are untouched.
 
 An agent already at work in your folder can move to a branch of its own: choose **Move to Its Own Branch** in its tab's title bar, or under **More** in its row's right-click menu. Its chat and your uncommitted changes go to a new branch in a copy of the repository of their own, and the original agent is archived. The changes stay in your folder too, unless you choose **Move and undo here**, which takes the agent's changes out of your folder once they are on the new branch. Wait for the agent's turn to end, or stop it, before moving it.
 

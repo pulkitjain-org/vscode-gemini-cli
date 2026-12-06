@@ -16,6 +16,7 @@
 
 import type * as acp from '@agentclientprotocol/sdk';
 import type { AgentRuntime } from './agentRuntime';
+import { isRecord } from './fsUtil';
 
 /** Commands answer in milliseconds; an install clones a repository. */
 const defaultTimeoutMs = 120_000;
@@ -166,6 +167,3 @@ export function isExtensionSource(source: string): boolean {
 	return !!text && !/[\s;&|`'"]/.test(text);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
-}

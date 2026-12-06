@@ -592,7 +592,8 @@ export class AgentService implements vscode.Disposable {
 		switch (error.kind) {
 			case 'auth-required':
 			case 'auth-failed':
-				message = vscode.l10n.t("Gemini needs you to sign in. Finish signing in in a terminal, then the agent restarts. ({0})", error.message);
+				// What the CLI said is in the log (Show Log): its own words name flags and files, not what to do here.
+				message = vscode.l10n.t("Gemini needs you to sign in. Finish signing in in a terminal, then the agent restarts.");
 				actions = [setUpInTerminal, showLog];
 				break;
 			case 'project-id-required':

@@ -82,7 +82,7 @@ describe('a merge request\'s review', () => {
 			idleGone: await fs.access(idle).then(() => false, () => true),
 		}).toEqual({
 			moved: path.join('.geminicode', 'reviews', 'shop', '12-feature-gift'),
-			kept: path.join('.geminicode', 'worktrees', 'shop', '13-feature-gift'),
+			kept: path.relative(home, path.join(worktreesHome(clone, home), '13-feature-gift')),
 			heads: [await head(author), await head(author)],
 			idleGone: true,
 		});

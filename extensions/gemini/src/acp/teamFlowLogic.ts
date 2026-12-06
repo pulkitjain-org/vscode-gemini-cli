@@ -633,6 +633,35 @@ export function readIsDue(state: ReadTimes | undefined, now: number, freshMs: nu
 	return !state || now - state.tried > freshMs;
 }
 
+/** A merge request as one reading saw it, for telling what the next timed reading can keep. */
+export interface MrReading {
+	readonly iid: number;
+	/** The head commit. */
+	readonly head?: string;
+	readonly pipeline?: { readonly id: number; readonly status: string };
+}
+
+/**
+ * What a timed reading of a merge request keeps from the one before instead
+ * of asking again: a finished pipeline's jobs, the quality gate of the same
+ * commit and finished pipeline once it has an answer, and the ticket. Nothing
+ * is kept when the reading was asked for (`tried` 0: Refresh, Retry, after a
+ * post or a merge), after a failed one, for another merge request, or once
+ * the last reading of everything (`full`) is older than `fullEveryMs`.
+ */
+export function keptFromLastReading(previous: (ReadTimes & { readonly full?: number; readonly mr?: MrReading; readonly gate?: string }) | undefined, mr: MrReading, now: number, fullEveryMs: number): { readonly jobs: boolean; readonly gate: boolean; readonly ticket: boolean } {
+	const before = previous?.mr;
+	if (!previous || !before || !previous.tried || previous.error !== undefined || before.iid !== mr.iid || now - (previous.full ?? 0) > fullEveryMs) {
+		return { jobs: false, gate: false, ticket: false };
+	}
+	const finished = !!mr.pipeline && before.pipeline?.id === mr.pipeline.id && before.pipeline.status === mr.pipeline.status && ['success', 'failed', 'canceled', 'skipped'].includes(mr.pipeline.status);
+	return {
+		jobs: finished,
+		gate: finished && !!mr.head && before.head === mr.head && (previous.gate === 'OK' || previous.gate === 'ERROR'),
+		ticket: true,
+	};
+}
+
 /**
  * A reading after a try that failed: what was read before stays, with the time it was read at, so
  * a page can say how old it is; only the try and its error are new. `empty` when nothing was read yet.

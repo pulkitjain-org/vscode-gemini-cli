@@ -5,7 +5,7 @@
 
 import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
-import { suggestedTransition } from '../acp/teamDefaults';
+import { str, suggestedTransition } from '../acp/teamDefaults';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { tildify } from './displayText';
@@ -1368,10 +1368,6 @@ function plainGitError(err: unknown): unknown {
 /** A comment thread from the review's gutter menu, as opposed to an agent id. */
 function isCommentThread(value: unknown): value is vscode.CommentThread {
 	return typeof value === 'object' && value !== null && 'uri' in value && 'comments' in value;
-}
-
-function str(value: unknown): string | undefined {
-	return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
 function today(): string {

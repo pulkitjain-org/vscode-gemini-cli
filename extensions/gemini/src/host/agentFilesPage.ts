@@ -152,7 +152,8 @@ class AgentFilesPage implements vscode.Disposable {
 	/** Whether `target` is the agent's folder or inside it: the page lists and opens nothing else. */
 	private inside(target: string): boolean {
 		const relative = path.relative(this.folder, target);
-		return !relative.startsWith('..') && !path.isAbsolute(relative);
+		// A file named `..foo` is inside; only `..` itself climbs out.
+		return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 	}
 
 	private row(file: string): FileRow {

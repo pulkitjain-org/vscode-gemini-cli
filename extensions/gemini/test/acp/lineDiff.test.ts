@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { describe, expect, it } from 'vitest';
-import { acceptHunk, diffLines, hunkLines, minimalEdit, rebaseOriginal, revertHunk, splitLines } from '../../src/acp/lineDiff';
+import { acceptHunk, diffLines, hunkKey, hunkLines, minimalEdit, rebaseOriginal, revertHunk, splitLines } from '../../src/acp/lineDiff';
 import { limitMs } from '../timing';
 
 const lines = (text: string) => splitLines(text);
@@ -123,6 +123,20 @@ describe('hunkLines', () => {
 		const { lines, hidden } = hunkLines(original, modified, hunk, 2, 2);
 		expect(lines.map(l => l.text)).toEqual(['1', '2']);
 		expect(hidden).toBe(2);
+	});
+});
+
+describe('hunkKey', () => {
+	it('names a change by what is shown, so an index that moved to another change no longer matches', () => {
+		const shownOf = (original: string[], modified: string[]) => diffLines(original, modified).map((hunk, index, all) => hunkLines(original, modified, hunk, 1, 80, all[index + 1])).map(shown => hunkKey(shown.lines, shown.hidden));
+		const original = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+		const drawn = shownOf(original, ['a', 'B', 'c', 'd', 'e', 'F', 'g']);
+		// A change made above since: what was the second change is now the third.
+		const now = shownOf(original, ['A', 'b', 'c', 'D', 'e', 'F', 'g']);
+		expect([drawn.length, now.length, now[1] === drawn[1], now[2] === drawn[1], shownOf(original, ['a', 'B', 'c', 'd', 'e', 'F', 'g'])]).toEqual([2, 3, false, true, drawn]);
+		// The same lines with more of them hidden are another change.
+		expect(hunkKey([{ kind: 'add', text: 'x' }], 0) === hunkKey([{ kind: 'add', text: 'x' }], 3)).toBe(false);
+		expect(hunkKey([{ kind: 'add', text: 'x' }], 0) === hunkKey([{ kind: 'del', text: 'x' }], 0)).toBe(false);
 	});
 });
 

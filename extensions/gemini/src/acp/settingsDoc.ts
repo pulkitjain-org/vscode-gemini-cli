@@ -76,7 +76,7 @@ function cell(text: string): string {
 	return text.replace(/#(gemini\.[\w.]+)#/g, '`$1`').replace(/\|/g, '\\|').replace(/\n+/g, ' ');
 }
 
-function describeDefault(property: Property): string {
+function describeDefault(property: Property, strings: Readonly<Record<string, string>>): string {
 	const value = property.default;
 	if (typeof value === 'boolean') {
 		return value ? 'on' : 'off';
@@ -86,7 +86,7 @@ function describeDefault(property: Property): string {
 			return 'empty';
 		}
 		const index = property.enum?.indexOf(value) ?? -1;
-		return index >= 0 && property.enumItemLabels?.[index] ? `${property.enumItemLabels[index]} (\`${value}\`)` : `\`${value}\``;
+		return index >= 0 && property.enumItemLabels?.[index] ? `${localized(property.enumItemLabels[index], strings)} (\`${value}\`)` : `\`${value}\``;
 	}
 	if (typeof value === 'number') {
 		return `\`${value}\``;
@@ -114,10 +114,10 @@ export function renderSettingsDoc(input: SettingsDocInput): string {
 				continue;
 			}
 			const extra = more[key];
-			const choices = property.enum && property.enumItemLabels ? ` Choices: ${property.enum.map((value, i) => `${property.enumItemLabels![i]} (\`${value}\`)`).join(', ')}.` : '';
+			const choices = property.enum && property.enumItemLabels ? ` Choices: ${property.enum.map((value, i) => `${localized(property.enumItemLabels![i], input.strings)} (\`${value}\`)`).join(', ')}.` : '';
 			const text = `${localized(property.markdownDescription, input.strings)}${choices}${extra ? ` ${extra}` : ''}`;
 			const scope = (property as { readonly scope?: string }).scope === 'machine' ? ' *(machine)*' : '';
-			lines.push(`| \`${key}\`${scope} | ${describeDefault(property)} | ${cell(text)} |`);
+			lines.push(`| \`${key}\`${scope} | ${describeDefault(property, input.strings)} | ${cell(text)} |`);
 		}
 		lines.push('');
 	}

@@ -26,6 +26,9 @@ describe('agentCopies', () => {
 			copyOwner('/home/.geminicode/threads/p/refunds/notes.md', agents),
 			copyOwner('/work/shop/src/cart.ts', agents),
 			copyOwner('/home/.geminicode/worktrees/shop/gone/src/cart.ts', agents),
+			// A file whose name starts with two dots is in the copy; only `..` itself climbs out of it.
+			copyOwner('/home/.geminicode/worktrees/shop/fix/..cache/x', agents),
+			copyOwner('/home/.geminicode/worktrees/shop/fix/../other', agents),
 		]).toEqual([
 			{ id: 'a', title: 'Fix total', branch: 'gemini/fix' },
 			{ id: 'a', title: 'Fix total', branch: 'gemini/fix' },
@@ -33,6 +36,8 @@ describe('agentCopies', () => {
 			{ id: 't', title: 'Refunds', branch: 'gemini/refunds-api' },
 			{ id: 't', title: 'Refunds', branch: 'gemini/refunds' },
 			undefined,
+			undefined,
+			{ id: 'a', title: 'Fix total', branch: 'gemini/fix' },
 			undefined,
 		]);
 	});

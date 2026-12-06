@@ -23,8 +23,6 @@ import type { AgentClientHandlers, AgentConnection, SetupTimeouts } from './agen
 import { comparablePath } from './fsUtil';
 import { AgentError, AgentErrorInfo, AgentErrorKind, classifyAgentError, CliRetry, errorMessage } from './errors';
 import { Emitter } from './events';
-import { isPrompt } from './cliSessions';
-import { contentBlockToText } from './sessionUpdates';
 import { keepSessionFolder } from './sessionFolder';
 import { AgentSidecar, SidecarState } from './sidecar';
 
@@ -127,8 +125,6 @@ const earlyUpdatesSlack = 500;
 const earlyUpdatesTtlMs = 60_000;
 /** Sessions whose chat went away, remembered so the rest of their updates are dropped. */
 const maxClosedSessions = 1000;
-/** How long a reopened session's replay is waited for, to check it is the one asked for. */
-const replayCheckMs = 1_000;
 
 /** A session the runtime opened, with the connection and agent it belongs to. */
 export interface RuntimeSession {
@@ -143,10 +139,6 @@ function spareKey(cwd: string, mcpServers: readonly acp.McpServer[]): string {
 	return JSON.stringify([cwd, mcpServers]);
 }
 
-function normalizePrompt(text: string): string {
-	return text.trim().replace(/\s+/g, ' ');
-}
-
 export class AgentRuntime {
 
 	private readonly onDidChangeStateEmitter = new Emitter<AgentRuntimeState>();
@@ -158,8 +150,6 @@ export class AgentRuntime {
 	private readonly earlyUpdates = new Map<string, { since: number; readonly updates: acp.SessionUpdate[] }>();
 	/** Drops the updates kept too long for sessions nobody registered; set while any are kept. */
 	private earlySweep: ReturnType<typeof setTimeout> | undefined;
-	/** A reopened session's check waiting for its replayed prompt (`replayStartsWith`). */
-	private readonly replayWaiters = new Map<string, () => void>();
 	private readonly closedSessions = new Set<string>();
 	/** A session opened ahead of use (`prepareSession`), keyed by its folder and servers. */
 	private spare: { readonly key: string; readonly connection: AgentConnection; readonly session: Promise<RuntimeSession>; sessionId?: string } | undefined;
@@ -478,7 +468,7 @@ export class AgentRuntime {
 	 * `loadSession`. Rejects with an `AgentError` otherwise, or when the agent
 	 * cannot find it; the caller then opens a new session.
 	 */
-	async loadSession(given: string, sessionId: string, firstPrompt?: string, mcpServers: readonly acp.McpServer[] = []): Promise<RuntimeSession> {
+	async loadSession(given: string, sessionId: string, mcpServers: readonly acp.McpServer[] = []): Promise<RuntimeSession> {
 		const state = this._state;
 		const connection = this.connection;
 		if (state.kind !== 'ready' || !connection) {
@@ -488,7 +478,7 @@ export class AgentRuntime {
 			throw new AgentError({ kind: 'unknown', message: 'The agent cannot reopen sessions.' });
 		}
 		if (this.sessions.has(sessionId)) {
-			// A session loaded by its number keeps that number as its id; another chat still uses it.
+			// Another chat still uses it.
 			throw new AgentError({ kind: 'unknown', message: 'Another chat has that session open.' });
 		}
 		this.earlyUpdates.delete(sessionId);
@@ -500,9 +490,6 @@ export class AgentRuntime {
 			const putBack = await keepSessionFolder(cwd, sessionId).catch(() => undefined);
 			try {
 				const response = await target.connection.loadSession(sessionId, cwd, mcpServers).finally(() => putBack?.());
-				if (firstPrompt !== undefined && !await this.replayStartsWith(sessionId, firstPrompt)) {
-					throw new AgentError({ kind: 'unknown', message: 'The agent opened a different session.' });
-				}
 				if (target.folder) {
 					this.sessionFolders.set(sessionId, target.folder);
 				} else {
@@ -639,35 +626,6 @@ export class AgentRuntime {
 		clearTimeout(folder.idle);
 		folder.sidecar.dispose();
 		this.endFolderSessions(folder);
-	}
-
-	/**
-	 * Whether the conversation the agent replays for `sessionId` begins with
-	 * `firstPrompt`. True when no prompt arrives in time: the check is there
-	 * to catch the wrong session, which shows at once.
-	 */
-	private async replayStartsWith(sessionId: string, firstPrompt: string): Promise<boolean> {
-		const expected = normalizePrompt(firstPrompt);
-		const deadline = Date.now() + replayCheckMs;
-		do {
-			const replayed = (this.earlyUpdates.get(sessionId)?.updates ?? [])
-				.flatMap(update => update.sessionUpdate === 'user_message_chunk' ? [normalizePrompt(contentBlockToText(update.content))] : [])
-				.find(isPrompt);
-			if (replayed !== undefined) {
-				return replayed.startsWith(expected.slice(0, 40)) || expected.startsWith(replayed.slice(0, 40));
-			}
-			// Woken by the next replayed prompt (`onSessionUpdate`), or at the deadline.
-			await new Promise<void>(resolve => {
-				const timer = setTimeout(wake, Math.max(0, deadline - Date.now()));
-				function wake(): void {
-					clearTimeout(timer);
-					resolve();
-				}
-				this.replayWaiters.set(sessionId, wake);
-			});
-			this.replayWaiters.delete(sessionId);
-		} while (Date.now() < deadline);
-		return true;
 	}
 
 	/** Routes the agent's messages for `sessionId` to `handlers` until disposed. */
@@ -866,9 +824,6 @@ export class AgentRuntime {
 			this.scheduleEarlySweep();
 		}
 		early.updates.push(params.update);
-		if (params.update.sessionUpdate === 'user_message_chunk') {
-			this.replayWaiters.get(params.sessionId)?.();
-		}
 		if (early.updates.length > maxEarlyUpdates + earlyUpdatesSlack) {
 			// The oldest go: a session registered late wants the newest, such as the end of a replay. In batches, so a long replay is not shifted once per update.
 			early.updates.splice(0, early.updates.length - maxEarlyUpdates);

@@ -759,7 +759,7 @@ export class AgentClient {
 					return undefined;
 				});
 				const servers = this.mcpServers();
-				const loaded = await this.runtime.loadSession(this.options.cwd, resumeSessionId, undefined, servers);
+				const loaded = await this.runtime.loadSession(this.options.cwd, resumeSessionId, servers);
 				this._openedMcpServers = servers;
 				return { ...loaded, savedSessionId: resumeSessionId, replayUpdates: finding };
 			} catch (err) {

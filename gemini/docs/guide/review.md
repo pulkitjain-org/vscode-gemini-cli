@@ -69,7 +69,7 @@ GeminiCode asks once per repository, the first time you choose a folder for agen
 - **Trust Everything in** its parent folder, when that folder holds other repositories too.
 - **Not Now**, which is remembered, so later starts don't ask again. Agents still work there **Here**, in Default and Plan mode; Auto Edit falls back to Default. Home says in place what needs trust, with **Trust...** to be asked again.
 
-A trusted repository's agent branches, in `~/.geminicode/worktrees/<repository>`, are trusted with it. Merge request reviews check out in `~/.geminicode/reviews`, which is never trusted, so a merge request's own settings, hooks and MCP servers never run. Your choice is saved in `~/.gemini/trustedFolders.json`, so `gemini` in the terminal sees it too. [Settings](helpers.md#trusted-folders) lists every rule and lets you change them.
+A trusted repository's agent branches, in a folder of its own under `~/.geminicode/worktrees` (named after the repository and its path, so another repository with the same folder name never shares it), are trusted with it. Merge request reviews check out in `~/.geminicode/reviews`, which is never trusted, so a merge request's own settings, hooks and MCP servers never run. Your choice is saved in `~/.gemini/trustedFolders.json`, so `gemini` in the terminal sees it too. [Settings](helpers.md#trusted-folders) lists every rule and lets you change them.
 
 When trust changes elsewhere (in the terminal, in Settings or in another window), agents pick it up once they finish their current work. While some are working, a notice says so and offers **Restart Agents Now**.
 

@@ -16,7 +16,7 @@ import { baseName, diagnosticFiles, type EditorBackend, editorTools, editorTools
 import { formatDocs, formatRelated, formatSearch, formatSymbol } from './index/format';
 import type { Answer } from './index/indexerProtocol';
 import type { RelatedResult, SearchQuery, SearchResult, SymbolResult } from './index/query';
-import { LocalMcpServer, McpHttpConfig } from './localMcpServer';
+import { LocalMcpServer, McpHttpConfig, textResult as text } from './localMcpServer';
 import type { InstantAnswer } from './permissions';
 import { isProjectToolCall, type ToolRequest } from './projectMcp';
 
@@ -381,6 +381,3 @@ export class IndexMcpServer {
 	}
 }
 
-function text(value: string, isError = false): McpToolResult {
-	return { content: [{ type: 'text', text: value }], ...isError ? { isError } : {} };
-}

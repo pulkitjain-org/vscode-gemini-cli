@@ -431,6 +431,11 @@ describe('merge readiness', () => {
 		expect(merged.sha).toBe('m1');
 		const put = fake.requests.find(r => r.method === 'PUT');
 		expect(JSON.parse(put!.body)).toEqual({ sha: 'head1', squash: true, should_remove_source_branch: true });
+		// A caller that read the threads itself passes them along: they are not asked for again.
+		const discussionReads = () => fake.requests.filter(r => r.url?.includes('/discussions')).length;
+		const before = discussionReads();
+		const passed = await gitlab.mergeReadiness('g/r', 3, Promise.resolve([]));
+		expect([discussionReads() - before, passed.ready]).toEqual([0, true]);
 	});
 
 	it('lists who can take a ticket and assigns it by account id', async () => {

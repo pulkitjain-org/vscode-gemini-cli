@@ -14,7 +14,7 @@
 
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
-import type { TeamDefaults } from './teamDefaults';
+import { str, type TeamDefaults } from './teamDefaults';
 
 /** `figma.designSystem` in the team's defaults, with the defaults filled in. */
 export interface DesignSystemConfig {
@@ -33,10 +33,6 @@ export interface DesignSystemConfig {
 }
 
 const defaultSkillFolder = path.join('.gemini', 'skills', 'design-system');
-
-function str(value: unknown): string | undefined {
-	return typeof value === 'string' && value.trim() ? value.trim() : undefined;
-}
 
 /** A path inside the repository; undefined when it is absolute or climbs out of it. */
 function repoPath(value: unknown): string | undefined {

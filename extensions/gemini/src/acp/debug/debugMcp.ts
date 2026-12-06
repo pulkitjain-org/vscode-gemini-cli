@@ -11,7 +11,7 @@
 // evidence is framed as external text.
 
 import type { McpTool, McpToolResult } from '../browserMcp';
-import { AgentMcpServer } from '../localMcpServer';
+import { AgentMcpServer, textResult as text } from '../localMcpServer';
 import { debugModeInstructions } from './debugPrompts';
 import { allows, type DebugState, debugToolNames, refusal } from './debugState';
 import type { EvidenceStore } from './evidenceStore';
@@ -416,6 +416,3 @@ export async function callDebugTool(backend: DebugBackend, agent: string, name: 
 	}
 }
 
-function text(value: string, isError = false): McpToolResult {
-	return { content: [{ type: 'text', text: value }], ...isError ? { isError } : {} };
-}

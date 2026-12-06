@@ -10,7 +10,7 @@ import { mergedElsewhere } from '../acp/take';
 import { git, uncommittedCount } from '../acp/worktrees';
 import { JiraIssue, jiraKeyIn } from '../acp/jira';
 import { SonarGate, sonarProjectKeyIn } from '../acp/sonar';
-import { afterFailedRead, mrFixPrompt, readIsDue } from '../acp/teamFlowLogic';
+import { afterFailedRead, keptFromLastReading, mrFixPrompt, readIsDue } from '../acp/teamFlowLogic';
 import { gitlabProjectOf } from '../acp/teamTools';
 import type { AgentsView } from './agentsView';
 import type { ChangesSource } from './changesView';
@@ -21,12 +21,16 @@ import { openTeamLink } from './teamLinks';
 
 /** How long an agent's merge request status is reused before it is read again. */
 const freshMs = 60_000;
+/** How long a timed read keeps what rarely changes (a finished pipeline's jobs, its quality gate, the ticket) before reading all of it again. */
+const fullEveryMs = 5 * freshMs;
 
 interface MrState {
 	/** When GitLab last answered: what the panel shows was read then. 0 before the first answer. */
 	readonly at: number;
 	/** When GitLab was last asked, answered or not: the next read waits `freshMs` from it. 0 asks again now. */
 	readonly tried: number;
+	/** When everything was last read, nothing kept from the reading before. */
+	readonly full?: number;
 	readonly project?: string;
 	readonly branch?: string;
 	readonly mr?: GitLabMr;
@@ -276,19 +280,27 @@ export class MrPanel implements vscode.Disposable {
 			const jira = this.tools.connectors.jira;
 			const sonarKey = sonar ? defaults.sonar?.projectKey ?? await sonarProjectKeyIn(source.folder) : undefined;
 			const key = jiraKeyIn(`${local.branch} ${summary.title}`, defaults.jira?.projects);
-			const mr = await gitlab.mr(local.project, summary.iid);
+			// The panel shows no approvals of its own: the merge checks read them.
+			const mr = await gitlab.mr(local.project, summary.iid, false);
+			// A timed read asks again only for what can have changed; one the user asked for (Refresh, Retry, after a post) reads everything.
+			const reading = (each: GitLabMr) => ({ iid: each.iid, head: each.diffRefs?.headSha, pipeline: each.pipeline });
+			const kept = keptFromLastReading(previous && { ...previous, mr: previous.mr && reading(previous.mr), gate: previous.gate?.status }, reading(mr), Date.now(), fullEveryMs);
+			// The threads are read once, for the panel's row and for the merge checks.
+			const threadsRead = gitlab.discussions(local.project, mr.iid).catch(() => undefined);
 			const [jobs, threads, gate, ticket, readiness] = await Promise.all([
-				mr.pipeline ? gitlab.jobs(local.project, mr.pipeline.id).catch(() => []) : Promise.resolve([]),
-				gitlab.discussions(local.project, mr.iid).catch(() => undefined),
-				sonar && sonarKey ? sonar.gate({ project: sonarKey, mergeRequest: String(mr.iid) }).catch(() => undefined) : Promise.resolve(undefined),
-				jira && key ? jira.issue(key).catch(() => undefined) : Promise.resolve(undefined),
-				mr.state === 'opened' ? gitlab.mergeReadiness(local.project, mr.iid).catch(() => undefined) : Promise.resolve(undefined),
+				kept.jobs ? undefined : mr.pipeline ? gitlab.jobs(local.project, mr.pipeline.id).catch(() => []) : [],
+				threadsRead,
+				kept.gate ? previous?.gate : sonar && sonarKey ? sonar.gate({ project: sonarKey, mergeRequest: String(mr.iid) }).catch(() => undefined) : undefined,
+				kept.ticket && previous?.ticket?.key === key ? previous?.ticket : jira && key ? jira.issue(key).catch(() => undefined) : undefined,
+				mr.state === 'opened' ? gitlab.mergeReadiness(local.project, mr.iid, threadsRead).catch(() => undefined) : undefined,
 			]);
 			this.states.set(source.agentId, {
-				at: Date.now(), tried: Date.now(), project: local.project, branch: local.branch, mr,
-				failed: jobs.filter(j => j.status === 'failed'),
-				passedJobs: jobs.filter(j => j.status === 'success').map(j => j.name).slice(0, 6),
-				...jobs.length ? { jobs: { done: jobs.filter(j => j.status === 'success').length, total: jobs.length } } : {},
+				at: Date.now(), tried: Date.now(), full: kept.jobs || kept.gate || kept.ticket ? previous?.full : Date.now(), project: local.project, branch: local.branch, mr,
+				...jobs ? {
+					failed: jobs.filter(j => j.status === 'failed'),
+					passedJobs: jobs.filter(j => j.status === 'success').map(j => j.name).slice(0, 6),
+					...jobs.length ? { jobs: { done: jobs.filter(j => j.status === 'success').length, total: jobs.length } } : {},
+				} : { failed: previous?.failed ?? [], passedJobs: previous?.passedJobs ?? [], ...previous?.jobs ? { jobs: previous.jobs } : {} },
 				threads: threads ?? [], ...threads ? {} : { threadsUnread: true }, gate, ticket, readiness,
 			});
 		} catch (err) {

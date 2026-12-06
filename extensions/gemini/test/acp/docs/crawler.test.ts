@@ -5,8 +5,9 @@
 
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { crawl, CrawlOptions, domainAllowed, isPrivateAddress, markdownLinks, parseRobots, readCapped, scopeOf } from '../../../src/acp/docs/crawler';
+import { crawl, CrawlOptions, domainAllowed, isPrivateAddress, markdownLinks, pinnedFetch, parseRobots, readCapped, scopeOf } from '../../../src/acp/docs/crawler';
 import type { DocsPage } from '../../../src/acp/index/indexerProtocol';
 
 type Route = { status?: number; type?: string; body?: string; headers?: Record<string, string>; redirect?: string };
@@ -147,6 +148,49 @@ describe('crawl', () => {
 		const result = await crawl({ url: `${origin}/big`, scope: 'prefix', maxPages: 50, validators: {}, fetch, delayMs: 0, onBatch: async pages => { batches.push(pages.length); } });
 		expect(result).toMatchObject({ fetched: 4 });
 		expect(batches).toEqual([3, 1]);
+	});
+});
+
+describe('crawl, to the address that was checked', () => {
+	const hosts: string[] = [];
+	const server = http.createServer((req, res) => {
+		hosts.push(req.headers.host ?? '');
+		if (req.url === '/guide/packed') {
+			res.writeHead(200, { 'Content-Type': 'text/markdown', 'Content-Encoding': 'gzip' }).end(gzipSync('# Packed'));
+			return;
+		}
+		res.writeHead(req.url === '/guide/' ? 200 : 404, { 'Content-Type': 'text/html' }).end('<main><h1>Guide</h1></main>');
+	});
+	let port = 0;
+	beforeAll(async () => {
+		await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+		port = (server.address() as AddressInfo).port;
+	});
+	afterAll(() => server.close());
+
+	it('connects where the first resolution pointed, whatever the name resolves to afterwards', async () => {
+		hosts.length = 0;
+		// A name no resolver knows: the request arrives only if it goes to the address the check saw.
+		let lookups = 0;
+		const pages: string[] = [];
+		const result = await crawl({
+			url: `http://docs.invalid:${port}/guide/`, scope: 'page', maxPages: 1, validators: {}, delayMs: 0,
+			lookup: async () => lookups++ === 0 ? ['127.0.0.1'] : ['203.0.113.9'],
+			onBatch: async batch => { pages.push(...batch.map(p => p.url)); },
+		});
+		expect({ result, pages, lookups, hosts }).toEqual({
+			result: { mode: 'page', fetched: 1, unchanged: 0, failed: 0, blockedByRobots: 0 },
+			pages: [`http://docs.invalid:${port}/guide/`],
+			lookups: 1,
+			hosts: [`docs.invalid:${port}`],
+		});
+	});
+
+	it('keeps the name as the Host and unpacks a compressed body', async () => {
+		hosts.length = 0;
+		const signal = AbortSignal.timeout(5000);
+		const packed = await pinnedFetch(`http://docs.invalid:${port}/guide/packed`, { headers: {}, redirect: 'manual', signal }, ['127.0.0.1']);
+		expect([packed.status, packed.headers.get('content-type'), await packed.text(), hosts]).toEqual([200, 'text/markdown', '# Packed', [`docs.invalid:${port}`]]);
 	});
 });
 

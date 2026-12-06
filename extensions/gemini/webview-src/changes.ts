@@ -254,8 +254,8 @@ function renderFile(file: ChangedFileView): HTMLElement {
 			code.append(el('div', 'line more', format(strings.hiddenLines, hunk.hidden)));
 		}
 		const hunkActions = el('div', 'hunk-actions');
-		const undo = button('chip', strings.undo, () => post({ type: 'undo', path: file.path, index: hunk.index }), 'discard');
-		const keep = button('chip', strings.keep, () => post({ type: 'keep', path: file.path, index: hunk.index }), 'check');
+		const undo = button('chip', strings.undo, () => post({ type: 'undo', path: file.path, index: hunk.index, key: hunk.key }), 'discard');
+		const keep = button('chip', strings.keep, () => post({ type: 'keep', path: file.path, index: hunk.index, key: hunk.key }), 'check');
 		// The keys keep keyboard focus through a redraw; with this change gone, it moves to the next change's button.
 		for (const [chip, action] of [[undo, 'undo'], [keep, 'keep']] as const) {
 			chip.dataset.focusKey = `${action}:${file.path}:${hunk.index}`;

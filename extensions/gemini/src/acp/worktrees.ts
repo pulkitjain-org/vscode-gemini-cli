@@ -10,10 +10,11 @@
 // servers don't see every file twice.
 
 import { execFile, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { samePath, writeFileAtomic } from './fsUtil';
+import { comparablePath, samePath, writeFileAtomic } from './fsUtil';
 import { stopProcessGroup } from './processStop';
 import { testFirstRef } from './testFirst';
 
@@ -161,8 +162,22 @@ export async function folderInRepository(folder: string): Promise<string> {
 	return (await git(folder, ['rev-parse', '--show-prefix'])).trim().replace(/\/$/, '');
 }
 
-/** Where agent worktrees for `repository` go: ~/.geminicode/worktrees/<repository name>. */
+/**
+ * Where agent worktrees for `repository` go: ~/.geminicode/worktrees/<repository name>-<its path's hash>.
+ * The folder is trusted along with its repository, so it is one repository's
+ * alone: two repositories with the same folder name never share one.
+ */
 export function worktreesHome(repository: string, home: string = os.homedir()): string {
+	return path.join(home, '.geminicode', 'worktrees', `${path.basename(repository) || 'repository'}-${createHash('sha256').update(comparablePath(repository)).digest('hex').slice(0, 8)}`);
+}
+
+/**
+ * Where worktrees went before a repository's folder carried its path:
+ * ~/.geminicode/worktrees/<repository name>, shared by every repository of
+ * that name. Worktrees made there stay; its trust rule is never written
+ * again, only removed.
+ */
+export function sharedWorktreesHome(repository: string, home: string = os.homedir()): string {
 	return path.join(home, '.geminicode', 'worktrees', path.basename(repository) || 'repository');
 }
 

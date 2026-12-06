@@ -28,6 +28,8 @@ export interface DiffLine {
 export interface HunkView {
 	/** The change's index in the file, as Keep and Undo take it. */
 	readonly index: number;
+	/** Names the change as shown (`hunkKey`); Keep and Undo send it back, and the host acts only on the change it still names. */
+	readonly key: string;
 	readonly lines: readonly DiffLine[];
 	/** Lines left out of a long change. */
 	readonly hidden: number;
@@ -94,7 +96,7 @@ export type ToChangesPanel = { readonly type: 'view'; readonly view: ChangesPane
 
 export type FromChangesPanel =
 	| { readonly type: 'ready' }
-	| { readonly type: 'keep' | 'undo'; readonly path: string; readonly index: number }
+	| { readonly type: 'keep' | 'undo'; readonly path: string; readonly index: number; readonly key: string }
 	| { readonly type: 'keepFile' | 'undoFile' | 'openFile'; readonly path: string }
 	| { readonly type: 'keepAll' | 'undoAll' | 'openAll' | 'commit' | 'mergeBack' | 'keepTried' | 'takeBack' }
 	/** A pick from the Try button's chevron menu. */
