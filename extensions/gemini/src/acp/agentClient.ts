@@ -303,9 +303,12 @@ export class AgentClient {
 	 * Starts a fresh session on the running agent; the old conversation is
 	 * gone for the agent too. Rejects with an `AgentError` when no session
 	 * opened; the old one is closed only once the new one is open, and is
-	 * never reopened after a restart.
+	 * never reopened after a restart. The new session opens in the mode this
+	 * one had, as the same chat carried on (Compact, Rewind, Pick Up, a Run's
+	 * next step); with `keepMode` false it opens in the agent's own default,
+	 * as a new chat does.
 	 */
-	async newSession(): Promise<void> {
+	async newSession(keepMode = true): Promise<void> {
 		const state = this._state;
 		if (state.kind !== 'ready' || this.runtime.state.kind !== 'ready') {
 			throw new Error('The agent is not ready.');
@@ -313,7 +316,7 @@ export class AgentClient {
 		const old = this.connection;
 		// Whatever happens next, the old session is not the one to go back to.
 		this.resumeSessionId = undefined;
-		const outcome = await this.openSession(false);
+		const outcome = await this.openSession(false, keepMode);
 		if (!outcome.opened) {
 			throw new AgentError(outcome.error ?? { kind: 'unknown', message: 'The agent could not start a new session.' });
 		}
@@ -645,7 +648,12 @@ export class AgentClient {
 		}
 	}
 
-	/** The session reopened after the agent restarts, such as to trust a folder, opens in the mode this one had. */
+	/**
+	 * The session that takes this one's place opens in the mode this one had: after the agent restarts
+	 * (such as to trust a folder), after its process ended, and when the chat moves to a new session
+	 * (Compact, Rewind, Pick Up). A chat in Plan would otherwise come back in the CLI's default mode,
+	 * with the picker still saying Plan until the next look.
+	 */
 	private keepModeAcrossRestart(): void {
 		const mode = this._settings.mode?.currentId;
 		if (mode && this._state.kind === 'ready') {
@@ -654,7 +662,10 @@ export class AgentClient {
 	}
 
 	/** Opens a session: with `resume`, the last one is reopened if the agent can, else a new one. */
-	private async openSession(resume: boolean): Promise<OpenOutcome> {
+	private async openSession(resume: boolean, keepMode = true): Promise<OpenOutcome> {
+		if (keepMode) {
+			this.keepModeAcrossRestart();
+		}
 		this.dropSession();
 		const generation = ++this.generation;
 		this.setState({ kind: 'connecting' });
@@ -917,6 +928,7 @@ export class AgentClient {
 	/** The process of its folder's own the session was open on ended, the shared one still running: it opens again (`retryOpen`). */
 	private onSessionEnded(sessionId: string): void {
 		if (this._state.kind === 'ready' && this._state.sessionId === sessionId) {
+			this.keepModeAcrossRestart();
 			this.dropSession();
 			this.failures++;
 			this.failedAt = Date.now();
@@ -929,6 +941,8 @@ export class AgentClient {
 	private dropSession(): void {
 		this.replay.end();
 		this.generation++;
+		// A mode that waited for the turn's end waited on this session; the next one opens in it (`keepModeAcrossRestart`).
+		this.deferredMode = undefined;
 		this.registration?.dispose();
 		this.registration = undefined;
 		this.connection = undefined;

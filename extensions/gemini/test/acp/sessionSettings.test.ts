@@ -196,9 +196,22 @@ describe('AgentClient session settings', () => {
 		await ready;
 		expect(client.settings.mode?.currentId).toBe('autoEdit');
 		ready = waitFor<AgentClientState>(client.onDidChangeState, s => s.kind === 'ready');
-		await client.newSession();
+		await client.newSession(false);
 		await ready;
 		expect(client.settings.mode?.currentId).toBe('default');
+	});
+
+	it('opens the session that takes this one\'s place in the mode this one had, and a new chat in the default', async () => {
+		const client = await start({ newSession });
+		await client.setMode('autoEdit');
+		const modes: (string | undefined)[] = [];
+		for (const open of [() => client.newSession(), () => client.loadSession('saved'), () => client.newSession(false)]) {
+			const ready = waitFor<AgentClientState>(client.onDidChangeState, s => s.kind === 'ready');
+			await open();
+			await ready;
+			modes.push(client.settings.mode?.currentId);
+		}
+		expect(modes).toEqual(['autoEdit', 'autoEdit', 'default']);
 	});
 
 	it('starts a new session on the same agent', async () => {

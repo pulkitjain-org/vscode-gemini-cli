@@ -302,7 +302,8 @@ const childWriteToolNames: readonly string[] = ['jira_add_comment', 'jira_assign
  */
 export function confirmToolGroups(): { server: string; tools: string[] }[] {
 	return [
-		{ server: teamToolsServerName, tools: teamWriteTools.map(tool => tool.name) },
+		// With the tools that run the project's code (a Snyk test runs its build tools).
+		{ server: teamToolsServerName, tools: teamTools.filter(tool => tool.write || tool.runsCode).map(tool => tool.name) },
 		{ server: 'jira', tools: ['jira_transition_issue', 'jira_add_worklog', 'jira_add_comment', 'jira_assign_issue'] },
 		{ server: 'gitlab', tools: ['create_merge_request', 'merge_merge_request', 'create_merge_request_note', 'create_merge_request_discussion_note', 'resolve_merge_request_thread', 'approve_merge_request'] },
 	];
@@ -314,12 +315,13 @@ export function isConfirmToolCall(request: { readonly toolCall: { readonly title
 }
 
 /** Every write among GeminiCode's own team tools, with the writes' names from a team's own servers. */
-const writeToolNames: readonly string[] = /* @__PURE__ */ (() => [...new Set([...teamTools.filter(tool => tool.write).map(tool => tool.name), ...confirmToolNames, ...childWriteToolNames])])();
+const writeToolNames: readonly string[] = /* @__PURE__ */ (() => [...new Set([...teamTools.filter(tool => tool.write || tool.runsCode).map(tool => tool.name), ...confirmToolNames, ...childWriteToolNames])])();
 
 /**
  * Whether a permission request is for a team tool that writes: a comment, a
  * reply, an assignment, or the confirm class. These ask in every mode, YOLO
- * included, since a write to a team's tools is never undone by Undo.
+ * included, since a write to a team's tools is never undone by Undo. So do
+ * the tools that run the project's code (a Snyk test), each time.
  */
 export function isTeamWriteToolCall(request: { readonly toolCall: { readonly title?: string | null } }): boolean {
 	return isCallOf(request, writeToolNames);
@@ -330,13 +332,20 @@ function isCallOf(request: { readonly toolCall: { readonly title?: string | null
 	return names.some(name => title === name || title.startsWith(`${name}(`));
 }
 
-/** The tools for the connected tools; with `readOnly`, only those that read; with `phase`, only that step's. */
+/**
+ * The tools for the connected tools; with `readOnly`, only those that read; with `phase`, only that step's.
+ * A read-only agent reviews a checkout nobody has trusted: a tool that runs the project's build tools there
+ * (a Snyk test) is no read.
+ */
 export function teamToolsFor(connected: ReadonlySet<TeamToolId>, readOnly = false, phase?: RunPhase): McpTool[] {
-	return teamTools.filter(tool => connected.has(tool.tool) && !(readOnly && tool.write) && (!phase || phaseAllows(phase, tool))).map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+	return teamTools.filter(tool => connected.has(tool.tool) && !(readOnly && (tool.write || tool.runsCode)) && (!phase || phaseAllows(phase, tool))).map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
 }
 
 /** What a read-only agent gets when it asks for a write. */
 export const readOnlyRefusal = 'Your team tools only read here: you are reviewing, and the user posts what you found from the Review page. Put it in your reply instead.';
+
+/** What a read-only agent gets when it asks for a tool that runs the project's code. */
+export const readOnlyRunRefusal = 'This tool runs the project\'s build tools, and you are reviewing a checkout that has not been trusted: it is not run here. Say in your reply that the user can run it from their own folder.';
 
 /**
  * A tool's answer, with the id the remote gave back for a write, which the
@@ -472,8 +481,8 @@ export async function callTeamTool(context: TeamToolContext, agent: string, name
 	if (!tool) {
 		return fail(`No tool named ${name}.`);
 	}
-	if (tool.write && context.readOnly?.(agent)) {
-		return fail(readOnlyRefusal);
+	if ((tool.write || tool.runsCode) && context.readOnly?.(agent)) {
+		return fail(tool.write ? readOnlyRefusal : readOnlyRunRefusal);
 	}
 	const phase = context.phase?.(agent);
 	if (phase && !phaseAllows(phase, tool)) {

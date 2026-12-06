@@ -156,6 +156,77 @@ describe('PermissionBroker', () => {
 		broker.cancelAll();
 	});
 
+	it('answers nothing that always asks from what the session allowed, and offers no session allowance for it', async () => {
+		const broker = new PermissionBroker();
+		// As a contained agent's session: every shell request is the sandbox asking for more.
+		let contained = false;
+		broker.alwaysAsks = r => r.toolCall.title === 'jira_add_comment(PROJ-1)' || (contained && r.toolCall.kind === 'execute');
+		const allowForSession = async (asked: acp.RequestPermissionRequest) => {
+			const answer = broker.request(asked);
+			broker.select(broker.pendingPermissions[0].id, 'proceed_always');
+			return (await answer).outcome;
+		};
+		await allowForSession(shell('npm test'));
+		contained = true;
+		void broker.request(shell('npm test -- --watch'));
+		void broker.request({ ...request, toolCall: { toolCallId: 'comment', title: 'jira_add_comment(PROJ-1)' } });
+		expect(broker.pendingPermissions.map(p => ({ title: p.request.toolCall.title, options: p.request.options.map(o => o.optionId) }))).toEqual([
+			{ title: 'npm test -- --watch', options: ['proceed_once', 'cancel'] },
+			{ title: 'jira_add_comment(PROJ-1)', options: ['proceed_once', 'cancel'] },
+		]);
+		// A switch to YOLO answers neither: YOLO itself would have asked.
+		broker.allowPending();
+		expect(broker.pendingPermissions).toHaveLength(2);
+		broker.cancelAll();
+	});
+
+	it('asks for an edit to a file that decides what runs next, whatever edits the session allowed', async () => {
+		const broker = new PermissionBroker();
+		const edit = (file: string): acp.RequestPermissionRequest => ({ ...request, toolCall: { toolCallId: file, title: `Writing to ${file}`, kind: 'edit', locations: [{ path: `/work/app/${file}` }] } });
+		const first = broker.request(edit('src/a.ts'));
+		broker.select(broker.pendingPermissions[0].id, 'proceed_always');
+		await first;
+		const plain = await broker.request(edit('src/b.ts'));
+		void broker.request(edit('package.json'));
+		void broker.request(edit('.git/hooks/pre-commit'));
+		void broker.request({ ...request, toolCall: { toolCallId: 'diff', title: 'Edit', kind: 'edit', content: [{ type: 'diff', path: '/work/app/.vscode/tasks.json', oldText: null, newText: '{}' }] } });
+		expect({ plain: plain.outcome, asking: broker.pendingPermissions.map(p => [p.request.toolCall.toolCallId, p.request.options.map(o => o.optionId)]) }).toEqual({
+			plain: { outcome: 'selected', optionId: 'proceed_once' },
+			asking: [['package.json', ['proceed_once', 'cancel']], ['.git/hooks/pre-commit', ['proceed_once', 'cancel']], ['diff', ['proceed_once', 'cancel']]],
+		});
+		broker.cancelAll();
+	});
+
+	it('forgets everything a session allowed when it ends, unless the work moves on to another session', async () => {
+		const broker = new PermissionBroker();
+		const allow = async () => {
+			for (const asked of [shell('npm test'), { ...request, toolCall: { toolCallId: 'e', title: 'Writing to a.ts', kind: 'edit' as const } }]) {
+				const answer = broker.request(asked);
+				broker.select(broker.pendingPermissions[0].id, 'proceed_always');
+				await answer;
+			}
+		};
+		await allow();
+		broker.approvals.keep = true;
+		broker.endSession();
+		const kept = { prefixes: broker.approvals.approved, others: broker.allowedForSession };
+		broker.approvals.keep = false;
+		broker.endSession();
+		const ended = { prefixes: broker.approvals.approved, others: broker.allowedForSession };
+		await allow();
+		broker.forgetAllowed('edit');
+		const forgotOne = broker.allowedForSession;
+		broker.approvals.keep = true;
+		broker.forgetAll();
+		expect({ kept, ended, forgotOne, forgotAll: { prefixes: broker.approvals.approved, others: broker.allowedForSession }, keep: broker.approvals.keep }).toEqual({
+			kept: { prefixes: ['npm test'], others: ['edit'] },
+			ended: { prefixes: [], others: [] },
+			forgotOne: [],
+			forgotAll: { prefixes: [], others: [] },
+			keep: true,
+		});
+	});
+
 	it('answers every open request with cancelled when the turn stops', async () => {
 		const broker = new PermissionBroker();
 		const answers = Promise.all([broker.request(request), broker.request(request)]);

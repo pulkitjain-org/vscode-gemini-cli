@@ -74,27 +74,37 @@ export class ChatPermissions {
 	/** Lists the shell command prefixes allowed for this session, to forget some or all of them. */
 	async manageApprovals(): Promise<void> {
 		const approvals = this.broker.approvals;
-		if (!approvals.approved.length) {
+		// Besides shell prefixes: every edit, or the one tool or skill a card named.
+		const others = this.broker.allowedForSession.map(key => ({ key, label: key === 'edit' ? vscode.l10n.t("Edits to files") : key.slice(key.indexOf(':') + 1) }));
+		if (!approvals.approved.length && !others.length) {
 			void vscode.window.showInformationMessage(vscode.l10n.t("No commands are allowed for this session. Choose \"Allow for this session\" on a shell command to stop being asked about commands that start with its prefix, such as npx vitest."));
 			return;
 		}
 		const forgetAll: vscode.QuickPickItem = { label: vscode.l10n.t("Forget All"), alwaysShow: true };
 		const picks = await vscode.window.showQuickPick<vscode.QuickPickItem>([
 			...approvals.approved.map(prefix => ({ label: prefix })),
+			...others.map(other => ({ label: other.label, description: vscode.l10n.t("not a shell command") })),
 			{ label: '', kind: vscode.QuickPickItemKind.Separator },
 			forgetAll,
 		], {
 			canPickMany: true,
 			title: vscode.l10n.t("Allowed for This Session"),
-			placeHolder: vscode.l10n.t("Pick command prefixes to forget; the agent asks again before running commands that start with them"),
+			placeHolder: vscode.l10n.t("Pick what to forget; the agent asks again before it runs a command that starts with a prefix, or does what else is listed"),
 		});
 		if (!picks?.length) {
 			return;
 		}
 		if (picks.includes(forgetAll)) {
-			approvals.clear();
+			this.broker.forgetAll();
 		} else {
-			picks.forEach(pick => approvals.forget(pick.label));
+			for (const pick of picks) {
+				const other = pick.description ? others.find(each => each.label === pick.label) : undefined;
+				if (other) {
+					this.broker.forgetAllowed(other.key);
+				} else {
+					approvals.forget(pick.label);
+				}
+			}
 		}
 	}
 

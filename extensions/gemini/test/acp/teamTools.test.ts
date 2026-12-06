@@ -252,7 +252,7 @@ describe('geminicode-tools server', () => {
 		expect(teamWriteTools.filter(t => !teamConfirmTools.includes(t)).map(t => t.name)).toEqual(['jira_comment', 'jira_assign', 'gitlab_reply']);
 		// The tool policy names every write, not only the confirm class: in YOLO the CLI runs an MCP tool it has no ask rule for without a request.
 		expect(confirmToolGroups()).toEqual([
-			{ server: 'geminicode-tools', tools: ['jira_comment', 'jira_transition', 'jira_log_time', 'jira_assign', 'gitlab_create_mr', 'gitlab_reply', 'gitlab_merge'] },
+			{ server: 'geminicode-tools', tools: ['jira_comment', 'jira_transition', 'jira_log_time', 'jira_assign', 'gitlab_create_mr', 'gitlab_reply', 'gitlab_merge', 'snyk_test', 'snyk_code_test'] },
 			{ server: 'jira', tools: ['jira_transition_issue', 'jira_add_worklog', 'jira_add_comment', 'jira_assign_issue'] },
 			{ server: 'gitlab', tools: ['create_merge_request', 'merge_merge_request', 'create_merge_request_note', 'create_merge_request_discussion_note', 'resolve_merge_request_thread', 'approve_merge_request'] },
 		]);
@@ -261,6 +261,29 @@ describe('geminicode-tools server', () => {
 		expect(teamReadTools).toHaveLength(13);
 		expect(teamReadTools.map(t => t.name)).not.toContain('snyk_test');
 		expect(teamToolsFor(new Set())).toEqual([]);
+	});
+
+	it('neither offers nor runs Snyk\'s tests for a read-only reviewer, whose checkout nobody has trusted', async () => {
+		const ran: string[] = [];
+		const snyk = new SnykCli('snyk', async (_file, args) => {
+			ran.push(args.join(' '));
+			return { code: 0, stdout: '{"vulnerabilities":[],"ok":true}', stderr: '' };
+		}, async () => undefined);
+		const context: TeamToolContext = { connected: () => new Set(['snyk']), connectors: () => ({ snyk }), folder: () => '/work/app', defaults: async () => ({}), readOnly: () => true };
+		const answers = [await callTeamTool(context, 'reviewer', 'snyk_test', {}), await callTeamTool(context, 'reviewer', 'snyk_code_test', {})];
+		expect({
+			offered: teamToolsFor(new Set(['snyk']), true).map(tool => tool.name),
+			offeredOtherwise: teamToolsFor(new Set(['snyk'])).map(tool => tool.name),
+			errors: answers.map(answer => answer.isError),
+			text: answers[0].content[0],
+			ran,
+		}).toEqual({
+			offered: [],
+			offeredOtherwise: ['snyk_test', 'snyk_code_test'],
+			errors: [true, true],
+			text: { type: 'text', text: expect.stringMatching(/has not been trusted/) },
+			ran: [],
+		});
 	});
 
 	it('refuses Snyk\'s tests when shell commands are off, since they run the project\'s build tools', async () => {

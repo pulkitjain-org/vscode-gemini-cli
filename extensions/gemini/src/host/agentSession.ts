@@ -46,6 +46,10 @@ export class AgentSession implements ChatHost, vscode.Disposable {
 		/** Whether the agent is contained (containment.ts): its shell requests then ask in YOLO too. */
 		contained?: () => boolean,
 	) {
+		// A contained session's shell requests are the ones that want out of the sandbox: nothing answers them for the user,
+		// neither YOLO (the client) nor what the session allowed (the broker). Nor a write to a team's tools.
+		const alwaysAsks = (params: acp.RequestPermissionRequest) => isTeamWriteToolCall(params) || (!!contained?.() && asksWhenContained(params));
+		this.permissions.alwaysAsks = alwaysAsks;
 		const ownFiles = isInWorkspace(folder) ? undefined : createFileHandlers(new WorkspaceFileSystem(), () => agentFileAccessPolicy(folder), (...args) => service.writeGuard?.(...args));
 		this.client = new AgentClient(service.runtime, {
 			cwd: folder,
@@ -56,8 +60,7 @@ export class AgentSession implements ChatHost, vscode.Disposable {
 			preferredModel: preferredModel ?? sessionModel,
 			modelList: sessionModelList,
 			isModeAllowed: modeId => isModeAllowed(getApprovalPolicy(), modeId),
-			// A contained session's shell requests are the ones that want out of the sandbox: YOLO does not answer them.
-			alwaysAsks: params => isTeamWriteToolCall(params) || (!!contained?.() && asksWhenContained(params)),
+			alwaysAsks,
 			onDidWriteFile: filePath => this.permissions.approvals.noteWrite(filePath),
 			requestPermission: params => this.permissions.request(params),
 			// A folder outside this window's workspace is the agent's only root.
@@ -74,8 +77,8 @@ export class AgentSession implements ChatHost, vscode.Disposable {
 				// A request from a session that is gone can no longer be answered.
 				if (state.kind !== 'ready') {
 					this.permissions.cancelAll();
-					// Session approvals end with the session.
-					this.permissions.approvals.clear();
+					// What the session allowed ends with it.
+					this.permissions.endSession();
 				}
 				fire();
 			}),
