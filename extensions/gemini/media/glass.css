@@ -54,7 +54,6 @@ body.vscode-high-contrast-light {
 
 /* ---- Surfaces: the rim on the top hairline. */
 
-.card,
 .dash-card,
 .dash-setup,
 .settings .rows,
@@ -114,6 +113,20 @@ button.primary,
 .plus-button:hover,
 .plus-button[aria-expanded="true"] {
 	background: var(--gemini-glass-fill-strong);
+}
+
+/* The status line's main action stays the accent when pointed at, a shade lighter, as the primary button does. */
+.status-action:first-of-type:hover {
+	background: var(--vscode-button-hoverBackground, var(--gemini-accent));
+}
+
+/* Pressed: after the hovered fills above, so a click shows the moment it lands, before the extension answers. */
+:is(.secondary, .quiet, .icon-button):active:not(:disabled) {
+	background: var(--gc-pressed);
+}
+
+button.primary:active:not(:disabled) {
+	background: var(--gc-pressed-accent);
 }
 
 /* Latest floats over the chat's text, so it is opaque glass, like a pop-up. */
@@ -190,20 +203,24 @@ button.primary,
 
 /* ---- Fields: glass wells, an accent ring on focus. */
 
+.field,
 .new-thread-input,
 .field-box,
 .flow-input,
+.index-input,
 .audit-select,
 .dash-list-filter,
-.dash-comment-editor {
+.dash-comment-editor,
+.settings .setting-field,
+.settings .setting-list input,
+.review-link-box input,
+.evidence-controls :is(input, select) {
 	border-color: var(--gemini-glass-edge);
 	background: var(--gemini-glass-fill);
 }
 
-.new-thread-input:focus,
+/* A field is ringed by tokens.css; a box around a field shows the same ring for it. */
 .field-box:focus-within,
-.flow-input:focus,
-.dash-list-filter:focus,
 .dash-comment-editor:focus-within {
 	border-color: var(--vscode-focusBorder);
 	outline: none;

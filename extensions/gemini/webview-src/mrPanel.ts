@@ -25,9 +25,9 @@ export function renderTeam(view: ChangesTeamView, post: (message: FromChangesTea
 	const mr = view.mr;
 	if (view.notice) {
 		// The last read failed: say so above what was read before, with the way to read again.
-		const banner = el('div', 'flow-banner warn');
+		const banner = el('div', 'banner warn');
 		banner.setAttribute('role', 'status');
-		const text = el('span', 'grow', view.notice.text);
+		const text = el('span', 'banner-text', view.notice.text);
 		if (view.notice.detail) {
 			setTip(text, view.notice.detail);
 		}
@@ -205,7 +205,8 @@ function renderMerge(card: HTMLElement, merge: NonNullable<NonNullable<ChangesTe
 	const syncRequest = () => {
 		const lines = [`PUT ${merge.request.path}  sha=${merge.request.sha}  squash=${squash.checked}  should_remove_source_branch=${removeSourceBranch.checked}`];
 		if (merge.moveTicket && moveTicket?.checked) {
-			lines.push(`then POST /issue/${merge.moveTicket.key}/transitions (Done)`);
+			// The requests as they are sent, one per line in order: no words of the app's own, so nothing here needs translating.
+			lines.push(`POST /issue/${merge.moveTicket.key}/transitions`);
 		}
 		request.textContent = lines.join('\n');
 	};

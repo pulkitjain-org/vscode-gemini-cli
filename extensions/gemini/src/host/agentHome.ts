@@ -768,7 +768,7 @@ export class AgentHome implements vscode.Disposable {
 			calloutCaution: vscode.l10n.t("Caution"),
 			subtitle: vscode.l10n.t("Describe the task. A new agent starts on it right away, and you can start more while it works."),
 			placeholder: vscode.l10n.t("Fix the rounding in the cart total and add a test"),
-			start: vscode.l10n.t("Start agent"),
+			start: vscode.l10n.t("Start Agent"),
 			startAs: vscode.l10n.t("Where the agent works"),
 			startHere: vscode.l10n.t("Here"),
 			startHereHint: vscode.l10n.t("Works in this folder, on your current branch."),

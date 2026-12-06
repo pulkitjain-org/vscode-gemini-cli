@@ -26,7 +26,7 @@ export interface TroubleshootContext {
 export function registerTroubleshoot(context: TroubleshootContext): vscode.Disposable {
 	return vscode.commands.registerCommand(troubleshootCommand, async () => {
 		const items: (vscode.QuickPickItem & { readonly command: string })[] = [
-			{ label: context.stopped() ? vscode.l10n.t("$(play) Start agent") : vscode.l10n.t("$(debug-restart) Restart agent"), command: 'gemini.restartAgent' },
+			{ label: context.stopped() ? vscode.l10n.t("$(play) Start Agent") : vscode.l10n.t("$(debug-restart) Restart Agent"), command: 'gemini.restartAgent' },
 			{ label: vscode.l10n.t("$(account) Sign in with Google"), description: context.account(), command: 'gemini.signIn' },
 			{ label: vscode.l10n.t("$(terminal) Complete setup in terminal"), command: 'gemini.completeSetupInTerminal' },
 			{ label: vscode.l10n.t("$(project) Set Google Cloud project ID"), description: context.project(), command: 'gemini.setProjectId' },

@@ -41,3 +41,5 @@ export { cleanupRefusal, cleanupWorktrees, rememberLeftover, retryLeftovers } fr
 export { cleanUp } from './host/storageSection';
 // What holds a contained agent to its copy between sessions and turns: loaded with the first contained agent.
 export { ContainedGuard } from './host/agents/containedGuard';
+// The merge request panel of the Changes panel: loaded the first time it is drawn with GitLab or a checks server connected.
+export { MrPanel } from './host/mrPanel';

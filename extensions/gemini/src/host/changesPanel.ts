@@ -69,11 +69,17 @@ export class ChangesPanel implements vscode.WebviewViewProvider, vscode.Disposab
 		);
 	}
 
-	set team(panel: MrPanel | undefined) {
-		this.mrPanel = panel;
-		if (panel) {
+	/** Where the merge request panel comes from: it is made the first time a team connection gives it something to show. */
+	team: (() => MrPanel | undefined) | undefined;
+
+	/** The merge request panel, listened to from the first time it exists. */
+	private teamPanel(): MrPanel | undefined {
+		const panel = this.team?.();
+		if (panel && panel !== this.mrPanel) {
+			this.mrPanel = panel;
 			this.disposables.push(panel.onDidChange(() => this.schedule(0)));
 		}
+		return panel;
 	}
 
 	show(source: ChangesSource | undefined): void {
@@ -195,7 +201,7 @@ export class ChangesPanel implements vscode.WebviewViewProvider, vscode.Disposab
 			}
 		}
 		const busy = source.busy();
-		const team = this.mrPanel?.view(source);
+		const team = this.teamPanel()?.view(source);
 		const verify = source.verify?.();
 		const run = source.run?.();
 		return {
@@ -217,7 +223,7 @@ export class ChangesPanel implements vscode.WebviewViewProvider, vscode.Disposab
 				this.schedule(0);
 				return;
 			case 'team':
-				return source && this.mrPanel?.act(source, message as FromChangesTeam);
+				return source && this.teamPanel()?.act(source, message as FromChangesTeam);
 			case 'verify':
 				return source?.verifyAct?.(message.action);
 		}

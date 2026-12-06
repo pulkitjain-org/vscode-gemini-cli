@@ -10,6 +10,7 @@ import { googleAccountsPath, readActiveAccount } from '../acp/accounts';
 import { CliResolution } from '../acp/cliResolution';
 import { cliDocsUrl } from '../acp/helpLinks';
 import type { ModelQuota } from '../acp/directRequest';
+import type { ProjectIdSource } from '../acp/projectId';
 import { AgentStatus } from '../acp/status';
 import { AgentService } from './agentService';
 import type { AuditLog } from '../acp/auditLog';
@@ -177,7 +178,7 @@ export class GeminiStatusBar implements vscode.Disposable {
 		if (status.agentVersion) {
 			this.cli = `${status.agentName ?? 'gemini'} ${status.agentVersion}`;
 		}
-		const { icon, label } = describePhase(status);
+		const { icon, label, state } = describePhase(status);
 		// Near a limit, the most used model's share shows in the bar itself.
 		const top = this.usage?.[0];
 		const nearLimit = status.phase === 'ready' && top && top.used >= nearLimitShare ? ` ${Math.round(top.used * 100)}%` : '';
@@ -188,12 +189,12 @@ export class GeminiStatusBar implements vscode.Disposable {
 
 		const project = getProjectSettings().resolved;
 		const tooltip = new vscode.MarkdownString(undefined, true);
-		tooltip.appendMarkdown(`**${vscode.l10n.t("Gemini")}**: ${escapeMarkdown(label)}\n\n`);
+		tooltip.appendMarkdown(`**${vscode.l10n.t("Gemini")}**: ${escapeMarkdown(state)}\n\n`);
 		if (status.phase === 'error' && status.error) {
 			tooltip.appendMarkdown(`${escapeMarkdown(status.error.message)}\n\n`);
 		}
 		tooltip.appendMarkdown(`${vscode.l10n.t("Account")}: ${escapeMarkdown(this.account ?? vscode.l10n.t("not signed in"))}  \n`);
-		tooltip.appendMarkdown(`${vscode.l10n.t("Google Cloud Project ID")}: ${escapeMarkdown(project ? `${project.projectId} (${project.source})` : vscode.l10n.t("not set"))}  \n`);
+		tooltip.appendMarkdown(`${vscode.l10n.t("Google Cloud Project ID")}: ${escapeMarkdown(project ? describeProject(project.projectId, project.source) : vscode.l10n.t("not set"))}  \n`);
 		tooltip.appendMarkdown(`${vscode.l10n.t("CLI")}: ${escapeMarkdown(this.cli ?? vscode.l10n.t("unknown until the agent starts"))}${escapeMarkdown(describeCliSource(this.service.cli))}`);
 		if (this.usage?.length) {
 			tooltip.appendMarkdown(`\n\n**${vscode.l10n.t("Today's use")}**  \n`);
@@ -242,7 +243,7 @@ export class GeminiStatusBar implements vscode.Disposable {
 			{ label: vscode.l10n.t("$(book) Gemini CLI Docs"), run: () => void vscode.env.openExternal(vscode.Uri.parse(cliDocsUrl)) },
 			{ label: vscode.l10n.t("$(report) Report a Problem"), detail: vscode.l10n.t("A report with the versions, the last failed turn and the recent log, for you to read over and paste"), command: reportProblemCommand },
 		];
-		const picked = await vscode.window.showQuickPick(items, { title: vscode.l10n.t("Gemini: {0}", describePhase(status).label) });
+		const picked = await vscode.window.showQuickPick(items, { title: describePhase(status).label });
 		if (picked?.run) {
 			picked.run();
 		} else if (picked?.command) {
@@ -299,13 +300,28 @@ function describeQuota(quota: ModelQuota, now: number): string {
 	return `${used}, ${hours ? vscode.l10n.t("resets in {0}h", hours) : vscode.l10n.t("resets in {0}m", Math.max(1, Math.round(reset / 60_000)))}`;
 }
 
-function describePhase(status: AgentStatus): { icon: string; label: string } {
-	switch (status.phase) {
-		case 'stopped': return { icon: '$(circle-outline)', label: vscode.l10n.t("Gemini") };
-		case 'starting': return { icon: '$(loading~spin)', label: vscode.l10n.t("Gemini: starting") };
-		case 'restarting': return { icon: '$(loading~spin)', label: vscode.l10n.t("Gemini: restarting ({0})", status.restartAttempt ?? 1) };
-		case 'ready': return { icon: '$(sparkle)', label: vscode.l10n.t("Gemini: ready") };
-		case 'error': return { icon: '$(error)', label: vscode.l10n.t("Gemini: needs attention") };
+/** The agent's state in a word, and the bar's label, which says "Gemini" once. The tooltip and the menu use these as they are. */
+function describePhase(status: AgentStatus): { icon: string; label: string; state: string } {
+	const [icon, state] = ((): [string, string] => {
+		switch (status.phase) {
+			case 'stopped': return ['$(circle-outline)', vscode.l10n.t("stopped")];
+			case 'starting': return ['$(loading~spin)', vscode.l10n.t("starting")];
+			case 'restarting': return ['$(loading~spin)', vscode.l10n.t("restarting ({0})", status.restartAttempt ?? 1)];
+			case 'ready': return ['$(sparkle)', vscode.l10n.t("ready")];
+			case 'error': return ['$(error)', vscode.l10n.t("needs attention")];
+		}
+	})();
+	// A stopped agent shows as the name alone in the bar, as before.
+	return { icon, state, label: status.phase === 'stopped' ? vscode.l10n.t("Gemini") : vscode.l10n.t("Gemini: {0}", state) };
+}
+
+/** "acme-dev (set by your organisation)": the project and where its ID comes from, in words. */
+function describeProject(projectId: string, source: ProjectIdSource): string {
+	switch (source) {
+		case 'workspace': return vscode.l10n.t("{0} (set for this workspace)", projectId);
+		case 'user': return vscode.l10n.t("{0} (set in your settings)", projectId);
+		case 'org': return vscode.l10n.t("{0} (set by your organisation)", projectId);
+		case 'env': return vscode.l10n.t("{0} (from your environment)", projectId);
 	}
 }
 

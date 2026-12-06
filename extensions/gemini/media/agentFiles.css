@@ -165,10 +165,10 @@ button.files-row:focus-visible {
 	flex: 0 1 auto;
 	min-width: 0;
 	overflow: hidden;
-	padding: 1px 6px;
+	padding: 1px 8px;
 	border: 1px solid var(--gemini-border-strong);
 	border-radius: var(--gc-radius-pill);
-	font-size: 0.85em;
+	font-size: var(--gc-text-sm);
 	color: var(--gemini-muted);
 	white-space: nowrap;
 	text-overflow: ellipsis;

@@ -44,7 +44,7 @@
 
 .connections .tool-row .row-title {
 	flex-wrap: wrap;
-	gap: 6px 8px;
+	gap: 8px 8px;
 }
 
 .connections .tool-row .row-detail + .row-detail {
@@ -74,7 +74,7 @@
 
 .site-row .row-title {
 	flex-wrap: wrap;
-	gap: 6px 8px;
+	gap: 8px 8px;
 }
 
 /* Confluence's Connect dialog: one choice per Jira site. */
@@ -87,7 +87,7 @@
 .choice {
 	display: flex;
 	align-items: flex-start;
-	gap: 10px;
+	gap: 8px;
 	padding: 8px 12px;
 	border: 1px solid var(--gemini-border);
 	border-radius: var(--gemini-radius-small);
@@ -100,13 +100,12 @@
 }
 
 .choice.off {
-	opacity: 0.6;
+	opacity: 0.5;
 	cursor: default;
 }
 
 .choice input {
 	margin: 4px 0 0;
-	accent-color: var(--gemini-accent);
 }
 
 .choice-text {
@@ -164,7 +163,7 @@
 	display: flex;
 	flex: none;
 	align-items: center;
-	gap: 6px;
+	gap: 8px;
 }
 
 /* The quiet button and the state pill are tokens.css's. */
@@ -266,7 +265,7 @@
 .field-box {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 8px;
 	margin-top: 4px;
 	padding: 0 8px 0 8px;
 	border: 1px solid var(--gemini-border-strong);
@@ -294,7 +293,7 @@
 
 .dialog-result {
 	display: flex;
-	gap: 6px;
+	gap: 8px;
 	min-height: 18px;
 	margin-top: -8px;
 }

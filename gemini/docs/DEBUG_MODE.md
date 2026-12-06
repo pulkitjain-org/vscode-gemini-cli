@@ -60,7 +60,7 @@ Non-goals:
 | --- | --- |
 | The chat's **+** menu | **Debug with Gemini**, in every chat but a project coordinator's. |
 | An agent's menu in the Agents view | **Debug with Gemini** (`gemini.debug.start`). |
-| A failed or errored test in the Testing view | **Ask Gemini why** (`gemini.debug.askWhy`) on the test's context menu: the test's name and file become the bug report, and the agent is told to use the test as the reproduction. |
+| A failed or errored test in the Testing view | **Ask Gemini Why** (`gemini.debug.askWhy`) on the test's context menu: the test's name and file become the bug report, and the agent is told to use the test as the reproduction. |
 
 The commands are `gemini.debug.start`, `gemini.debug.askWhy`, `gemini.debug.stop` and `gemini.debug.showEvidence`, hidden from the Command Palette. **Debug with Gemini** asks for the bug in an input box ("Describe the bug: what you did, what you expected, what happened."), opens the agent and sends the report as its next message.
 

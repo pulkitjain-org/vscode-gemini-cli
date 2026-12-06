@@ -13,7 +13,7 @@
 
 import type { FromWebview } from '../src/host/chatProtocol';
 import type { DebugAction, DebugBarView, DebugCardView, DebugPointView } from '../src/host/debug/debugProtocol';
-import { button, el, icon } from './panelDom';
+import { button, el, icon, keepFocus } from './panelDom';
 
 export interface DebugCardDeps {
 	/** The element the bar goes after: the queue strip. */
@@ -57,7 +57,9 @@ export function renderDebug(view: DebugBarView | undefined, d: DebugCardDeps, no
 	const s = view.strings;
 	const send = (action: DebugAction, arg?: string) => d.post({ type: 'debugAction', action, ...arg ? { arg } : {} });
 	const act = (label: string, action: DebugAction, iconName?: string, tip?: string, arg?: string, className = 'secondary') => {
-		const node = button(`debug-button ${className}`, label, () => send(action, arg), iconName);
+		// The shared buttons (tokens.css); the key keeps keyboard focus on the same action when the bar is drawn again.
+		const node = button(className, label, () => send(action, arg), iconName);
+		node.dataset.focusKey = `${action}:${arg ?? ''}`;
 		if (tip) {
 			d.setTip(node, tip);
 		}
@@ -85,6 +87,7 @@ export function renderDebug(view: DebugBarView | undefined, d: DebugCardDeps, no
 		head.append(title, phases);
 		const line = el('div', 'debug-line');
 		const summary = button('debug-summary', view.summary, () => send('evidence'));
+		summary.dataset.focusKey = 'summary';
 		d.setTip(summary, s.evidenceTip);
 		line.append(summary, el('span', 'debug-spacer'),
 			act(view.folded ? s.showPoints : s.hidePoints, 'fold', view.folded ? 'chevron-down' : 'chevron-up'),
@@ -102,7 +105,8 @@ export function renderDebug(view: DebugBarView | undefined, d: DebugCardDeps, no
 	if (view.card) {
 		parts.push(card(view.card, view, act));
 	}
-	bar.replaceChildren(...parts);
+	const drawn = bar;
+	keepFocus(drawn, () => drawn.replaceChildren(...parts));
 	return bar;
 }
 
@@ -114,15 +118,20 @@ function unfolded(view: DebugBarView, act: (label: string, action: DebugAction, 
 	for (const point of view.points) {
 		const row = el('li', 'debug-point');
 		const where = button('debug-where', point.where, () => send('openPoint', point.id), kindIcon(point.kind));
+		// The icon and its tip say which kind of point it is; screen readers get it as the button's description.
 		d.setTip(where, point.kindLabel);
-		row.append(el('span', 'debug-id', point.id), where, el('span', 'debug-hypothesis', point.hypothesis), el('span', 'debug-kind', point.kindLabel), el('span', 'debug-hits', point.hits),
-			act(s.remove, 'removePoint', undefined, s.removeTip, point.id, 'link'));
+		where.setAttribute('aria-description', point.kindLabel);
+		where.dataset.focusKey = `openPoint:${point.id}`;
+		const remove = act(s.remove, 'removePoint', undefined, s.removeTip, point.id, 'link-button');
+		// With a point gone, focus goes to the next point's Remove.
+		remove.dataset.focusGroup = 'removePoint';
+		row.append(el('span', 'debug-id', point.id), where, el('span', 'debug-hits', point.hits), remove, el('span', 'debug-hypothesis', point.hypothesis));
 		list.append(row);
 	}
 	body.append(view.points.length ? list : el('p', 'debug-empty', s.noPoints));
 	if (view.logFile) {
 		const log = el('div', 'debug-log');
-		log.append(icon('file'), el('span', undefined, `${s.logFile}: ${view.logFile}`), act(s.stopLog, 'stopLog', undefined, undefined, undefined, 'link'));
+		log.append(icon('file'), el('span', undefined, `${s.logFile}: ${view.logFile}`), act(s.stopLog, 'stopLog', undefined, undefined, undefined, 'link-button'));
 		body.append(log);
 	}
 	const actions = el('div', 'debug-actions');
@@ -168,7 +177,9 @@ function card(view: DebugCardView, bar: DebugBarView, act: (label: string, actio
 				tr.append(el('td', 'debug-id', row.point), el('td', undefined, row.where), el('td', undefined, row.before), el('td', undefined, row.changed ? row.after : `${row.after} (${s.same})`));
 				table.append(tr);
 			}
-			node.append(table);
+			const box = el('div', 'debug-compare-box');
+			box.append(table);
+			node.append(box);
 			if (view.note) {
 				node.append(el('div', 'debug-status', view.note));
 			}
@@ -186,7 +197,7 @@ function card(view: DebugCardView, bar: DebugBarView, act: (label: string, actio
 			view.lines.forEach(line => node.append(el('div', 'debug-status', line)));
 			for (const left of view.left) {
 				const row = el('div', 'debug-left');
-				row.append(el('span', undefined, left.text), act(s.showDiff, 'showDiff', undefined, undefined, left.id, 'link'), act(s.removeAnyway, 'removeAnyway', undefined, undefined, left.id, 'link'), act(s.keep, 'keepRegion', undefined, undefined, left.id, 'link'));
+				row.append(el('span', undefined, left.text), act(s.showDiff, 'showDiff', undefined, undefined, left.id, 'link-button'), act(s.removeAnyway, 'removeAnyway', undefined, undefined, left.id, 'link-button'), act(s.keep, 'keepRegion', undefined, undefined, left.id, 'link-button'));
 				node.append(row);
 				if (left.diff) {
 					node.append(el('pre', 'debug-diff', left.diff));

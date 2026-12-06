@@ -17,7 +17,7 @@ In the Agents layout the top of the window is a single row: the Home button, the
 
 **Home** is where you start agents and see what needs you. It opens when no tab is open in the Agents layout, and in front of your restored tabs each time GeminiCode starts. It greets you, and below that come one composer and a few cards.
 
-To start an agent, describe the task and press Return (or **Start agent**). You can also paste a Jira, GitLab or Figma link as the task. Under the task, choose where the agent works:
+To start an agent, describe the task and press Return (or **Start Agent**). You can also paste a Jira, GitLab or Figma link as the task. Under the task, choose where the agent works:
 
 - **Here**: in this folder, on your current branch.
 - **On a branch**: a new branch in its own copy of the repository (see [Agents on their own branch](#agents-on-their-own-branch)).
@@ -62,11 +62,11 @@ The Agents pane lists your agents under the folder each works in. A folder's pro
 
 A row has a mark only when the agent is busy or wants you: a spinner while it works, a yellow dot when it needs you, a green dot when it has finished and you haven't looked yet, and a red dot when something went wrong. An agent with nothing to tell you has no mark, so the quiet ones stay out of your way. On the right the row shows how long the current turn has run, "needs you", the lines the agent added, or when it was last active. Point at a row to see its state, its changes, and its branch and folder.
 
-Click an agent to show it. Agents you click share one tab: the next agent you click takes its place there, and the one it showed carries on with its turn. An agent gets a tab of its own once you send it a message, or when you choose **Keep in own tab** in the tab's title bar or under **More** in the row's right-click menu.
+Click an agent to show it. Agents you click share one tab: the next agent you click takes its place there, and the one it showed carries on with its turn. An agent gets a tab of its own once you send it a message, or when you choose **Keep in Own Tab** in the tab's title bar or under **More** in the row's right-click menu.
 
 Each agent's tab shows the same: a spinner while it works, an amber dot when it needs you, a red mark when something went wrong, a tick when it has finished, and how many lines it has added and removed.
 
-Hovering over a row shows buttons for **Open Changes**, **Fork Agent**, **Preview in Workspace** (on its own branch) and **Stop Agent** (while it works). The row's right-click menu has **Open Agent**, **Rename...**, **Fork Agent**, **Stop Agent**, **More** and **Remove Agent** (**Remove Project** on a project's row; see [Remove a project](projects.md#remove-a-project)). **More** holds the rest: **Open Changes**, **Merge into Your Branch**, **Preview in Workspace**, **Stop Preview**, **Move to its own branch**, **Open Terminal**, **Open Chat as Markdown** and **Keep in own tab**, and for a project **New Thread** and **Project Settings**. A folder's right-click menu starts agents and projects there, holds its **Index** commands, and **Remove Workspace from List**.
+Hovering over a row shows buttons for **Open Changes**, **Fork Agent**, **Preview in Workspace** (on its own branch) and **Stop Agent** (while it works). The row's right-click menu has **Open Agent**, **Rename...**, **Fork Agent**, **Stop Agent**, **More** and **Remove Agent** (**Remove Project** on a project's row; see [Remove a project](projects.md#remove-a-project)). **More** holds the rest: **Open Changes**, **Merge into Your Branch**, **Preview in Workspace**, **Stop Preview**, **Move to Its Own Branch**, **Open Terminal**, **Open Chat as Markdown** and **Keep in Own Tab**, and for a project **New Thread** and **Project Settings**. A folder's right-click menu starts agents and projects there, holds its **Index** commands, and **Remove Workspace from List**.
 
 **Gemini: Stop Agent** (<kbd>⌘esc</kbd>) stops the agent in front. Removing an agent deletes its conversation and undo history, and the question names any files whose changes you haven't reviewed yet. **Archive**, in the same question, keeps all of that and moves the agent under **Archived**, out of the list and off Home; its next prompt brings it back.
 
@@ -116,7 +116,7 @@ Files outside the agent's folder, and files that may hold secrets, such as `.env
 
 Two agents in the same folder can trip over each other's edits. To keep them apart, give an agent its own branch: choose **New Agent on Its Own Branch** (the branch icon next to **+** on a workspace in a Git repository) and enter a branch name. The agent gets its own copy of the repository, on that new branch, in `~/.geminicode/worktrees/<repository>/`. It reads, edits and runs commands there, so your folder and other agents are untouched.
 
-An agent already at work in your folder can move to a branch of its own: choose **Move to its own branch** in its tab's title bar, or under **More** in its row's right-click menu. Its chat and your uncommitted changes go to a new branch in a copy of the repository of their own, and the original agent is archived. The changes stay in your folder too, unless you choose **Move and undo here**, which takes the agent's changes out of your folder once they are on the new branch. Wait for the agent's turn to end, or stop it, before moving it.
+An agent already at work in your folder can move to a branch of its own: choose **Move to Its Own Branch** in its tab's title bar, or under **More** in its row's right-click menu. Its chat and your uncommitted changes go to a new branch in a copy of the repository of their own, and the original agent is archived. The changes stay in your folder too, unless you choose **Move and undo here**, which takes the agent's changes out of your folder once they are on the new branch. Wait for the agent's turn to end, or stop it, before moving it.
 
 Source Control keeps showing your own checkout only. An agent's copy never appears there as a second repository: its changes are in the Changes panel, and its branch in the chat's branch pill.
 

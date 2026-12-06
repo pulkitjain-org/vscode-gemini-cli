@@ -38,6 +38,7 @@ import { openForkDialog } from './fork';
 import { setLabel } from './dom';
 import { restoreComposerHeight, updatePlaceholder, updateSendState } from './inputBox';
 import { answerFromComposer, showFullOutput, showSavedSessions } from './items';
+import { setMenuFallbackFocus } from './menu';
 import { commitDone, setBranches, setCommitMessage } from './pickers';
 import { showCommands, showFiles } from './picker';
 import { updatePlusMenu } from './plusMenu';
@@ -45,7 +46,7 @@ import { openNewThread, showParentProject, showProjectPanel } from './project';
 import { pickedRepository, showProjectSettings } from './projectSettingsLoader';
 import { onSide } from './sideChatLoader';
 import { onDebug } from './debugCardLoader';
-import { setRunState, setRunView } from './runButtons';
+import { clearRunStates, setRunState, setRunView } from './runButtons';
 import { updateOutline } from './promptNav';
 import { setSideLinks } from './sideLinks';
 import { appended, applyItem, isNearBottom, reset, setFoldWork, setStall, settleScroll, takeRenderStats, updateWorking } from './transcript';
@@ -139,6 +140,7 @@ window.addEventListener('message', (event: MessageEvent<ToWebview>) => {
 		case 'reset':
 			// The reset carries every item as it is now.
 			hiddenUpdates.clear();
+			clearRunStates();
 			state.busy = message.busy;
 			// Another agent's chat, or this one again: its finished turns were reported when they ended.
 			reportedTurns.clear();
@@ -345,6 +347,8 @@ window.addEventListener('keydown', event => {
 }, true);
 
 watchToolRefs(ui.input);
+// A menu whose button was drawn again while it was open hands focus to the composer.
+setMenuFallbackFocus(() => ui.input);
 vscode.postMessage({ type: 'ready', protocol: chatProtocolVersion });
 updateSendState();
 ui.input.focus();

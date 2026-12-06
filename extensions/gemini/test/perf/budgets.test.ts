@@ -42,20 +42,24 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// 255 KB: notices with Retry and the stall notice, prefix approvals answered from the keyboard, trimmed tool
 	// output, the mode, Build and Commit menus, the context breakdown and the @ picker's new groups. The project
 	// settings panel moved to a chunk of its own (media/projectSettings.js), taking it to about 249 KB.
-	'media/chat.js': 260_000,
+	// Named character references are decoded by the page itself (entitiesDom.ts), not by a 32 KB table: about 228 KB.
+	'media/chat.js': 236_000,
 	// Home's startup script, about 26 KB: Preview's renderer, the menus and the popups are files of their own.
 	// The dashboard (cards, banners), the composer and the themed tooltips take most of it.
 	'media/home.js': 30_000,
 	// The Changes panel, about 12 KB; about 16.7 KB with Verify's card (the repository's checks on the agent's work), whose
 	// words all come from the host.
-	'media/changes.js': 17_500,
+	// Keeping keyboard focus across a redraw, moving it to the next hunk after Keep or Undo, and reusing unchanged cards: about 19.3 KB.
+	'media/changes.js': 20_000,
 	// The team flows, about 32 KB: Open Merge Request, Move Ticket and Log Time, Review and Checks, with the
 	// review's comments, threads and suggested changes. Loaded only with a flow's page.
 	// The select menu's headings and the options' tips added about 1 KB. A second reader's review (what a finding
 	// rests on, Send to Agent and Dismiss, the files left unread) added about 0.9 KB.
-	'media/teamFlow.js': 38_500,
+	// Names for the tick boxes and fields, a long comment's Show more, a failed read of the threads with Retry, and reused cards: about 40.4 KB.
+	'media/teamFlow.js': 41_500,
 	// Settings, about 19.4 KB before 1.8; every contributed setting on the page, with its control, search and the side index, added about 7 KB.
-	'media/settings.js': 28_000,
+	// The shared menu closing when the window loses focus or its button is redrawn: about 28.1 KB.
+	'media/settings.js': 28_500,
 	// Connections, about 17.5 KB: the Jira sites after the first and Confluence's per-site Connect dialog added about 4 KB.
 	// The themed tooltip module and keepFocus took it to about 20.7 KB.
 	'media/connections.js': 21_500,
@@ -70,7 +74,8 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	'media/agentFiles.js': 7_000,
 	// The audit log page, about 8 KB.
 	// The Storage section (settingsStorage.ts, with its select menu) moved here from Agent Setup's Loads tab, about 7 KB.
-	'media/auditLog.js': 18_500,
+	// The same menu change: about 18.6 KB.
+	'media/auditLog.js': 19_000,
 	// The Index page, about 19 KB: workspaces' indexes, attached docs, the Add Docs and Files Left Out popups,
 	// with the shared select menu and tooltips.
 	'media/indexPage.js': 22_000,
@@ -82,7 +87,8 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// About 265 KB, loaded only when a reply has math.
 	'media/katex.js': 290_000,
 	// About 110 KB, loaded the first time a draft is shown as Markdown.
-	'media/draftMarkdown.js': 140_000,
+	// About 79 KB without the table of named character references.
+	'media/draftMarkdown.js': 86_000,
 	// Home's Show All list and Customize menu, loaded the first time either opens.
 	'media/homePopups.js': 5_000,
 	// Add Figma Design, about 11 KB with its copy of the link parser, loaded the first time a chat opens it from the + menu
@@ -104,7 +110,8 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	'media/homeMenus.js': 11_000,
 	// The Changes panel's Try chevron menu with the menu class, about 6 KB, loaded on the first click on the chevron.
 	'media/changesMenu.js': 7_500,
-	'media/connectionsMenu.js': 7_000,
+	// The same menu change: about 7.2 KB.
+	'media/connectionsMenu.js': 7_500,
 	// The emoji picker, about 97 KB, loaded the first time a reaction button is hovered or focused: about 88 KB
 	// of emoji data (1,923 emoji with their names and three search words each) and its own code.
 	'media/emojiPicker.js': 105_000,
@@ -188,7 +195,8 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// The 2.0 review: the contained agent's turn guard (containedGuard.ts, gitGuard.ts), about 5.8 KB, loads here with the
 	// first contained agent; Clean Up's second reading and the other windows' in-use marks, the checks' detached checkout
 	// and this bundle's copy of the git helpers they use added about 5.8 KB more. The budget went up by 8 KB for them.
-	'dist/onDemand.js': 216_000,
+	// The merge request panel moved here from the extension's own bundle, about 8 KB: about 224 KB.
+	'dist/onDemand.js': 228_000,
 	// An agent's finished work, about 72 KB, loaded the first time it is previewed, taken, merged or checked
 	// (src/agentWork.ts): agentTries.ts, agentMerge.ts and agentVerify.ts with worktreeApply.ts, tryState.ts, verifyRun.ts
 	// and its own copies of the git helpers they share with dist/onDemand.js, about 15 KB. It moved out of

@@ -19,12 +19,16 @@
  */
 
 :root {
-	/* Type: five sizes and one for emoji, three weights, three line heights. */
+	/* Type: five sizes, one for a second-level heading and one for emoji, three weights, three line heights. */
 	--gc-text-xs: 11px;
 	--gc-text-sm: 12px;
 	--gc-text-md: 13px;
 	--gc-text-lg: 15px;
 	--gc-text-xl: 20px;
+	/* Headings in rendered Markdown, wherever it shows: h1 is --gc-text-xl, h2 this, h3 and h4 the body's size in semibold. */
+	--gc-text-h2: 17px;
+	/* An icon that carries a banner's tone. */
+	--gc-icon: 16px;
 	/* An emoji drawn on its own, as a reaction: color emoji blur below about 16px, so thumbs up and down look alike. */
 	--gc-text-emoji: 16px;
 	--gc-weight-regular: 400;
@@ -44,7 +48,8 @@
 	--gc-space-5: 24px;
 	--gc-space-6: 32px;
 
-	/* Radius: controls, cards and inputs, menus and dialogs, panels, pills. */
+	/* Radius: a tick box, controls, cards and inputs, menus and dialogs, panels, pills. */
+	--gc-radius-xs: 3px;
 	--gc-radius-sm: 4px;
 	--gc-radius-md: 6px;
 	--gc-radius-overlay: 8px;
@@ -56,12 +61,18 @@
 	--gc-control-lg: 28px;
 	--gc-control-sm: 22px;
 	--gc-pill: 18px;
+	--gc-check: 14px;
 	--gc-row: 32px;
 	--gc-menu-row: 26px;
 
 	/* The focus ring, the hairline, the one shadow a floating surface gets. */
 	--gc-focus-ring: 0 0 0 2px var(--vscode-focusBorder);
 	--gc-focus-offset: 1px;
+	/* Drawn with the ring: nothing to see until forced colours take the shadow away, or a contrast theme names its own. */
+	--gc-focus-outline: transparent;
+	/* A pressed button: the foreground over the surface, or the accent darkened. */
+	--gc-pressed: color-mix(in srgb, var(--vscode-foreground) 14%, var(--gemini-surface, transparent));
+	--gc-pressed-accent: color-mix(in srgb, var(--gemini-accent) 88%, #000);
 	--gc-hairline: 1px solid var(--gemini-border, var(--vscode-widget-border, var(--vscode-panel-border, rgba(128, 128, 128, 0.35))));
 	--gc-shadow: 0 8px 24px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.24));
 
@@ -78,6 +89,30 @@
 	:root {
 		--gc-motion: 0s linear;
 	}
+}
+
+/* A spinner turns only for people who have not asked for less motion; its icon still says "working". */
+@media (prefers-reduced-motion: reduce) {
+	.codicon[class*="codicon-modifier-spin"] {
+		animation: none;
+	}
+}
+
+/* The contrast themes mark focus with their own border colour. */
+body.vscode-high-contrast,
+body.vscode-high-contrast-light {
+	--gc-focus-outline: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+}
+
+/* Native parts a page cannot style (a date picker, scroll bars, a select's list) follow the app's theme. */
+body.vscode-dark,
+body.vscode-high-contrast {
+	color-scheme: dark;
+}
+
+body.vscode-light,
+body.vscode-high-contrast-light {
+	color-scheme: light;
 }
 
 /*
@@ -100,7 +135,8 @@
 
 /* One focus ring everywhere, drawn only for keyboard focus. */
 :where(button, [role="button"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"], a[href], input, select, textarea, [tabindex]):focus-visible {
-	outline: none;
+	outline: 2px solid var(--gc-focus-outline);
+	outline-offset: var(--gc-focus-offset);
 	box-shadow: var(--gc-focus-ring);
 }
 
@@ -188,6 +224,14 @@
 :is(.primary, .secondary, .quiet):disabled {
 	opacity: 0.5;
 	cursor: default;
+}
+
+/* A click answers at once: the colours ease on hover, and a pressed button darkens (glass.css, which has the last word on a button's fill). */
+.primary,
+.secondary,
+.quiet,
+.icon-button {
+	transition: background-color var(--gc-motion), border-color var(--gc-motion), color var(--gc-motion);
 }
 
 :is(.primary, .secondary, .quiet) .codicon {
@@ -280,13 +324,15 @@ button.link,
 	cursor: default;
 }
 
-/* Smaller text; on a button, a narrower one too. */
+/* Smaller text; a small button is the inline control: lower, narrower, in the smallest text. */
 .small {
 	font-size: var(--gc-text-sm);
 }
 
 button.small {
+	height: var(--gc-control-sm);
 	padding: 0 var(--gc-space-2);
+	font-size: var(--gc-text-xs);
 }
 
 /*
@@ -329,4 +375,190 @@ button.small {
 :is(.tab, .page-tab, .composer-tab):is([aria-selected="true"], .active) {
 	color: var(--vscode-foreground);
 	border-bottom-color: var(--vscode-focusBorder);
+}
+
+/*
+ * One card for everything a transcript or a panel sets apart: a permission question, a thread, a fork,
+ * the checks, a merge request, a finding. The card fill and one hairline; the stronger border is for the
+ * card that waits on the user. Each page spaces its cards 12px apart.
+ */
+.permission,
+.thread-card,
+.fork-card,
+.compact-card,
+.trace-card,
+.verify-card,
+.mr-card,
+.flow-finding,
+.flow-thread {
+	gap: var(--gc-space-2);
+	padding: var(--gc-space-3) var(--gc-space-4);
+	border: var(--gc-hairline);
+	border-radius: var(--gc-radius-lg);
+	background: var(--gemini-card);
+}
+
+.permission {
+	border-color: var(--gemini-border-strong);
+}
+
+/* A box inside a card: what a command would do, a first-use guide, quoted code. */
+.permission-effect,
+.permission-quote,
+.thread-guide,
+.mr-request,
+.flow-suggestion-old {
+	padding: var(--gc-space-2) var(--gc-space-3);
+	border-radius: var(--gc-radius-md);
+}
+
+/*
+ * One banner for a note, a warning, an error and "done": the tone is in the border, a faint fill and the
+ * icon, and the words stay in the page's own colour, so a whole sentence is never amber or red. Its
+ * action, if it has one, sits at the end.
+ */
+.banner {
+	--banner-tone: var(--gemini-muted);
+	display: flex;
+	align-items: center;
+	gap: var(--gc-space-2);
+	padding: var(--gc-space-2) var(--gc-space-3);
+	border: 1px solid color-mix(in srgb, var(--banner-tone) 45%, transparent);
+	border-radius: var(--gc-radius-md);
+	background: color-mix(in srgb, var(--banner-tone) 8%, var(--gemini-card, transparent));
+	color: var(--vscode-foreground);
+	font-size: var(--gc-text-md);
+	line-height: var(--gc-leading-row);
+}
+
+.banner.warn {
+	--banner-tone: var(--gemini-warn);
+}
+
+.banner.error {
+	--banner-tone: var(--gemini-error);
+}
+
+.banner.ok {
+	--banner-tone: var(--gemini-ok);
+}
+
+.banner > .codicon {
+	flex: none;
+	font-size: var(--gc-icon);
+	color: var(--banner-tone);
+}
+
+.banner-text {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+/*
+ * One tick box and one radio, drawn from the theme: the input's fill and border, the accent when
+ * ticked. A native one is styled by its accent colour alone and stays a white square on a dark card.
+ */
+input:is([type="checkbox"], [type="radio"]) {
+	appearance: none;
+	display: inline-grid;
+	place-content: center;
+	flex: none;
+	box-sizing: border-box;
+	width: var(--gc-check);
+	height: var(--gc-check);
+	margin: 0;
+	border: 1px solid var(--gemini-border-strong);
+	border-radius: var(--gc-radius-xs);
+	background: var(--vscode-input-background);
+	cursor: pointer;
+}
+
+input[type="radio"] {
+	border-radius: 50%;
+}
+
+input:is([type="checkbox"], [type="radio"])::before {
+	content: "";
+	width: 8px;
+	height: 8px;
+	background: var(--gemini-on-accent);
+	transform: scale(0);
+}
+
+/* The tick, cut from a square. */
+input[type="checkbox"]::before {
+	clip-path: polygon(13% 47%, 0 62%, 38% 100%, 100% 22%, 86% 9%, 37% 70%);
+}
+
+input[type="radio"]::before {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+}
+
+input:is([type="checkbox"], [type="radio"]):checked {
+	border-color: var(--gemini-accent);
+	background: var(--gemini-accent);
+}
+
+input:is([type="checkbox"], [type="radio"]):checked::before {
+	transform: scale(1);
+}
+
+input:is([type="checkbox"], [type="radio"]):disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+/* A task list's boxes in rendered Markdown show a state and are never clicked: full strength, no pointer. */
+li.task-item input:disabled {
+	opacity: 1;
+}
+
+/* Forced colours draw the system's own box, which they can colour. */
+@media (forced-colors: active) {
+	input:is([type="checkbox"], [type="radio"]) {
+		appearance: auto;
+	}
+
+	input:is([type="checkbox"], [type="radio"])::before {
+		content: none;
+	}
+}
+
+/*
+ * One text field: the taller control, the input's fill, 13px text; focus is the shared ring. A textarea
+ * is the same field as tall as its text. The pages' own field names are the same field.
+ */
+.field,
+.flow-input,
+.new-thread-input,
+.index-input,
+.dash-list-filter,
+.audit-select,
+.settings .setting-field,
+.settings .setting-list input,
+.review-link-box input,
+.evidence-controls :is(input, select) {
+	box-sizing: border-box;
+	height: var(--gc-control-lg);
+	padding: 0 var(--gc-space-2);
+	border: 1px solid var(--gemini-border-strong);
+	border-radius: var(--gc-radius-md);
+	background: var(--vscode-input-background);
+	color: var(--vscode-input-foreground, var(--vscode-foreground));
+	font-family: inherit;
+	font-size: var(--gc-text-md);
+}
+
+textarea:is(.field, .flow-input, .new-thread-input) {
+	height: auto;
+	padding: var(--gc-space-2);
+	line-height: var(--gc-leading-body);
+}
+
+:is(.field, .flow-input, .new-thread-input, .index-input, .dash-list-filter, .audit-select, .settings .setting-field, .settings .setting-list input, .evidence-controls :is(input, select)):disabled {
+	opacity: 0.5;
 }

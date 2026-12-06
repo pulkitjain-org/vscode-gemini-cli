@@ -538,9 +538,9 @@ function renderDashboard(dash: HomeDashboard): void {
 	banners.hidden = !dash.banners?.length;
 	if (changed(banners, dash.banners ?? [])) {
 		banners.replaceChildren(...(dash.banners ?? []).map(banner => {
-			const node = el('div', `dash-banner ${banner.tone}`);
+			const node = el('div', `dash-banner banner ${banner.tone}`);
 			node.setAttribute('role', 'status');
-			node.append(icon(banner.tone === 'error' ? 'error' : 'warning'), el('span', undefined, banner.text), actionButton(banner.button));
+			node.append(icon(banner.tone === 'error' ? 'error' : 'warning'), el('span', 'banner-text', banner.text), actionButton(banner.button));
 			return node;
 		}));
 	}

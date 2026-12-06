@@ -57,11 +57,12 @@ run({
 			'.woff2': 'file',
 		},
 		plugins: [{
-			// markdown-it needs only entities' decoder; its package entry also pulls in the
-			// encoder tables, which esbuild cannot drop (about 23 KB of every page's script).
-			name: 'entities-decode-only',
+			// markdown-it asks `entities` only to decode one named reference at a time. A page has
+			// the browser's own table for that (entitiesDom.ts), so the package's table, about
+			// 32 KB of every script that renders Markdown, is left out.
+			name: 'entities-from-the-dom',
 			setup(build) {
-				build.onResolve({ filter: /^entities$/ }, () => ({ path: path.join(import.meta.dirname, 'node_modules', 'entities', 'lib', 'esm', 'decode.js') }));
+				build.onResolve({ filter: /^entities$/ }, () => ({ path: path.join(import.meta.dirname, 'webview-src', 'entitiesDom.ts') }));
 			},
 		}, {
 			// The built stylesheets stay ASCII, with CSS escapes: the codicon font's glyphs are

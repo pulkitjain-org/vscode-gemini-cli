@@ -56,8 +56,13 @@ function checkbox(label: string | Node, checked: boolean, onChange: (on: boolean
 }
 
 /** A text field that reports each change; `rev` lets the host replace what the user typed (a regenerated description). */
-function textField(field: string, value: string, options: { multiline?: boolean; placeholder?: string; rev?: number; mono?: boolean; onInput?: (text: string) => void } = {}): HTMLInputElement | HTMLTextAreaElement {
+function textField(field: string, value: string, options: { multiline?: boolean; placeholder?: string; rev?: number; mono?: boolean; label?: string; onInput?: (text: string) => void } = {}): HTMLInputElement | HTMLTextAreaElement {
 	const input = options.multiline ? el('textarea', 'flow-input') : el('input', 'flow-input');
+	// Its name for screen readers: the heading over it is not tied to it, and a placeholder goes once something is typed.
+	const name = options.label ?? options.placeholder;
+	if (name) {
+		input.setAttribute('aria-label', name);
+	}
 	// Found again by its field when the page is drawn again, so the caret stays where the user types.
 	input.dataset.focusKey = field;
 	if (input instanceof HTMLInputElement) {
@@ -94,6 +99,35 @@ function choice(label: string, value: string, choices: readonly { readonly value
 	return menu.element;
 }
 
+/**
+ * Places a menu that hangs from its button inside the page: under the button, or over it when
+ * there is more room there, and moved left so its right edge stays in the view.
+ */
+function placeMenu(anchor: HTMLElement, list: HTMLElement): void {
+	const box = anchor.getBoundingClientRect();
+	const below = innerHeight - box.bottom - 8;
+	const above = box.top - 8;
+	const up = below < 200 && above > below;
+	const width = Math.min(260, innerWidth - 16);
+	list.style.minWidth = `${width}px`;
+	list.style.maxWidth = `${innerWidth - 16}px`;
+	list.style.left = `${Math.min(0, innerWidth - 8 - box.left - width)}px`;
+	list.style.top = up ? 'auto' : '';
+	list.style.bottom = up ? 'calc(100% + 4px)' : '';
+	list.style.maxHeight = `${Math.max(120, Math.min(420, up ? above : below))}px`;
+}
+
+/** A tick box that is not inside a label: named for what it includes, and found again by `key` when the page is drawn again. */
+function tick(key: string, name: string, checked: boolean, onChange: (on: boolean) => void): HTMLInputElement {
+	const box = el('input');
+	box.type = 'checkbox';
+	box.checked = checked;
+	box.dataset.focusKey = key;
+	box.setAttribute('aria-label', name);
+	box.addEventListener('change', () => onChange(box.checked));
+	return box;
+}
+
 /** Chips for the chosen people and Add..., which opens a themed menu with search. */
 function people(chosen: readonly FlowPerson[], members: readonly FlowPerson[], onChange: (ids: number[]) => void): HTMLElement {
 	const box = el('div', 'flow-people');
@@ -113,6 +147,7 @@ function people(chosen: readonly FlowPerson[], members: readonly FlowPerson[], o
 		element: list,
 		anchor,
 		label: strings.reviewers,
+		onOpen: () => placeMenu(anchor, list),
 		search: () => strings.searchPeople,
 		sections: () => [{
 			rows: members.map(m => ({
@@ -160,6 +195,40 @@ function heading(text: string, end?: Node): HTMLElement {
 	return h;
 }
 
+/**
+ * A note, a warning, an error or a "done" line, as every page draws one (tokens.css's banner): the tone in its icon and
+ * border, the words in the page's own colour, and its action at the end. An error or warning is read out when it appears.
+ */
+function banner(tone: 'error' | 'warn' | 'ok' | 'note', text: string, action?: HTMLElement, iconName?: string): HTMLElement {
+	const node = el('div', `banner ${tone}`);
+	if (tone === 'error' || tone === 'warn') {
+		node.setAttribute('role', 'alert');
+	}
+	node.append(icon(iconName ?? (tone === 'ok' ? 'pass-filled' : tone === 'note' ? 'info' : 'warning')), el('span', 'banner-text', text));
+	if (action) {
+		node.append(action);
+	}
+	return node;
+}
+
+/** What the Review page has drawn, by key, with the data it came from: a finding or thread that has not changed keeps its elements through a redraw. */
+const cards = new Map<string, { readonly from: string; readonly node: HTMLElement }>();
+let usedCards = new Set<string>();
+/** The current page's count of ticked findings and replies, which a kept card's tick box updates. */
+let syncTicks: () => void = () => undefined;
+
+function keyedCard(key: string, data: unknown, draw: () => HTMLElement): HTMLElement {
+	const from = JSON.stringify(data) ?? '';
+	usedCards.add(key);
+	const last = cards.get(key);
+	if (last?.from === from) {
+		return last.node;
+	}
+	const node = draw();
+	cards.set(key, { from, node });
+	return node;
+}
+
 /** Draws the page for `state`. Focus, and the caret in a field, stay where they were: a description that arrives while the user types the title doesn't interrupt them. */
 function render(state: TeamFlowState): void {
 	keepFocus(root, () => draw(state));
@@ -168,6 +237,16 @@ function render(state: TeamFlowState): void {
 function draw(state: TeamFlowState): void {
 	disposables.forEach(d => d.dispose());
 	disposables = [];
+	usedCards = new Set();
+	drawPage(state);
+	for (const key of [...cards.keys()]) {
+		if (!usedCards.has(key)) {
+			cards.delete(key);
+		}
+	}
+}
+
+function drawPage(state: TeamFlowState): void {
 	root.replaceChildren();
 	if (state.loading || !state.view) {
 		const p = el('div', 'flow-loading');
@@ -175,7 +254,7 @@ function draw(state: TeamFlowState): void {
 		p.querySelector('.codicon')?.classList.add('codicon-modifier-spin');
 		root.append(p);
 		if (state.error) {
-			root.append(el('div', 'flow-error', state.error));
+			root.append(banner('error', state.error));
 		}
 		return;
 	}
@@ -185,7 +264,7 @@ function draw(state: TeamFlowState): void {
 			: view.kind === 'review' ? review(view)
 				: checks(view);
 	if (state.error) {
-		part.body.prepend(el('div', 'flow-error', state.error));
+		part.body.prepend(banner('error', state.error));
 	}
 	if (state.busy) {
 		const busy = el('span', 'flow-busy');
@@ -207,7 +286,7 @@ let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** The target branch as a button that opens a themed menu with search: suggested, recent, release, then the rest. */
 function targetPicker(view: OpenMrView): HTMLElement {
-	const anchor = button('flow-target-button', '', () => undefined);
+	const anchor = button('secondary flow-target-button', '', () => undefined);
 	anchor.append(icon('git-merge'), el('span', 'mono', view.target ?? strings.searchBranches), icon('chevron-down'));
 	setTip(anchor, view.target ?? strings.searchBranches);
 	const list = el('div', 'flow-menu');
@@ -219,6 +298,7 @@ function targetPicker(view: OpenMrView): HTMLElement {
 		element: list,
 		anchor,
 		label: strings.targetHeading,
+		onOpen: () => placeMenu(anchor, list),
 		search: () => strings.searchBranches,
 		sections: query => {
 			if (query !== lastQuery) {
@@ -276,20 +356,18 @@ function openMr(view: OpenMrView): ReturnType<typeof dialog> {
 		return d;
 	}
 	if (view.unusualTarget) {
-		const warn = el('div', 'flow-banner warn');
-		warn.append(icon('warning'), el('span', undefined, view.unusualTarget));
-		d.body.append(warn);
+		d.body.append(banner('warn', view.unusualTarget));
 	}
 	if (view.existing) {
 		const note = el('div', 'flow-note');
 		note.append(el('span', undefined, format(strings.existingMr, view.existing.iid)), button('link', format(strings.openIn, 'GitLab'), () => act('openExisting'), 'link-external'));
 		d.body.append(note);
 	}
-	d.body.append(heading(strings.title), textField('title', view.title));
+	d.body.append(heading(strings.title), textField('title', view.title, { label: strings.title }));
 	const regenerate = button('link', strings.regenerate, () => act('regenerate'), 'sparkle');
 	regenerate.disabled = view.generating;
 	d.body.append(heading(strings.description, regenerate));
-	const description = textField('description', view.description, { multiline: true, rev: view.descriptionRev }) as HTMLTextAreaElement;
+	const description = textField('description', view.description, { multiline: true, rev: view.descriptionRev, label: strings.description }) as HTMLTextAreaElement;
 	description.rows = 12;
 	description.disabled = view.generating;
 	if (view.generating) {
@@ -326,9 +404,7 @@ function moveTicket(view: MoveTicketView): ReturnType<typeof dialog> {
 	sub.append(button('link', view.key, () => act('open')), el('span', undefined, view.summary), el('span', `pill ${view.statusTone}`, view.status));
 	const d = dialog('jira', view.mode === 'log' ? strings.logTime : strings.moveTicket, sub);
 	if (view.done) {
-		const done = el('div', 'flow-done');
-		done.append(icon('pass-filled'), el('span', undefined, view.done));
-		d.body.append(done);
+		d.body.append(banner('ok', view.done));
 		d.foot.append(el('span', 'grow'), button('primary', strings.close, () => act('close')));
 		return d;
 	}
@@ -360,11 +436,11 @@ function moveTicket(view: MoveTicketView): ReturnType<typeof dialog> {
 			const value = view.fieldValues[field.id] ?? '';
 			d.body.append(field.allowed
 				? choice(label, value, [{ value: '', text: strings.choose }, ...field.allowed.map(a => ({ value: a.id, text: a.name }))], v => set(`field:${field.id}`, v))
-				: textField(`field:${field.id}`, value));
+				: textField(`field:${field.id}`, value, { label }));
 		}
 		if (selected) {
 			d.body.append(checkbox(strings.addComment, view.addComment, on => set('addComment', on)));
-			const comment = textField('comment', view.comment, { multiline: true, rev: view.commentRev, onInput: () => set('commentEdited', true) }) as HTMLTextAreaElement;
+			const comment = textField('comment', view.comment, { multiline: true, rev: view.commentRev, label: strings.addComment, onInput: () => set('commentEdited', true) }) as HTMLTextAreaElement;
 			comment.rows = 4;
 			comment.disabled = view.generating;
 			if (view.generating) {
@@ -377,6 +453,7 @@ function moveTicket(view: MoveTicketView): ReturnType<typeof dialog> {
 	const fields = el('div', 'flow-log-fields');
 	const spent = textField('spent', view.spent, { placeholder: strings.timeSpentPlaceholder }) as HTMLInputElement;
 	const bad = el('span', 'hint error', strings.badTime);
+	bad.setAttribute('role', 'alert');
 	bad.hidden = true;
 	spent.addEventListener('input', () => {
 		bad.hidden = !spent.value.trim() || /^(\d+(\.\d+)?\s*[wdhm]\s*)+$/i.test(spent.value.trim());
@@ -433,14 +510,11 @@ function where(short: string, full: string | undefined): HTMLElement {
 function commentCard(c: ReviewCommentView, view: ReviewView, sync: () => void): HTMLElement {
 	const card = el('div', `flow-finding${c.by === 'you' ? ' mine' : ''}`);
 	const top = el('div', 'flow-finding-top');
-	const box = el('input');
-	box.type = 'checkbox';
-	box.checked = c.checked;
-	box.dataset.finding = c.by;
-	box.addEventListener('change', () => {
-		set(`check:${c.id}`, box.checked);
+	const box = tick(`check:${c.id}`, format(strings.includeNamed, c.title || c.where || strings.generalComment), c.checked, on => {
+		set(`check:${c.id}`, on);
 		sync();
 	});
+	box.dataset.finding = c.by;
 	top.append(box, c.by === 'you' ? el('span', 'pill info', strings.you) : el('span', `pill ${kindTones[c.kind ?? 'shouldFix']}`, kindNames[c.kind ?? 'shouldFix']()));
 	top.append(c.where ? where(c.where, c.path) : el('span', 'muted', strings.generalComment));
 	if (c.lineChanged) {
@@ -461,7 +535,7 @@ function commentCard(c: ReviewCommentView, view: ReviewView, sync: () => void): 
 	if (c.title && c.by === 'gemini') {
 		card.append(el('div', 'flow-finding-title', c.title));
 	}
-	const comment = textField(`comment:${c.id}`, c.comment, { multiline: true, rev: view.rev }) as HTMLTextAreaElement;
+	const comment = textField(`comment:${c.id}`, c.comment, { multiline: true, rev: view.rev, label: strings.commentField }) as HTMLTextAreaElement;
 	comment.rows = Math.min(6, Math.max(2, Math.ceil(c.comment.length / 90)));
 	card.append(comment);
 	// A second reader's finding says what makes it happen and quotes the code it rests on.
@@ -482,7 +556,7 @@ function commentCard(c: ReviewCommentView, view: ReviewView, sync: () => void): 
 		if (s.old) {
 			block.append(el('pre', 'flow-suggestion-old', s.old));
 		}
-		const text = textField(`suggestion:${c.id}`, s.text, { multiline: true, rev: view.rev, mono: true }) as HTMLTextAreaElement;
+		const text = textField(`suggestion:${c.id}`, s.text, { multiline: true, rev: view.rev, mono: true, label: strings.suggestionField }) as HTMLTextAreaElement;
 		text.classList.add('flow-suggestion-new');
 		text.rows = Math.min(10, Math.max(1, s.text.split('\n').length));
 		block.append(text);
@@ -515,6 +589,38 @@ function commentCard(c: ReviewCommentView, view: ReviewView, sync: () => void): 
 	return card;
 }
 
+/** Comments the user unfolded, by thread and note, so a redraw keeps them open. */
+const unfolded = new Set<string>();
+/** A comment longer than this many lines or characters is cut, with Show more. */
+const clampLines = 5;
+const clampChars = 400;
+
+/**
+ * A reviewer's comment, cut at five lines with Show more when it runs longer, so a cut
+ * comment never reads as a whole one in the place its answer is decided.
+ */
+function clamped(key: string, text: string): HTMLElement[] {
+	const body = el('div', 'flow-thread-body', text);
+	if (text.split('\n').length <= clampLines && text.length <= clampChars) {
+		return [body];
+	}
+	const more = button('link flow-more', '', () => {
+		if (!unfolded.delete(key)) {
+			unfolded.add(key);
+		}
+		sync();
+	});
+	more.dataset.focusKey = `more:${key}`;
+	const sync = () => {
+		const open = unfolded.has(key);
+		body.classList.toggle('clamped', !open);
+		more.setAttribute('aria-expanded', String(open));
+		more.replaceChildren(el('span', undefined, open ? strings.showLess : strings.showMore));
+	};
+	sync();
+	return [body, more];
+}
+
 function threadCard(t: ReviewThreadView, view: ReviewView, sync: () => void): HTMLElement {
 	const card = el('div', 'flow-thread');
 	const top = el('div', 'flow-finding-top');
@@ -526,31 +632,28 @@ function threadCard(t: ReviewThreadView, view: ReviewView, sync: () => void): HT
 	}
 	top.append(el('span', 'grow'), button('link', t.onLine ? strings.openDiff : format(strings.openIn, 'GitLab'), () => act('openThread', t.id), t.onLine ? undefined : 'link-external'));
 	card.append(top);
-	for (const note of t.notes.slice(-3)) {
+	t.notes.slice(-3).forEach((note, i) => {
 		const n = el('div', 'flow-thread-note');
-		n.append(el('span', 'muted', [note.author, note.when].filter(Boolean).join(' · ')), el('div', 'flow-thread-body', note.body));
+		n.append(el('span', 'muted', [note.author, note.when].filter(Boolean).join(' · ')), ...clamped(`${t.id}:${t.notes.length - i}`, note.body));
 		card.append(n);
-	}
+	});
 	const reply = t.reply;
 	if (reply) {
 		const box = el('div', 'flow-finding mine');
 		const head = el('div', 'flow-finding-top');
-		const tick = el('input');
-		tick.type = 'checkbox';
-		tick.checked = reply.checked;
-		tick.dataset.reply = '1';
-		tick.addEventListener('change', () => {
-			set(`rcheck:${reply.id}`, tick.checked);
+		const include = tick(`rcheck:${reply.id}`, format(strings.includeReplyTo, t.notes[0]?.author ?? ''), reply.checked, on => {
+			set(`rcheck:${reply.id}`, on);
 			sync();
 		});
-		head.append(tick, el('span', `pill ${reply.by === 'you' ? 'info' : 'muted'}`, reply.by === 'you' ? strings.yourReply : strings.geminiReply), el('span', 'grow'));
+		include.dataset.reply = '1';
+		head.append(include, el('span', `pill ${reply.by === 'you' ? 'info' : 'muted'}`, reply.by === 'you' ? strings.yourReply : strings.geminiReply), el('span', 'grow'));
 		if (t.resolvable) {
 			head.append(checkbox(strings.resolveThread, reply.resolve, on => set(`resolve:${reply.id}`, on)));
 		}
 		const remove = button('icon-button', '', () => act('deleteReply', reply.id), 'trash');
 		setTip(remove, strings.deleteReply);
 		head.append(remove);
-		const text = textField(`reply:${reply.id}`, reply.text, { multiline: true, rev: view.rev }) as HTMLTextAreaElement;
+		const text = textField(`reply:${reply.id}`, reply.text, { multiline: true, rev: view.rev, label: reply.by === 'you' ? strings.yourReply : strings.geminiReply }) as HTMLTextAreaElement;
 		text.rows = 2;
 		box.append(head, text);
 		card.append(box);
@@ -588,9 +691,7 @@ function review(view: ReviewView): ReturnType<typeof dialog> {
 	const d = dialog('gitlab', view.local ? view.local.title : `!${view.mr.iid} ${view.mr.title}`, sub, view.local ? 'review' : undefined);
 	d.box.classList.add('wide');
 	if (view.moved) {
-		const banner = el('div', 'flow-banner warn');
-		banner.append(icon('git-commit'), el('span', 'grow', view.moved), button('secondary small', strings.refresh, () => act('refresh'), 'refresh'));
-		d.body.append(banner);
+		d.body.append(banner('warn', view.moved, button('secondary small', strings.refresh, () => act('refresh'), 'refresh'), 'git-commit'));
 	}
 	const columns = el('div', 'flow-columns');
 	const main = el('div', 'flow-main');
@@ -639,18 +740,17 @@ function review(view: ReviewView): ReturnType<typeof dialog> {
 	} else if (view.state === 'ready' && !view.comments.length && !view.author) {
 		main.append(el('p', 'hint', strings.noFindings));
 	}
+	// A kept card's tick box counts into the page drawn last, not the one it was first drawn in.
+	const sync = () => syncTicks();
 	for (const c of view.comments) {
-		main.append(commentCard(c, view, syncPost));
+		main.append(keyedCard(`comment:${c.id}`, [c, view.rev, view.agentId], () => commentCard(c, view, sync)));
 	}
 	if (view.state !== 'preparing' && !view.author) {
-		main.append(button('flow-add', strings.addReviewComment, () => act('addComment'), 'add'));
+		main.append(button('secondary wide flow-add', strings.addReviewComment, () => act('addComment'), 'add'));
 	}
 	if (view.threadsError) {
 		// A failed read is not "no threads": say so where they would be, with the way to read again.
-		const failed = el('div', 'flow-banner warn');
-		failed.setAttribute('role', 'alert');
-		failed.append(icon('warning'), el('span', 'grow', view.threadsError), button('secondary small', strings.retry, () => act('retryThreads'), 'refresh'));
-		main.append(failed);
+		main.append(banner('warn', view.threadsError, button('secondary small', strings.retry, () => act('retryThreads'), 'refresh')));
 	}
 	if (view.threads.length || view.resolvedThreads) {
 		// A drafted reply resolves nothing until it is posted, so its thread is counted apart, not as closed.
@@ -663,7 +763,7 @@ function review(view: ReviewView): ReturnType<typeof dialog> {
 		}
 		main.append(threadsHead);
 		for (const t of view.threads) {
-			main.append(threadCard(t, view, syncPost));
+			main.append(keyedCard(`thread:${t.id}`, [t, view.rev, view.author], () => threadCard(t, view, sync)));
 		}
 	}
 	for (const row of view.side) {
@@ -695,9 +795,7 @@ function review(view: ReviewView): ReturnType<typeof dialog> {
 	}
 	side.append(hint, actions);
 	if (view.done) {
-		const done = el('div', 'flow-done');
-		done.append(icon('pass-filled'), el('span', undefined, view.done));
-		side.append(done);
+		side.append(banner('ok', view.done));
 		if (view.leftover) {
 			const leftover = el('div', 'flow-actions');
 			leftover.append(button('secondary', strings.removeReviewer, () => act('removeReviewer'), 'trash'), button('secondary', strings.keepReviewer, () => act('keepReviewer')));
@@ -735,6 +833,7 @@ function review(view: ReviewView): ReturnType<typeof dialog> {
 	} else if (view.agentId) {
 		d.foot.append(button('secondary', strings.openAgent, () => act('openAgent')));
 	}
+	syncTicks = syncPost;
 	syncPost();
 	return d;
 }
@@ -779,21 +878,16 @@ function checks(view: ChecksView): ReturnType<typeof dialog> {
 	}
 	d.body.append(rows);
 	if (view.sent) {
-		const done = el('div', 'flow-done');
-		done.append(icon('pass-filled'), el('span', undefined, view.sent));
-		d.body.append(done);
+		d.body.append(banner('ok', view.sent));
 	}
 	for (const f of view.findings) {
 		const card = el('div', 'flow-finding compact');
 		const top = el('div', 'flow-finding-top');
-		const box = el('input');
-		box.type = 'checkbox';
-		box.checked = f.checked;
-		box.dataset.finding = f.id;
-		box.addEventListener('change', () => {
-			set(`check:${f.id}`, box.checked);
+		const box = tick(`check:${f.id}`, format(strings.includeNamed, f.title), f.checked, on => {
+			set(`check:${f.id}`, on);
 			syncFix();
 		});
+		box.dataset.finding = f.id;
 		top.append(box, toolLogo(f.source === 'sonar' ? 'sonar' : 'snyk', 13), el('span', `pill ${f.severity === 'critical' || f.severity === 'high' || f.severity === 'blocker' ? 'error' : f.severity === 'medium' || f.severity === 'major' ? 'warn' : 'muted'}`, f.severity),
 			el('span', 'flow-finding-title', f.title), el('span', 'grow'), button('secondary small', strings.fix, () => act('fix', f.id)));
 		card.append(top);

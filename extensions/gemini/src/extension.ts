@@ -39,7 +39,7 @@ import { Reviews } from './host/reviews';
 import { setupCommandFor } from './host/agents/agentWorktrees';
 import { setTraceFile, setTraceFolder } from './host/traceCommand';
 import { scheduleStorageMaintenance } from './host/storageMaintenance';
-import { MrPanel } from './host/mrPanel';
+import type { MrPanel } from './host/mrPanel';
 import { chunkLoader, LazyFeature, setExtensionDir } from './host/lazyFeature';
 import { teamRequest } from './acp/teamHttp';
 import { openTeamLink } from './host/teamLinks';
@@ -300,8 +300,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	context.subscriptions.push(reviews.onDidChange(() => agentsView.refreshChats()));
 	const traceFolder = vscode.Uri.joinPath(context.globalStorageUri, 'traces').fsPath;
 	setTraceFolder(traceFolder);
-	const mrPanel = new MrPanel(teamTools, agentsView, agent => agentsView.checkResult(agent), (agent, project, iid, text, threads) => teamFlows.get().fixInAgent(agent, project, iid, text, threads));
-	changesPanel.team = mrPanel;
+	// The merge request panel loads from dist/onDemand.js the first time the Changes panel is drawn with GitLab or a
+	// checks server connected; without one it has nothing to show and is never loaded.
+	let mrPanel: MrPanel | undefined;
+	changesPanel.team = () => {
+		if (!mrPanel && (teamTools.connectors.gitlab || teamTools.connected.has('snyk') || teamTools.connected.has('sonar'))) {
+			mrPanel = new (onDemand().MrPanel)(teamTools, agentsView, agent => agentsView.checkResult(agent), (agent, project, iid, text, threads) => teamFlows.get().fixInAgent(agent, project, iid, text, threads));
+		}
+		return mrPanel;
+	};
 	// caffeinate watches this process, so it ends with GeminiCode even if GeminiCode crashes.
 	const keepAwake = new KeepAwake({ platform: process.platform, pid: process.pid, log: message => log.info(message) });
 	const readKeepAwake = () => keepAwake.setEnabled(vscode.workspace.getConfiguration(configSection).get<boolean>('keepAwake', true));
@@ -350,7 +357,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 			runner: async () => connection().benchmark,
 		})),
 		scheduleStorageMaintenance(context.globalStorageUri.fsPath, log),
-		mrPanel,
+		{ dispose: () => mrPanel?.dispose() },
 		vscode.commands.registerCommand('gemini.confluence.openDraft', (id?: unknown) => teamTools.openConfluenceDraft(typeof id === 'string' ? id : undefined)),
 		new LazyFeature(['gemini.connections'], () => new (pages().ConnectionsPage)(context.extensionUri, teamTools, log)),
 		new TerminalGemini({

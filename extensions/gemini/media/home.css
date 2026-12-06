@@ -18,7 +18,7 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: baseline;
-	gap: 6px 14px;
+	gap: 8px 12px;
 	margin-bottom: 16px;
 }
 
@@ -68,27 +68,6 @@
 }
 
 .dash-banners[hidden] { display: none; }
-
-.dash-banner {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	padding: 8px 12px;
-	border: 1px solid color-mix(in srgb, var(--gemini-warn) 40%, transparent);
-	border-radius: var(--gemini-radius);
-	color: var(--gemini-warn);
-}
-
-.dash-banner.error {
-	border-color: color-mix(in srgb, var(--gemini-error) 45%, transparent);
-	background: color-mix(in srgb, var(--gemini-error) 7%, transparent);
-	color: var(--gemini-error);
-}
-
-.dash-banner > span {
-	flex: 1;
-	min-width: 0;
-}
 
 /* The chooser's row: the chooser, To a Project's project picker, and what needs trust. */
 .home-start-row {
@@ -211,7 +190,7 @@ button.start-as-option[aria-checked="true"] {
 .home-from-tools {
 	display: inline-flex;
 	align-items: center;
-	gap: 6px;
+	gap: 4px;
 }
 
 .home-from-tools {
@@ -262,7 +241,7 @@ button.start-as-option[aria-checked="true"] {
 .dash-steps {
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));
-	gap: 10px;
+	gap: 8px;
 	margin: 0;
 	padding: 0;
 	list-style: none;
@@ -271,7 +250,7 @@ button.start-as-option[aria-checked="true"] {
 .dash-step {
 	display: flex;
 	align-items: flex-start;
-	gap: 10px;
+	gap: 8px;
 	padding: 12px;
 	border: 1px solid var(--gemini-border);
 	border-radius: var(--gemini-radius);
@@ -318,8 +297,11 @@ button.start-as-option[aria-checked="true"] {
 	min-width: 0;
 }
 
-.dash-card.stale .dash-rows {
-	opacity: 0.55;
+/* Read a while ago: its words and pills go quiet, by colour, so they stay readable. */
+.dash-card.stale .dash-rows,
+.dash-card.stale .dash-rows :is(span, strong, a, .dash-pill) {
+	border-color: var(--gemini-border);
+	color: var(--gemini-faint);
 }
 
 /* What a quit cut off: a warm hairline, as the confirm cards have. */
@@ -629,12 +611,6 @@ html:has(.dash-comment-dialog[open]) {
 
 .dash-list-filter {
 	margin: 8px 0 8px;
-	padding: 4px 8px;
-	border: 1px solid var(--gemini-border-strong);
-	border-radius: var(--gemini-radius-small);
-	background: var(--vscode-input-background);
-	color: var(--vscode-input-foreground);
-	font: inherit;
 }
 
 .dash-list-filter[hidden] {
@@ -827,7 +803,7 @@ html:has(.dash-comment-dialog[open]) {
 .dash-comment-visible {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 8px;
 	min-width: 0;
 	font-size: var(--gc-text-sm);
 	color: var(--gemini-muted);

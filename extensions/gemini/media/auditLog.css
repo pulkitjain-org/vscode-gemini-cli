@@ -17,29 +17,19 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px 14px;
+	gap: 8px 12px;
 	margin-top: 16px;
 }
 
 .audit-filter {
 	display: inline-flex;
 	align-items: center;
-	gap: 6px;
+	gap: 4px;
 	font-size: var(--gc-text-sm);
 }
 
 .audit-filter input {
 	margin: 0;
-	accent-color: var(--gemini-accent);
-}
-
-.audit-select {
-	padding: 4px 8px;
-	border: 1px solid var(--gemini-border-strong);
-	border-radius: var(--gemini-radius-small);
-	background: var(--gemini-surface);
-	color: var(--vscode-foreground);
-	font-size: var(--gc-text-sm);
 }
 
 .audit-filters .row-actions {

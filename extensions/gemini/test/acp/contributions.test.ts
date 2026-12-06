@@ -147,14 +147,14 @@ describe('package.json', () => {
 	it('offers Keep in own tab in the shared agent tab\'s title bar, and from nowhere in the palette', () => {
 		expect(contributes.menus['editor/title'].find(entry => entry.command === 'gemini.agents.keepTab')?.when).toBe('activeWebviewPanelId == \'gemini.agent\' && gemini.sharedAgentTab');
 		expect(contributes.menus.commandPalette.find(entry => entry.command === 'gemini.agents.keepTab')?.when).toBe('false');
-		expect(strings['command.agents.keepTab']).toBe('Keep in own tab');
+		expect(strings['command.agents.keepTab']).toBe('Keep in Own Tab');
 	});
 
 	it('offers Move to its own branch in the title bar of an agent in the user\'s checkout, in its row\'s More menu, and from nowhere in the palette', () => {
 		expect(contributes.menus['editor/title'].find(entry => entry.command === 'gemini.agents.moveToBranch')?.when).toBe('activeWebviewPanelId == \'gemini.agent\' && gemini.agentMovable');
 		expect(contributes.menus['gemini.agents.more'].find(entry => entry.command === 'gemini.agents.moveToBranch')?.when).toBe('view == gemini.agents && viewItem =~ /\\.movable/');
 		expect(contributes.menus.commandPalette.find(entry => entry.command === 'gemini.agents.moveToBranch')?.when).toBe('false');
-		expect(strings['command.agents.moveToBranch']).toBe('Move to its own branch');
+		expect(strings['command.agents.moveToBranch']).toBe('Move to Its Own Branch');
 	});
 
 	it('has a string for every command title and setting description', () => {

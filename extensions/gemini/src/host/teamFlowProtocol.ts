@@ -352,6 +352,16 @@ export interface TeamFlowStrings {
 	/** `{0}` files shown of `{1}`. */
 	readonly moreFiles: string;
 	readonly retry: string;
+	/** A tick box's name: "Include {0}", with the finding's title or place. */
+	readonly includeNamed: string;
+	/** A drafted reply's tick box: "Include the reply to {0}", with the thread's first author. */
+	readonly includeReplyTo: string;
+	/** The names of a finding's comment and suggestion fields, for screen readers. */
+	readonly commentField: string;
+	readonly suggestionField: string;
+	/** Unfolds and folds a long comment. */
+	readonly showMore: string;
+	readonly showLess: string;
 	readonly removeReviewer: string;
 	readonly keepReviewer: string;
 	readonly files: string;

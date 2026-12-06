@@ -81,6 +81,8 @@ export class SettingsPage implements vscode.Disposable {
 	private memory: CliReport<MemoryFileView> = { state: 'loading' };
 	/** Counts CLI refreshes, so an older answer never replaces a newer one. */
 	private cliGeneration = 0;
+	/** Counts builds of the page's view: several can run at once, and one that started earlier may finish later with older settings. */
+	private viewGeneration = 0;
 	private terminal: vscode.Terminal | undefined;
 	/** The CLI's lists changed while the page was hidden. */
 	private cliStale = false;
@@ -155,8 +157,9 @@ export class SettingsPage implements vscode.Disposable {
 		if (!page?.visible) {
 			return;
 		}
+		const generation = ++this.viewGeneration;
 		const view = await this.build();
-		if (this.page.page !== page) {
+		if (this.page.page !== page || generation !== this.viewGeneration) {
 			return;
 		}
 		this.files = new Set([
