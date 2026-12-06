@@ -283,7 +283,7 @@ Each agent row shows its status as a coloured dot, or a spinner while it works: 
 - the lines it added when it is done;
 - otherwise how long ago it was active.
 
-The `+N −M` count and the git branch (read from `.git/HEAD`) are in the tooltip. An agent takes its name from its first prompt unless the user renames it. Removing an agent deletes its saved conversation; removing a workspace only drops it from the list.
+The `+N −M` count and the git branch (read from `.git/HEAD`) are in the tooltip. An agent takes its name from its first prompt unless the user renames it. Removing an agent deletes its saved conversation; removing a workspace drops it from the list after its agents' copies are removed, each as Remove Agent would: one with no work goes with its branch, one with work has it committed to its branch, which stays.
 
 The view's title bar holds New agent, New project and an overflow with Add workspace, Home, Review my changes, Settings and Connections. An agent row's right-click menu is Open, Rename, Fork, Stop, More and Remove, with the rest (Open changes, Merge back, Try or Take back, Open terminal, Open chat as Markdown, Keep in own tab, Move to its own branch, a project's New thread and Project settings) under the More submenu, and a workspace row's index commands under Index. `test/perf/surface.test.ts` caps each.
 
@@ -1299,6 +1299,17 @@ What was learnt the hard way, kept with the design it belongs to. [AGENTS.md](..
 - Aborting a `spawn` with a shell ends the shell, not what it started: `npm install` carries on. Spawn it `detached` and signal the process group (`stopProcessGroup`), and wait for `close`, which comes only once every process holding the output has ended.
 - A locked worktree needs `--force` twice.
 - What GeminiCode keeps for a copy outside the copy goes when the agent does, not only when the branch does: the ref that holds a branch's approved tests (`forgetApprovedTests`, for Remove with **keep the branch**), and the line containment adds to the repository's `info/exclude`, once no contained agent is left (`forgetContainment`). Clean Up keeps both, since the agent is still there and its copy can come back. A copy rebuilt for a thread is a new copy, so the repository's setup script runs in it again.
+
+- A branch kept when its copy is removed holds only what was committed. **Remove, Keep Branch** commits the copy's uncommitted files to the branch first (`commitCopies`) and stops if that fails; the button reads **Commit and Keep Branch** when there is anything to commit.
+- Every "does this copy hold work" check counts with `uncommittedCount`, which passes `--untracked-files=normal` itself: with `status.showUntrackedFiles=no` in the user's git config a copy holding only new files reads as empty otherwise. A branch whose base is itself (a fix agent on a merge request's branch) is counted against its upstream, and with no upstream the count is unknown, which reads as "has work".
+- `git worktree prune` drops every worktree whose folder is away, the user's own on an unmounted drive included. Only the one missing path is forgotten (`forgetMissingWorktree`).
+- A reading taken before a question is old by the time it is answered. Clean Up keeps what each copy held when listed (`copyMark`) and compares it with the repository locked just before the removal; a notice's button (**Remove Agent and Branch** after a merge) reads the copy again and falls back to the Remove dialog.
+- Each window knows only its own running agents. A turn marks its folder in `~/.geminicode/busy` (copyBusy.ts) for the others; a mark whose process is gone counts for nothing.
+- A copy exists before its agent does, while the setup script runs. It is listed in `~/.geminicode/setups.json` meanwhile, and the next start removes the ones whose window is gone and that no agent has (setupLeftovers.ts).
+- A record store hears of other windows' records. It tombstones only ids this window held and then dropped, never one it merely has not listed yet (recordStore.ts).
+- A review checkout is told by its folder (`isReviewCheckout`), not by a branch named `review/`: an agent may be on any branch, and `review/` is refused in the branch box.
+- Run Checks on a Branch checks out detached under `checks/`: the branch stays free for `git checkout`, and a remote-only branch gets no local one. The checkout goes with its page, or goes onto the branch when Fix starts an agent in it.
+- Applying one tree over another removes before it writes: on a file system that ignores case, a rename by case alone is one file under two names.
 
 ### Verify
 

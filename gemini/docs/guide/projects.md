@@ -82,7 +82,7 @@ When the thread and you changed the same lines of a file, the file gets conflict
 The card's **More** menu holds **How Preview Works**, **Open Terminal in the Thread's Copy**, **Run Checks There**, **Discard Changes…**, **Restore Discarded Work** and **Remove Thread…**.
 
 - **Discard Changes…** puts the thread's copy back where it started and takes its changes out of your workspace. The work is saved in git, under `refs/geminicode/discarded/`, so **Restore Discarded Work** brings it back until you remove the thread.
-- **Remove Thread…** deletes the thread with its copy and, unless you choose **Remove, Keep Branch**, its branch. While you're previewing its work, it also asks whether to take the changes or stop the preview.
+- **Remove Thread…** deletes the thread with its copy and, unless you choose **Remove, Keep Branch**, its branch. The question says what the copy holds. With uncommitted files the button reads **Commit and Keep Branch**: they are committed to the branch first, so the branch holds all of the thread's work. While you're previewing its work, it also asks whether to take the changes or stop the preview.
 
 A thread that finished without changes, such as an assessment, offers **Open** to read its answer. Once a thread's work is taken, the coordinator starts a new thread for further work, and reopens a finished one only when you ask.
 
@@ -141,7 +141,7 @@ A request is one prompt the thread was sent, with its answer; the Gemini CLI doe
 Right-click the project's row in the Agents pane and choose **Remove Project**. It lists how many threads go with it, then:
 
 - **Remove and Delete Branches** deletes the project chat, its settings and memory, and each thread with its folder and branch.
-- **Remove, Keep Branches** does the same but leaves each thread's branch in its repository.
+- **Remove, Keep Branches** does the same but leaves each thread's branch in its repository, with any uncommitted files committed to it first (**Commit and Keep Branches**).
 - **Archive** puts the project and its threads under **Archived** instead, with nothing deleted.
 
 A thread whose work you're previewing in your workspace asks first whether to take the changes or stop the preview.

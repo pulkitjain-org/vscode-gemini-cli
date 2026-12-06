@@ -119,6 +119,8 @@ export class ChatTurn {
 	private readonly reactionRuleSessions = new Set<string>();
 	/** A prompt's turn is running; other work that keeps the chat busy (Compact, Undo, a new session) is not one. */
 	private turnRunning = false;
+	/** How the last turn ended; undefined before the first, and while one runs. */
+	lastOutcome: TurnOutcome | undefined;
 
 	/** The last prompt, for Retry. */
 	private _lastPrompt: LastPrompt | undefined;
@@ -344,8 +346,15 @@ export class ChatTurn {
 	/** `steer` carries on after a turn stopped for messages sent now: the agent is told why it stopped. */
 	async runTurn(text: string, attachments: readonly Attachment[], expand: boolean, steer = false, reactions: readonly ReactionRequest[] = [], extras: PromptExtras = {}): Promise<TurnOutcome> {
 		this.turnRunning = true;
+		this.lastOutcome = undefined;
 		try {
-			return await this.runTurnNow(text, attachments, expand, steer, reactions, extras);
+			const outcome = await this.runTurnNow(text, attachments, expand, steer, reactions, extras);
+			// A message that waited may have run as a turn of its own before this one returned: that later turn's end is the last.
+			this.lastOutcome ??= outcome;
+			return outcome;
+		} catch (err) {
+			this.lastOutcome = 'failed';
+			throw err;
 		} finally {
 			// Cleared however the turn ends, so a throw never leaves the chat unable to start the next one.
 			this.turnRunning = false;

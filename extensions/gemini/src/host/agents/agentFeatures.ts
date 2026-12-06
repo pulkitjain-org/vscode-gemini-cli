@@ -59,6 +59,8 @@ export interface AgentFeaturesHost {
 	removeAgent(id: string, deleteBranch: boolean): Promise<void>;
 	/** Removes a plain agent's copy and branch and archives it, once its work is taken (`AgentRemoval.finishAgent`). */
 	finishAgent(id: string): Promise<void>;
+	/** Remove Agent as the list offers it: says what the copy holds and asks before anything goes. */
+	askRemoveAgent(id: string): Promise<void>;
 	/** Redraws the list, or agent `id`'s row. */
 	refresh(id?: string): void;
 	log(message: string): void;
@@ -230,7 +232,8 @@ export class AgentFeatures {
 			id => this.verifyState.view(id, this.host.model.agent(id)?.testFirst)?.text,
 			// Take finishes a plain agent: its copy and branch go, and it is archived.
 			id => this.host.finishAgent(id),
-			id => void this.host.view.open(id));
+			id => void this.host.view.open(id),
+			id => this.host.askRemoveAgent(id));
 	}
 
 	get verify(): AgentVerify {

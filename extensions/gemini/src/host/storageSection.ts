@@ -198,6 +198,7 @@ function cleanupLines(plan: readonly CleanupItem[]): string[] {
 		mergedWorktree: vscode.l10n.t("merged"),
 		reviewWorktree: vscode.l10n.t("ended review, with its reviewer agent"),
 		removedWorktree: vscode.l10n.t("removed agent"),
+		checksWorktree: vscode.l10n.t("checks on a branch, which stays"),
 	};
 	const copies = plan.filter(item => item.worktree);
 	const nameOf = (item: CleanupItem) => item.worktree!.worktree.branch || path.basename(item.path);

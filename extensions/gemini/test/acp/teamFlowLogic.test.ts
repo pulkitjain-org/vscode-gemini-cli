@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { describe, expect, it } from 'vitest';
-import { checksFixPrompt, findingsForAgent, findingsFromSnyk, localReviewPrompt, notReviewed, mrFixDraftRepliesPrompt, mrFixPrompt, mrFixRepliesPrompt, resolveWorkFolder, parseReviewFindings, parseSuggestion, reviewPrompt, reviewSummary, suggestPrompt, targetChoices, ticketBranchName, workFolderChoices } from '../../src/acp/teamFlowLogic';
+import { checksFixPrompt, findingsForAgent, fixPushDecision, findingsFromSnyk, localReviewPrompt, notReviewed, mrFixDraftRepliesPrompt, mrFixPrompt, mrFixRepliesPrompt, resolveWorkFolder, parseReviewFindings, parseSuggestion, reviewPrompt, reviewSummary, suggestPrompt, targetChoices, ticketBranchName, workFolderChoices } from '../../src/acp/teamFlowLogic';
 
 describe('team flow logic', () => {
 	it('names a ticket\'s branch after its key and summary', () => {
@@ -226,5 +226,19 @@ describe('a second reader of local changes', () => {
 			// What keeps the fix small: an agent given two one-line comments once ran a formatter over the whole repository.
 			'Make the smallest change that does it, in the files and lines named: no reformatting, no formatter or linter run over the whole repository, no dependency changes. Do it yourself, without handing any of it to a subagent. Run only the tests or checks that cover what you changed, and if they need an install that is not there, say so instead of installing.',
 		].join('\n'));
+	});
+});
+
+describe('fixPushDecision', () => {
+	const end = { outcome: 'done', onBranch: 'fix/login', branch: 'fix/login', ahead: 2, uncommitted: 0 } as const;
+
+	it('pushes only what a turn that ended on its own committed on the merge request\'s branch', () => {
+		expect([
+			fixPushDecision(end),
+			fixPushDecision({ ...end, outcome: 'stopped' }), fixPushDecision({ ...end, outcome: 'failed' }), fixPushDecision({ ...end, outcome: 'steer' }), fixPushDecision({ ...end, outcome: undefined }),
+			fixPushDecision({ ...end, ahead: 0 }),
+			fixPushDecision({ ...end, onBranch: 'main' }), fixPushDecision({ ...end, onBranch: undefined }),
+			fixPushDecision({ ...end, uncommitted: 3 }),
+		]).toEqual(['push', 'stopped', 'stopped', 'stopped', 'stopped', 'nothing', 'other-branch', 'other-branch', 'uncommitted']);
 	});
 });

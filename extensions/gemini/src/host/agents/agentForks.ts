@@ -23,13 +23,13 @@ import * as vscode from 'vscode';
 import { reviewBase, type AgentChanges, type EditedFile } from '../../acp/agentChanges';
 import type { AgentProjectRole, AgentRecord, AgentsModel } from '../../acp/agents';
 import { branchDefaults } from '../branchDefaults';
-import { branchNameFrom, isValidBranchName } from '../../acp/branchNames';
+import { branchNameFrom, isAgentBranchName, isValidBranchName } from '../../acp/branchNames';
 import { forkedItems, forkNote } from '../../acp/chatTurns';
 import { readSessionMessages, registeredChatsFolder } from '../../acp/cliSessions';
 import { errorMessage } from '../../acp/errors';
 import { MoveChoice, moveBranchName, moveChoices, moveNote, MoveRefusal, moveRefusal, moveSteps } from '../../acp/moveToBranch';
 import { writeSessionCopy } from '../../acp/sessionSnapshot';
-import { AgentWorktree, currentBranch, freeBranchName, mainRepository, removeWorktree, repositoryRoot, unfinishedOperation } from '../../acp/worktrees';
+import { AgentWorktree, currentBranch, freeBranchName, mainRepository, pathExists, removeWorktree, repositoryRoot, unfinishedOperation } from '../../acp/worktrees';
 import type { ForkAction } from '../chatProtocol';
 import type { ForkCard, ForkContext } from '../../acp/chatTranscript';
 import type { ChatController } from '../chatController';
@@ -154,6 +154,7 @@ export class AgentForks {
 
 	/** The move's steps, in the order `moveSteps` gives. */
 	private async runMove(record: AgentRecord, folder: string, live: ForkingAgent, choice: MoveChoice): Promise<void> {
+		let movedTo: string | undefined;
 		for (const step of moveSteps(choice)) {
 			switch (step) {
 				case 'move': {
@@ -165,11 +166,11 @@ export class AgentForks {
 						throw new Error(vscode.l10n.t("The Gemini CLI has no saved session for this chat yet."));
 					}
 					const branch = await freeBranchName([await mainRepository(folder)], moveBranchName(record.title, branchDefaults(folder).prefix));
-					await this.start(record.id, { request: { title: record.title, context: 'whole', ownBranch: true, branch }, messages: saved.messages, items, onStarted: () => undefined }, 'move');
+					await this.start(record.id, { request: { title: record.title, context: 'whole', ownBranch: true, branch }, messages: saved.messages, items, onStarted: id => { movedTo = id; } }, 'move');
 					break;
 				}
 				case 'undo':
-					await this.undoHere(live);
+					await this.undoHere(live, folder, movedTo ? this.model.agent(movedTo)?.worktree : undefined);
 					break;
 				case 'archive':
 					this.host.archive(record.id);
@@ -178,10 +179,25 @@ export class AgentForks {
 		}
 	}
 
-	/** Undo All for the agent's changes in this checkout: files it created go, the rest get their text from before its first edit. */
-	private async undoHere(live: ForkingAgent): Promise<void> {
+	/**
+	 * Undo All for the agent's changes in this checkout (`folder`), after a
+	 * move to `copy`: files it created go, the rest get their text from before
+	 * its first edit. Only what the copy has: a file git ignores, or one
+	 * outside the repository, was never copied there, so undoing it here would
+	 * delete the only one. Those stay, and are named.
+	 */
+	private async undoHere(live: ForkingAgent, folder: string, copy: AgentWorktree | undefined): Promise<void> {
+		const root = await repositoryRoot(folder);
+		const stayed: string[] = [];
 		for (const file of live.changes.files.filter(file => file.original !== undefined)) {
 			try {
+				const relative = root ? path.relative(root, file.path) : '..';
+				const moved = !!copy && !relative.startsWith('..') && !path.isAbsolute(relative) && await pathExists(path.join(copy.folder, relative));
+				// A file the agent deleted is in neither place: putting it back here loses nothing.
+				if (!moved && await pathExists(file.path)) {
+					stayed.push(path.basename(file.path));
+					continue;
+				}
 				const next = file.created ? '' : file.original!;
 				if (file.created) {
 					await deleteFile(file.path);
@@ -192,6 +208,11 @@ export class AgentForks {
 			} catch (err) {
 				void showError(vscode.l10n.t("Could not undo the changes to {0}: {1}", path.basename(file.path), errorMessage(err)));
 			}
+		}
+		if (stayed.length) {
+			void vscode.window.showWarningMessage(stayed.length === 1
+				? vscode.l10n.t("{0} was not undone here: it is not on the new branch (git ignores it, or it is outside the repository), so this is the only copy of the agent's change to it.", stayed[0])
+				: vscode.l10n.t("{0} files were not undone here: they are not on the new branch (git ignores them, or they are outside the repository), so these are the only copies of the agent's changes to them: {1}", stayed.length, stayed.slice(0, 5).join(', ')));
 		}
 	}
 
@@ -294,6 +315,9 @@ export class AgentForks {
 		const name = named?.trim();
 		if (name && !isValidBranchName(name)) {
 			throw new Error(vscode.l10n.t("{0} is not a valid branch name.", name));
+		}
+		if (name && !isAgentBranchName(name)) {
+			throw new Error(vscode.l10n.t("Branches that start with review/ are the ones GeminiCode makes to review a merge request. Pick another name."));
 		}
 		const main = await mainRepository(parentFolder);
 		return this.worktrees.makeFrom(parentFolder, await freeBranchName([main], name || `${branchDefaults(parentFolder).prefix}fork`));

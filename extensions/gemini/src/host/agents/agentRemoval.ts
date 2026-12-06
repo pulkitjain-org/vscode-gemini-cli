@@ -18,11 +18,13 @@ import { errorMessage } from '../../acp/errors';
 import type { CheckpointStore } from '../../acp/checkpointStore';
 import type { TranscriptStore } from '../../acp/transcriptStore';
 import { forgetContainment } from '../../acp/containmentExclude';
-import { AgentWorktree, coordinatorHome, forgetApprovedTests, removeThreadFolder, removeWorktree, repositoryRoot, threadsHome, worktreeStatus } from '../../acp/worktrees';
+import { samePath } from '../../acp/fsUtil';
+import { AgentWorktree, commitAll, coordinatorHome, forgetApprovedTests, pathExists, removeThreadFolder, removeWorktree, repositoryRoot, threadsHome, uncommittedCount, worktreeStatus } from '../../acp/worktrees';
 import type { AgentTerminals } from '../agentTerminals';
 import { tildify } from '../displayText';
 import type { Projects } from '../projects';
 import type { AgentsView } from '../agentsView';
+import { keepBranchLabel, removalDetail } from './removalWords';
 import type { AgentFeatures } from './agentFeatures';
 import type { AgentTree, AgentTreeNode } from './agentTree';
 import type { LiveAgent } from './agentStart';
@@ -44,7 +46,7 @@ export interface AgentRemovalHost {
 	readonly checkpointFiles: Pick<CheckpointStore, 'delete'>;
 	readonly terminals: Pick<AgentTerminals, 'closeAgent'>;
 	/** The pane's own surface: what activate sets on it (the browser, the team tools, the index), read when an agent goes. */
-	readonly view: Pick<AgentsView, 'browser' | 'teamTools' | 'index'>;
+	readonly view: Pick<AgentsView, 'browser' | 'teamTools' | 'index' | 'endReadingFor'>;
 	/** The agents' Files pages, once loaded, and Try in Workspace, loaded once first needed. */
 	readonly features: Pick<AgentFeatures, 'loadedAgentFiles' | 'tries'>;
 	readonly worktrees: Pick<AgentWorktrees, 'stopSetups'>;
@@ -58,7 +60,59 @@ export class AgentRemoval {
 
 	constructor(private readonly host: AgentRemovalHost) { }
 
-	/** Removes the agent, its worktree folder and, with `deleteBranch`, its branch. */
+	/**
+	 * Forgets everything kept for agent `id` besides its record and its copy: its conversation and undo
+	 * history, its pages and terminals, what the team tools and the index hold for it, and the second
+	 * reader of its changes with the review that reader saved. Every way an agent goes ends here, so
+	 * none leaves a part behind.
+	 */
+	private forgetAgent(id: string): void {
+		const host = this.host;
+		void host.transcripts.delete(id);
+		void host.checkpointFiles.delete(id);
+		host.view.browser?.closeAgent(id);
+		host.features.loadedAgentFiles?.close(id);
+		host.terminals.closeAgent(id);
+		host.view.teamTools?.forgetAgent(id);
+		host.view.index?.forgetAgent(id);
+		void host.view.endReadingFor?.(id).catch(() => undefined);
+	}
+
+	/**
+	 * What the copies of `record` hold that is not in what they were made from, for the question before
+	 * a removal: the words for it (empty when there is nothing), and how many files are not committed.
+	 */
+	async copyWork(record: AgentRecord): Promise<{ readonly text: string; readonly uncommitted: number }> {
+		const parts: { readonly key?: string; readonly worktree: AgentWorktree }[] = record.repos?.length ? record.repos.map(repo => ({ key: repo.key, worktree: repo })) : record.worktree ? [{ worktree: record.worktree }] : [];
+		const statuses = await Promise.all(parts.map(part => worktreeStatus(part.worktree, part.worktree.base).catch(() => undefined)));
+		const text = parts.map((part, i) => {
+			const status = statuses[i];
+			// A count git couldn't give (its base branch gone, say) is named as such, never as no work.
+			const words = [
+				status?.commits === 1 ? vscode.l10n.t("1 commit not in {0}", part.worktree.base) : status?.commits ? vscode.l10n.t("{0} commits not in {1}", status.commits, part.worktree.base)
+					: !status || status.commits === undefined ? vscode.l10n.t("commits that could not be counted against {0}", part.worktree.base) : undefined,
+				status?.uncommitted === 1 ? vscode.l10n.t("1 uncommitted changed file") : status?.uncommitted ? vscode.l10n.t("{0} uncommitted changed files", status.uncommitted) : undefined,
+			].filter(Boolean).join(', ');
+			return words && part.key ? `${part.key}: ${words}` : words;
+		}).filter(Boolean).join('; ');
+		return { text, uncommitted: statuses.reduce((sum, status) => sum + (status?.uncommitted ?? 0), 0) };
+	}
+
+	/**
+	 * Commits what is not committed in each of `record`'s copies onto its branch, so that a branch
+	 * kept when the copy is removed holds all of the agent's work. Rejects when a commit fails:
+	 * the copy is then left as it is.
+	 */
+	private async commitCopies(record: AgentRecord): Promise<void> {
+		const folders = record.repos?.length ? record.repos.filter(repo => !repo.merged).map(repo => repo.folder) : record.worktree ? [record.worktree.folder] : [];
+		for (const folder of folders) {
+			if (await pathExists(folder) && await uncommittedCount(folder)) {
+				await commitAll(folder, vscode.l10n.t("Work in progress: {0}", record.title));
+			}
+		}
+	}
+
+	/** Removes the agent, its worktree folder and, with `deleteBranch`, its branch; a branch that stays first gets what was not committed. */
 	async removeAgentAndWorktree(id: string, deleteBranch: boolean): Promise<void> {
 		const host = this.host;
 		// Its work tried in the user's checkout stays theirs or is taken back first, as they say.
@@ -90,19 +144,22 @@ export class AgentRemoval {
 				]);
 			}
 		}
+		if (record?.worktree && !deleteBranch) {
+			// The branch stays to hold the work: so it holds all of it, the files not yet committed included.
+			try {
+				await this.commitCopies(record);
+			} catch (err) {
+				void vscode.window.showErrorMessage(vscode.l10n.t("\"{0}\" was not removed: its uncommitted files could not be committed to its branch, and removing its folder would lose them. {1}", record.title, errorMessage(err)));
+				return;
+			}
+		}
 		this.host.stop(id, false);
 		if (record) {
 			this.forkGone(record);
 			host.projects.threadRemoved(record);
 		}
 		host.model.removeAgent(id);
-		void host.transcripts.delete(id);
-		void host.checkpointFiles.delete(id);
-		host.view.browser?.closeAgent(id);
-		host.features.loadedAgentFiles?.close(id);
-		host.terminals.closeAgent(id);
-		host.view.teamTools?.forgetAgent(id);
-		host.view.index?.forgetAgent(id);
+		this.forgetAgent(id);
 		if (record) {
 			await this.removeCopy(record, workspace?.folder, deleteBranch, (folder, err) => vscode.l10n.t("The agent was removed, but its folder {0} could not be: {1} GeminiCode tries again when it next starts.", tildify(folder), errorMessage(err)));
 		}
@@ -128,6 +185,8 @@ export class AgentRemoval {
 		host.view.browser?.closeAgent(id);
 		host.features.loadedAgentFiles?.close(id);
 		host.terminals.closeAgent(id);
+		// The second reader of its changes read a copy that is going: it goes too, with the review it saved.
+		void host.view.endReadingFor?.(id).catch(() => undefined);
 		await this.removeCopy(record, host.model.workspace(record.workspaceId)?.folder, true, (folder, err) => vscode.l10n.t("The agent's work is taken, but its copy {0} could not be removed: {1} GeminiCode tries again when it next starts.", tildify(folder), errorMessage(err)));
 	}
 
@@ -145,12 +204,16 @@ export class AgentRemoval {
 		}
 		const places = record.repos?.length ? record.repos : repository && record.worktree ? [{ repository, branch: record.worktree.branch }] : [];
 		// The agent is gone and its branch stays: the tests approved for it were the agent's. And the last contained copy takes its line of info/exclude along.
-		const lastContained = !host.model.agents.some(other => other.id !== record.id && other.contained);
+		// Per repository: another repository's contained agent keeps nothing in this one's file.
+		const contained = await Promise.all(host.model.agents.filter(other => other.id !== record.id && other.contained).map(async other => {
+			const folder = host.model.workspace(other.workspaceId)?.folder;
+			return folder && (await repositoryRoot(folder) ?? folder);
+		}));
 		await Promise.all(places.map(async place => {
 			if (!deleteBranch) {
 				await forgetApprovedTests(place.repository, place.branch);
 			}
-			if (lastContained) {
+			if (!contained.some(folder => folder && samePath(folder, place.repository))) {
 				await forgetContainment(place.repository).catch(() => undefined);
 			}
 		}));
@@ -221,13 +284,7 @@ export class AgentRemoval {
 			this.forkGone(node.record);
 			host.projects.threadRemoved(node.record);
 			host.model.removeAgent(node.record.id);
-			void host.transcripts.delete(node.record.id);
-			void host.checkpointFiles.delete(node.record.id);
-			host.view.browser?.closeAgent(node.record.id);
-			host.features.loadedAgentFiles?.close(node.record.id);
-			host.terminals.closeAgent(node.record.id);
-			host.view.teamTools?.forgetAgent(node.record.id);
-			host.view.index?.forgetAgent(node.record.id);
+			this.forgetAgent(node.record.id);
 		}
 	}
 
@@ -240,14 +297,22 @@ export class AgentRemoval {
 		const host = this.host;
 		const threads = host.model.threadsOf(record.id);
 		const archive = vscode.l10n.t("Archive");
-		const keepBranches = vscode.l10n.t("Remove, Keep Branches");
+		// What each thread's copy holds, by thread: the same counts the question for one agent gives.
+		const works = await Promise.all(threads.map(async thread => ({ thread, work: await this.copyWork(thread) })));
+		const uncommitted = works.reduce((sum, each) => sum + each.work.uncommitted, 0);
+		const held = works.filter(each => each.work.text).map(each => vscode.l10n.t("\"{0}\": {1}", each.thread.title, each.work.text));
+		const keepBranches = uncommitted ? vscode.l10n.t("Commit and Keep Branches") : vscode.l10n.t("Remove, Keep Branches");
 		const deleteBranches = vscode.l10n.t("Remove and Delete Branches");
 		const remove = vscode.l10n.t("Remove");
 		const message = threads.length === 0 ? vscode.l10n.t("Remove the project \"{0}\"?", record.title)
 			: threads.length === 1 ? vscode.l10n.t("Remove the project \"{0}\" and its thread?", record.title)
 				: vscode.l10n.t("Remove the project \"{0}\" and its {1} threads?", record.title, threads.length);
 		const detail = threads.length
-			? vscode.l10n.t("This deletes the project chat, its settings and memory, and each thread's chat and folder. Its threads' branches stay in your repositories unless you delete them too.")
+			? [
+				vscode.l10n.t("This deletes the project chat, its settings and memory, and each thread's chat and folder. Its threads' branches stay in your repositories unless you delete them too."),
+				...held.length ? [vscode.l10n.t("Work on the threads' branches that is nowhere else:\n{0}", held.join('\n'))] : [],
+				...uncommitted ? [vscode.l10n.t("Deleting the branches loses it. Keeping them commits the uncommitted files to each branch first.")] : held.length ? [vscode.l10n.t("Deleting the branches loses it.")] : [],
+			].join('\n\n')
 			: vscode.l10n.t("This deletes the project chat, its settings and memory.");
 		const answer = await vscode.window.showWarningMessage(message, { modal: true, detail }, archive, ...threads.length ? [deleteBranches, keepBranches] : [remove]);
 		if (!answer) {
@@ -263,18 +328,13 @@ export class AgentRemoval {
 		for (const thread of threads) {
 			await this.removeAgentAndWorktree(thread.id, answer === deleteBranches);
 			if (host.model.agent(thread.id)) {
-				// A thread whose tried work the user chose to keep trying stays, and so does its project.
+				// A thread whose tried work the user chose to keep trying stays, or one whose files could not be committed, and so does its project.
 				return;
 			}
 		}
 		this.host.stop(record.id, false);
 		host.model.removeAgent(record.id);
-		void host.transcripts.delete(record.id);
-		void host.checkpointFiles.delete(record.id);
-		host.view.browser?.closeAgent(record.id);
-		host.terminals.closeAgent(record.id);
-		host.view.teamTools?.forgetAgent(record.id);
-		host.view.index?.forgetAgent(record.id);
+		this.forgetAgent(record.id);
 		for (const folder of [coordinatorHome(record.id), threadsHome(record.id)]) {
 			await fs.rm(folder, { recursive: true, force: true }).catch(err =>
 				vscode.window.showWarningMessage(vscode.l10n.t("The project was removed, but its folder {0} could not be: {1}", tildify(folder), errorMessage(err))));
@@ -292,26 +352,10 @@ export class AgentRemoval {
 	}
 
 	private async removeWorktreeAgent(record: AgentRecord, worktree: AgentWorktree): Promise<void> {
-		const workspace = this.host.model.workspace(record.workspaceId);
-		const repository = workspace && await repositoryRoot(workspace.folder);
-		// A thread in several repositories: each one's work, by name.
-		const parts: { readonly key?: string; readonly worktree: AgentWorktree }[] = record.repos?.length ? record.repos.map(repo => ({ key: repo.key, worktree: repo })) : repository ? [{ worktree }] : [];
-		const statuses = await Promise.all(parts.map(part => worktreeStatus(part.worktree, part.worktree.base).catch(() => undefined)));
-		const unsaved = parts.map((part, i) => {
-			const status = statuses[i];
-			// A count git couldn't give (its base branch gone, say) is named as such, never as no work.
-			const text = [
-				status?.commits === 1 ? vscode.l10n.t("1 commit not in {0}", part.worktree.base) : status?.commits ? vscode.l10n.t("{0} commits not in {1}", status.commits, part.worktree.base)
-					: !status || status.commits === undefined ? vscode.l10n.t("commits that could not be counted against {0}", part.worktree.base) : undefined,
-				status?.uncommitted === 1 ? vscode.l10n.t("1 uncommitted changed file") : status?.uncommitted ? vscode.l10n.t("{0} uncommitted changed files", status.uncommitted) : undefined,
-			].filter(Boolean).join(', ');
-			return text && part.key ? `${part.key}: ${text}` : text;
-		}).filter(Boolean).join('; ');
-		const detail = unsaved
-			? vscode.l10n.t("Its branch {0} has {1}. Deleting the branch loses them; keeping it leaves the branch in your repository.", worktree.branch, unsaved)
-			: vscode.l10n.t("Its branch {0} has no work of its own.", worktree.branch);
+		const work = await this.copyWork(record);
+		const detail = removalDetail(worktree.branch, work);
 		const deleteBranch = vscode.l10n.t("Remove and Delete Branch");
-		const keepBranch = vscode.l10n.t("Remove, Keep Branch");
+		const keepBranch = keepBranchLabel(work.uncommitted);
 		const archive = vscode.l10n.t("Archive");
 		const answer = await vscode.window.showWarningMessage(vscode.l10n.t("Remove the agent \"{0}\" and its folder?", record.title), { modal: true, detail }, archive, deleteBranch, keepBranch);
 		if (answer === archive) {
@@ -331,19 +375,24 @@ export class AgentRemoval {
 		const message = count
 			? vscode.l10n.t("Remove {0} and its {1} agents from the list? The folder itself is not changed.", path.basename(node.folder), count)
 			: vscode.l10n.t("Remove {0} from the list? The folder itself is not changed.", path.basename(node.folder));
-		const branches = host.model.agentsIn(node.record.id).filter(a => a.worktree).length;
-		const detail = branches ? vscode.l10n.t("Agents on their own branches keep their branches and folders in ~/.geminicode/worktrees. To delete those, remove the agents first.") : undefined;
-		if (await vscode.window.showWarningMessage(message, { modal: true, detail }, remove) === remove) {
-			for (const agent of host.model.removeWorkspace(node.record.id)) {
-				this.host.stop(agent.id, false);
-				void host.transcripts.delete(agent.id);
-				void host.checkpointFiles.delete(agent.id);
-				host.view.browser?.closeAgent(agent.id);
-				host.features.loadedAgentFiles?.close(agent.id);
-				host.terminals.closeAgent(agent.id);
-				host.view.teamTools?.forgetAgent(agent.id);
-				host.view.index?.forgetAgent(agent.id);
-			}
+		const copies = host.model.agentsIn(node.record.id).filter(a => a.worktree);
+		const detail = copies.length ? vscode.l10n.t("Agents with a copy of their own: a copy that holds no work is removed with its branch. One that holds work has its uncommitted files committed to its branch, which stays in your repository, and its folder removed.") : undefined;
+		if (await vscode.window.showWarningMessage(message, { modal: true, detail }, remove) !== remove) {
+			return;
+		}
+		// Their copies first, while the list still says whose they are: a record dropped with its folder left is a copy nothing owns.
+		for (const agent of copies) {
+			const work = await this.copyWork(agent);
+			await this.removeAgentAndWorktree(agent.id, !work.text);
+		}
+		const left = host.model.agentsIn(node.record.id).filter(a => a.worktree);
+		if (left.length) {
+			// A commit that failed, or a preview the user chose to keep open: said by that step. The folder stays listed with what could not go.
+			return;
+		}
+		for (const agent of host.model.removeWorkspace(node.record.id)) {
+			this.host.stop(agent.id, false);
+			this.forgetAgent(agent.id);
 		}
 	}
 }

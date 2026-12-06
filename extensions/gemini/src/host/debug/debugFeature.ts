@@ -17,7 +17,7 @@ import * as vscode from 'vscode';
 import type { McpTool, McpToolResult } from '../../acp/browserMcp';
 import { formatSnapshot, takeSnapshot } from '../../acp/debug/debugBridgeLogic';
 import { callDebugTool, debugTools } from '../../acp/debug/debugMcp';
-import { deleteDebugRecord, listDebugRecords } from '../../acp/debug/debugRecord';
+import { deleteDebugRecord, listDebugRecords, liveElsewhere } from '../../acp/debug/debugRecord';
 import { externalDebug } from '../../acp/debug/evidenceFormat';
 import { IngestRoutes, type IngestServer, startIngest } from '../../acp/debug/ingest';
 import { LineOwnership } from '../../acp/debug/points';
@@ -343,7 +343,8 @@ export class DebugFeature implements DebugFeatureApi {
 	/** A Debug mode that did not end: its breakpoints go now; its marked lines wait for the user's Clean up. */
 	async recover(): Promise<void> {
 		for (const { file, record } of await listDebugRecords(this.storage)) {
-			if (this.modes.session(record.agent)) {
+			// Live here, or in another window: not left by a crash, and its breakpoints and marked lines are in use.
+			if (this.modes.session(record.agent) || liveElsewhere(record)) {
 				continue;
 			}
 			const removed = this.bridge.removeMatching(record.points);

@@ -569,3 +569,36 @@ export function jiraCommentRequest(input: { readonly key: string; readonly summa
 	};
 }
 
+
+/** What is known of a fix agent's folder once its turn is over. */
+export interface FixTurnEnd {
+	/** How the turn ended: only `done` is the agent saying it finished. */
+	readonly outcome: 'done' | 'steer' | 'stopped' | 'failed' | undefined;
+	/** The branch the folder is on now; undefined when detached or unknown. */
+	readonly onBranch: string | undefined;
+	/** The merge request's source branch, which the push goes to. */
+	readonly branch: string;
+	/** Commits the folder has that the remote branch lacks. */
+	readonly ahead: number;
+	/** Files changed and not committed. */
+	readonly uncommitted: number;
+}
+
+/**
+ * Whether GeminiCode pushes a fix agent's commits once its turn is over. Only after a turn that
+ * ended on its own: one the user stopped, or that failed, may have left half a fix committed, and
+ * a push is not taken back. Only from the merge request's own branch: the push names that branch
+ * on the remote, so from any other it would put that other branch's commits there.
+ */
+export function fixPushDecision(end: FixTurnEnd): 'push' | 'nothing' | 'stopped' | 'other-branch' | 'uncommitted' {
+	if (end.outcome !== 'done') {
+		return 'stopped';
+	}
+	if (!end.ahead) {
+		return 'nothing';
+	}
+	if (end.onBranch !== end.branch) {
+		return 'other-branch';
+	}
+	return end.uncommitted ? 'uncommitted' : 'push';
+}

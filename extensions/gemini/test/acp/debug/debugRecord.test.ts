@@ -7,7 +7,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type DebugRecord, DebugRecordWriter, deleteDebugRecord, listDebugRecords, readDebugRecord, recordIsEmpty, recordPath, writeDebugRecord } from '../../../src/acp/debug/debugRecord';
+import { type DebugRecord, DebugRecordWriter, deleteDebugRecord, listDebugRecords, readDebugRecord, recordIsEmpty, recordPath, writeDebugRecord, liveElsewhere } from '../../../src/acp/debug/debugRecord';
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -41,7 +41,18 @@ describe('debug record', () => {
 		await writeDebugRecord(file, record);
 		const text = await readFile(file, 'utf8');
 		expect({ file: path.relative(dir, file), back: await readDebugRecord(file), hasToken: /token/i.test(text), empty: recordIsEmpty(record), emptyOne: recordIsEmpty({ ...record, points: [], regions: [], sessions: [], logFile: undefined, routePort: undefined }) })
-			.toEqual({ file: path.join('debug', 'agent_1.json'), back: record, hasToken: false, empty: false, emptyOne: true });
+			.toEqual({ file: path.join('debug', 'agent_1.json'), back: { ...record, pid: process.pid }, hasToken: false, empty: false, emptyOne: true });
+	});
+
+	it('is another window\'s while that window runs, and a crash\'s once it is gone', () => {
+		expect([
+			liveElsewhere({ pid: 7 }, () => true, 9),
+			liveElsewhere({ pid: 7 }, () => false, 9),
+			// This window's own, as after its extensions restarted in the same process.
+			liveElsewhere({ pid: 9 }, () => true, 9),
+			// Written before records named their window.
+			liveElsewhere({}, () => true, 9),
+		]).toEqual([true, false, false, false]);
 	});
 
 	it('reads nothing from a missing, broken or foreign file, and drops malformed entries', async () => {

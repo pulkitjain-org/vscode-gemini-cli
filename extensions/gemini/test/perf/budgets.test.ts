@@ -128,7 +128,13 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// budget came down with it.
 	// Accept Test Changes and the tests a plan names (the two buttons on the checks' card, what a Plan mode turn is told,
 	// and the record of what was accepted) added about 2 KB where 1 KB was left: the budget went up by 1 KB for them.
-	'dist/extension.js': 976_000,
+	// The 2.0 review's safety work added about 13 KB that every window needs before its first approval, session or
+	// removal: reading a command as the shell does (sessionApprovals.ts), what always asks (permissions.ts), a contained
+	// copy's settings put back (containment.ts), the counts and the git hardening every "does this copy hold work" check
+	// shares (worktrees.ts), wider redaction (redact.ts), and the marks and sweeps that keep copies from being lost or
+	// left (copyBusy.ts, setupLeftovers.ts, verifyScratch.ts). The contained agent's turn guard (gitGuard.ts, about 5 KB
+	// with its messages) went to dist/onDemand.js. The budget went up by 14 KB for the rest.
+	'dist/extension.js': 990_000,
 	// The agent's connection with the ACP SDK and zod (English messages only), and the benchmark's own ACP client,
 	// about 254 KB (src/connection.ts), loaded when the first agent process starts, seconds after activation.
 	// ACP SDK 2.7.0 took it to about 154 KB.
@@ -179,7 +185,10 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// Run), about 11 KB, loads with the first run of a repository's checks: about 248 KB.
 	// At 255,998 of 256,000 bytes, with nothing in it by accident, it was split: previewing, merging and checking an
 	// agent's work moved to dist/agentWork.js, which left about 192 KB, and the budget came down with it.
-	'dist/onDemand.js': 208_000,
+	// The 2.0 review: the contained agent's turn guard (containedGuard.ts, gitGuard.ts), about 5.8 KB, loads here with the
+	// first contained agent; Clean Up's second reading and the other windows' in-use marks, the checks' detached checkout
+	// and this bundle's copy of the git helpers they use added about 5.8 KB more. The budget went up by 8 KB for them.
+	'dist/onDemand.js': 216_000,
 	// An agent's finished work, about 72 KB, loaded the first time it is previewed, taken, merged or checked
 	// (src/agentWork.ts): agentTries.ts, agentMerge.ts and agentVerify.ts with worktreeApply.ts, tryState.ts, verifyRun.ts
 	// and its own copies of the git helpers they share with dist/onDemand.js, about 15 KB. It moved out of
@@ -191,7 +200,10 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// 3.3 KB where 0.7 KB was left: the budget went up by 3 KB for them.
 	// What removing an agent now takes along (the tests approved for a branch that stays, and the last contained
 	// copy's line of info/exclude) added about 0.7 KB where 0.1 KB was left: the budget went up by 1 KB for it.
-	'dist/agentWork.js': 106_000,
+	// The 2.0 review: the sandbox the checks run in for a contained agent (checkSandbox.ts), committing a copy before its
+	// branch is kept and the one path every removal ends in (agentRemoval.ts), and this bundle's copy of the git helpers
+	// added about 5.3 KB where 0.4 KB was left: the budget went up by 6 KB for them.
+	'dist/agentWork.js': 112_000,
 	// A merge request's review once it is open, about 50 KB, loaded when the first one opens (src/review.ts):
 	// reviewSession.ts with the draft's logic, the reviewer's prompts and its own copies of the git helpers. It moved
 	// out of dist/extension.js, which was within 6 KB of its budget; what review both ways (Phase 2) adds lands here.

@@ -13,7 +13,7 @@ import { execFile, spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { writeFileAtomic } from './fsUtil';
+import { samePath, writeFileAtomic } from './fsUtil';
 import { stopProcessGroup } from './processStop';
 import { testFirstRef } from './testFirst';
 
@@ -403,12 +403,34 @@ export interface WorktreeStatus {
 	readonly commits: number | undefined;
 }
 
+/**
+ * How many files in `folder` are changed and not committed, new files included. The one count behind
+ * every "does this copy hold work" question: it never depends on the user's own git settings
+ * (`status.showUntrackedFiles=no` hides new files from a plain `git status`, and a copy holding
+ * only new files then read as empty).
+ */
+export async function uncommittedCount(folder: string): Promise<number> {
+	const entries = (await git(folder, ['status', '--porcelain=v1', '-z', '--untracked-files=normal'])).split('\0');
+	let count = 0;
+	for (let i = 0; i < entries.length; i++) {
+		if (!entries[i]) {
+			continue;
+		}
+		count++;
+		// A rename or a copy is followed by the path it came from.
+		if (/^[RC]|^.[RC]/.test(entries[i])) {
+			i++;
+		}
+	}
+	return count;
+}
+
 export async function worktreeStatus(worktree: AgentWorktree, into: string): Promise<WorktreeStatus> {
-	const [status, commits] = await Promise.all([
-		git(worktree.folder, ['status', '--porcelain']),
+	const [uncommitted, commits] = await Promise.all([
+		uncommittedCount(worktree.folder),
 		unmergedCommits(worktree.folder, worktree.branch, into),
 	]);
-	return { uncommitted: status.split('\n').filter(Boolean).length, commits };
+	return { uncommitted, commits };
 }
 
 /** What a merge into `repository`'s checked-out branch meets there. */
@@ -421,11 +443,11 @@ export interface MergeTargetStatus {
 
 /** How far `into` moved on from `branch`, and the uncommitted work in `repository`, for the question before a merge. */
 export async function mergeTargetStatus(repository: string, branch: string, into: string): Promise<MergeTargetStatus> {
-	const [status, behind] = await Promise.all([
-		git(repository, ['status', '--porcelain']).catch(() => ''),
+	const [dirty, behind] = await Promise.all([
+		uncommittedCount(repository).catch(() => 0),
 		git(repository, ['rev-list', '--count', `${branch}..${into}`]).then(count => Number(count.trim()), () => undefined),
 	]);
-	return { behind, dirty: status.split('\n').filter(Boolean).length };
+	return { behind, dirty };
 }
 
 /**
@@ -433,9 +455,15 @@ export async function mergeTargetStatus(repository: string, branch: string, into
  * (deleted or renamed since the agent started), the commits no other branch
  * or remote has, which is what deleting the branch would lose; undefined
  * when that cannot be counted either. Never 0 for a count that failed.
+ * A branch that is its own target (an agent fixing a merge request on the
+ * request's own branch) is counted against what it tracks, since against
+ * itself it always has nothing; with nothing tracked the count is unknown.
  */
 async function unmergedCommits(folder: string, branch: string, into: string): Promise<number | undefined> {
 	const count = async (args: readonly string[]) => Number((await git(folder, ['rev-list', '--count', ...args])).trim());
+	if (into === branch) {
+		return count([`${branch}@{upstream}..${branch}`]).catch(() => undefined);
+	}
 	try {
 		return await count([`${into}..${branch}`]);
 	} catch {
@@ -492,6 +520,39 @@ export function isAgentFolder(folder: string, home: string = os.homedir()): bool
 }
 
 /**
+ * Whether `worktree` is a checkout GeminiCode made of a merge request to review it: under the
+ * reviews folder, on a `review/` branch. Told by where it is, not by the branch's name alone:
+ * an agent of the user's on a branch they named `review/...` is an agent like any other, and
+ * its commits are its work.
+ */
+export function isReviewCheckout(worktree: Pick<AgentWorktree, 'folder' | 'branch'>, home: string = os.homedir()): boolean {
+	const relative = path.relative(allReviewsHome(home), worktree.folder);
+	return worktree.branch.startsWith('review/') && !!relative && !relative.startsWith('..') && !path.isAbsolute(relative);
+}
+
+/**
+ * Makes git forget the worktree it still lists at `folder` once that folder is gone, so the folder
+ * or its branch can be used again. Only that one: `git worktree prune` drops every worktree whose
+ * folder is away, the user's own on a drive that is not mounted included.
+ */
+export async function forgetMissingWorktree(repository: string, folder: string): Promise<void> {
+	if (await pathExists(folder)) {
+		return;
+	}
+	const common = path.resolve(repository, (await git(repository, ['rev-parse', '--git-common-dir'])).trim());
+	const home = path.join(common, 'worktrees');
+	const wanted = path.resolve(folder);
+	const real = await fs.realpath(path.dirname(wanted)).then(parent => path.join(parent, path.basename(wanted)), () => wanted);
+	for (const name of await fs.readdir(home).catch(() => [] as string[])) {
+		const listed = (await fs.readFile(path.join(home, name, 'gitdir'), 'utf8').catch(() => '')).trim();
+		const at = listed ? path.dirname(path.resolve(home, name, listed)) : undefined;
+		if (at && (samePath(at, wanted) || samePath(at, real))) {
+			await fs.rm(path.join(home, name), { recursive: true, force: true });
+		}
+	}
+}
+
+/**
  * A new copy for an agent whose copy and branch were removed when its work
  * was taken: the same branch name and folder, started from what `repository`
  * has checked out now, which holds the taken work once it is committed there.
@@ -499,8 +560,8 @@ export function isAgentFolder(folder: string, home: string = os.homedir()): bool
  */
 export async function rebuildWorktree(repository: string, worktree: AgentWorktree): Promise<AgentWorktree> {
 	const base = await currentBranch(repository);
-	// Git still lists the removed folder until it is pruned, and refuses to add it again meanwhile.
-	await git(repository, ['worktree', 'prune']);
+	// Git still lists the removed folder until it is forgotten, and refuses to add it again meanwhile.
+	await forgetMissingWorktree(repository, worktree.folder);
 	await fs.mkdir(path.dirname(worktree.folder), { recursive: true });
 	await git(repository, ['worktree', 'add', '--quiet', '-b', worktree.branch, worktree.folder, 'HEAD']);
 	return { ...worktree, base };
@@ -544,7 +605,7 @@ export async function removeWorktree(repository: string, worktree: AgentWorktree
 			await fs.rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 		}
 		// Gone from disk: git forgets it.
-		await git(repository, ['worktree', 'prune']).catch(() => undefined);
+		await forgetMissingWorktree(repository, folder).catch(() => undefined);
 	}
 	if (deleteBranch && await branchExists(repository, worktree.branch).catch(() => false)) {
 		await git(repository, ['branch', '-D', worktree.branch]);
@@ -572,8 +633,8 @@ export async function restoreWorktree(repository: string, worktree: AgentWorktre
 	if (!await branchExists(repository, worktree.branch)) {
 		return false;
 	}
-	// Git still lists the removed folder until it is pruned, and refuses to add it again meanwhile.
-	await git(repository, ['worktree', 'prune']);
+	// Git still lists the removed folder until it is forgotten, and refuses to add it again meanwhile.
+	await forgetMissingWorktree(repository, worktree.folder);
 	await fs.mkdir(path.dirname(worktree.folder), { recursive: true });
 	await git(repository, ['worktree', 'add', '--quiet', worktree.folder, worktree.branch]);
 	return true;

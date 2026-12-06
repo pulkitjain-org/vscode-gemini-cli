@@ -13,6 +13,7 @@
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import { isRecord, privateWrite, writeJsonAtomic } from '../fsUtil';
+import { isRunning } from '../mcpDiagnostics';
 import type { PointKind } from './points';
 import type { RegionRecord } from './regions';
 
@@ -40,6 +41,8 @@ export interface DebugRecord {
 	readonly logFile?: string;
 	/** The endpoint's port while a route is open; never the token. */
 	readonly routePort?: number;
+	/** The process of the window whose Debug mode this is, stamped at each write: while it runs, the record is that window's, not something a crash left. */
+	readonly pid?: number;
 }
 
 const recordWriteDelayMs = 500;
@@ -55,7 +58,16 @@ export function recordIsEmpty(record: DebugRecord): boolean {
 }
 
 export function writeDebugRecord(file: string, record: DebugRecord): Promise<void> {
-	return writeJsonAtomic(file, record, { ...privateWrite, indent: '\t' });
+	return writeJsonAtomic(file, { ...record, pid: process.pid }, { ...privateWrite, indent: '\t' });
+}
+
+/**
+ * Whether the record is of a Debug mode live in another window: every window
+ * reads the same folder of records, and only one whose window is gone was
+ * left by a crash.
+ */
+export function liveElsewhere(record: Pick<DebugRecord, 'pid'>, running: (pid: number) => boolean = isRunning, self: number = process.pid): boolean {
+	return record.pid !== undefined && record.pid !== self && running(record.pid);
 }
 
 /** The record in `file`, or undefined when there is none or it cannot be read as one. */
@@ -97,6 +109,7 @@ function asRecord(value: unknown): DebugRecord | undefined {
 		sessions: Array.isArray(value.sessions) ? value.sessions.filter((s): s is string => typeof s === 'string') : [],
 		...typeof value.logFile === 'string' ? { logFile: value.logFile } : {},
 		...typeof value.routePort === 'number' ? { routePort: value.routePort } : {},
+		...typeof value.pid === 'number' ? { pid: value.pid } : {},
 	};
 }
 

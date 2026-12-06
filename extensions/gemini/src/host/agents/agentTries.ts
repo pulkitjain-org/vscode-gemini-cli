@@ -19,12 +19,12 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { CompletedEdit } from '../../acp/agentChanges';
-import type { AgentRecord, AgentsModel, AgentTried, DiscardedRepo, TriedRepo } from '../../acp/agents';
+import { triedIn, type AgentRecord, type AgentsModel, type AgentTried, type DiscardedRepo, type TriedRepo } from '../../acp/agents';
 import { errorMessage } from '../../acp/errors';
 import { afterTakeBack, changedKeys, editsToSend, foldersMoved, interruptedTry, keptRepo, paused, settleConflicts, takeBackTree, triedPaths, withProblems } from '../../acp/tryState';
 import { discardOffer } from '../../acp/workCard';
 import { appliedAfterTry, appliedAfterUpdate, applyTrees, changedFiles, contains, deleteRef, deleteRefs, editedSince, filesWithMarkers, resetFolder, restoreSnapshot, saveSnapshot, sendEdits as sendEditTrees, setRef, snapshotTree, startOf, treeOf, treeWithEntries, type ApplyResult } from '../../acp/worktreeApply';
-import { commitAll, git, repositoryRoot } from '../../acp/worktrees';
+import { commitAll, git, repositoryRoot, uncommittedCount } from '../../acp/worktrees';
 import { showError } from '../errorNotice';
 
 /** What trying needs of the agents view and the extension bundle. */
@@ -101,7 +101,9 @@ export class AgentTries implements vscode.Disposable {
 
 	/** A try the last window was still writing is taken back: its files may be half in, and nothing else knows what it wrote. */
 	private async finishInterrupted(): Promise<void> {
-		for (const record of this.host.model.agents.filter(interruptedTry)) {
+		// Only where the files are: another window that reads the same record leaves it to this one.
+		const here = (vscode.workspace.workspaceFolders ?? []).map(folder => folder.uri.fsPath);
+		for (const record of this.host.model.agents.filter(each => interruptedTry(each) && triedIn(each, here))) {
 			this.host.model.setTried(record.id, { ...record.tried!, state: 'trying' });
 			const taken = await this.takeBack(record.id, true).catch(() => false);
 			void vscode.window.showWarningMessage(taken
@@ -276,7 +278,9 @@ export class AgentTries implements vscode.Disposable {
 							return;
 						}
 						// Recorded before anything is written, as Try is: a crash in the middle then leaves a record the next start takes back from.
-						this.host.model.setTried(id, { state: 'applying', repos: repos.map((each, j) => j === i ? { ...each, tree } : each), at: Date.now(), ...updates });
+						// What the user took is marked on every repository first: taking back then stops at it, and leaves the taken files in the checkout.
+						const held = (each: TriedRepo): TriedRepo => before.state === 'kept' && !each.kept ? { ...each, kept: each.tree } : each;
+						this.host.model.setTried(id, { state: 'applying', repos: repos.map((each, j) => j === i ? { ...held(each), tree } : held(each)), at: Date.now(), ...updates });
 						writing = true;
 						const unsaved = this.unsaved(repo.repository);
 						const result = await applyTrees(repo.repository, repo.repository, repo.tree, tree, { labels: this.labels(record), skip: file => unsaved.has(file) });
@@ -696,8 +700,7 @@ export class AgentTries implements vscode.Disposable {
 	private async commitOnBranch(record: AgentRecord): Promise<void> {
 		for (const target of await this.targets(record)) {
 			try {
-				const status = await git(target.worktree, ['status', '--porcelain']);
-				if (status.trim()) {
+				if (await uncommittedCount(target.worktree)) {
 					await this.host.inRepository([target.repository, target.worktree], () => commitAll(target.worktree, record.title));
 				}
 			} catch (err) {

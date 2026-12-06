@@ -25,6 +25,7 @@ import { OutputTail } from './runCommands';
 import { testFirstRef, type TestFirstState } from './testFirst';
 import { maxReportBytes, parseJUnit, summarizeTests, type TestCase } from './testReport';
 import { allPassed, verifyStatus, type AcceptedTests, type CheckRun, type VerifyResult } from './verify';
+import { scratchPrefix } from './verifyScratch';
 import { changedFiles, snapshotTree } from './worktreeApply';
 
 /** How long one command may run before it is stopped: a hung test run must not hold an agent's result forever. */
@@ -155,7 +156,8 @@ function copy(args: readonly string[]): Promise<void> {
  * Returns the folder; the caller removes it.
  */
 export async function scratchWithOriginals(top: string, base: string, files: readonly string[], also?: { readonly base: string; readonly files: readonly string[] }): Promise<string> {
-	const parent = await fs.mkdtemp(path.join(os.tmpdir(), 'geminicode-verify-'));
+	// Named after this window's process, so a later start can tell a copy whose window is gone (`sweepVerifyScratch`).
+	const parent = await fs.mkdtemp(path.join(os.tmpdir(), `${scratchPrefix}${process.pid}-`));
 	const scratch = path.join(parent, path.basename(top));
 	try {
 		// A clone where the file system has them (APFS); a plain copy elsewhere.

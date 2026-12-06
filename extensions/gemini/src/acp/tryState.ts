@@ -88,10 +88,11 @@ export function editsToSend(repo: TriedRepo, edited: readonly string[], marked: 
 /**
  * Whether a discarded thread's folders hold anything but what Discard reset
  * them to, so Restore would replace newer work. `resets` and `now` are each
- * folder's trees; undefined where unknown, which counts as unchanged.
+ * folder's trees; undefined where unknown, which counts as moved: what
+ * is there is then saved before Restore writes over it.
  */
 export function foldersMoved(resets: readonly (string | undefined)[], now: readonly (string | undefined)[]): boolean {
-	return resets.some((reset, i) => !!reset && !!now[i] && reset !== now[i]);
+	return resets.some((reset, i) => !reset || !now[i] || reset !== now[i]);
 }
 
 /** Each file a try has in a checkout, by absolute path, with the agent trying it: the files Source Control marks. */

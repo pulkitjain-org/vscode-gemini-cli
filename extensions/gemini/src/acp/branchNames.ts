@@ -17,3 +17,12 @@ export function isValidBranchName(name: string): boolean {
 		&& !name.includes('..') && !name.includes('//') && !name.includes('@{') && name !== '@'
 		&& !/[\x00-\x20~^:?*[\\\x7f]/.test(name) && !name.split('/').some(part => part.startsWith('.'));
 }
+
+/**
+ * Whether `name` can be the branch of an agent's own copy: a valid name that is not one of
+ * GeminiCode's own `review/` branches, which it makes for a merge request's review and resets
+ * to the request's branch each time.
+ */
+export function isAgentBranchName(name: string): boolean {
+	return isValidBranchName(name) && !/^review\//i.test(name);
+}

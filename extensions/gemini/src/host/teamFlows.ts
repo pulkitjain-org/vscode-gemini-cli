@@ -9,7 +9,7 @@ import { suggestedTransition } from '../acp/teamDefaults';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { tildify } from './displayText';
-import { branchChoices, changedFiles, checkoutForChecks, listBranches } from '../acp/checksBranch';
+import { attachChecksCheckout, branchChoices, changedFiles, checkoutForChecks, listBranches, removeChecksCheckout } from '../acp/checksBranch';
 import { analyzeFiles } from '../acp/teamContainers';
 import { errorMessage } from '../acp/errors';
 import { GitLabClient, GitLabMr } from '../acp/gitlab';
@@ -20,7 +20,7 @@ import { describeSnyk } from '../acp/snyk';
 import { sonarIssuesUrl, sonarProjectKeyIn } from '../acp/sonar';
 import { countText } from '../acp/teamHttp';
 import {
-	CheckFinding, checksFixPrompt, findingsFromLocalSonar, findingsFromSnyk, findingsFromSonar, isUsualTarget, jiraCommentRequest, mrDescriptionRequest, mrFixPrompt,
+	CheckFinding, checksFixPrompt, findingsFromLocalSonar, findingsFromSnyk, findingsFromSonar, isUsualTarget, fixPushDecision, jiraCommentRequest, mrDescriptionRequest, mrFixPrompt,
 	mrFixDraftRepliesPrompt, mrFixRepliesPrompt, MrThreadForFix, resolveWorkFolder, targetChoices, ticketBranchName, ticketStartPrompt, WorkFolder, workFolderChoices,
 } from '../acp/teamFlowLogic';
 import { ticketReadiness } from '../acp/run';
@@ -29,7 +29,7 @@ import { gitlabProjectOf } from '../acp/teamTools';
 import type { FoundClone } from '../acp/cloneSearch';
 import { pickAssignee } from './assigneePicker';
 import { cloneFor, type CloneAsk } from './reviewClone';
-import { AgentWorktree, commitAll, currentBranch, git, GitError, type inRepository, repositoryRoot, runWorktreeSetup } from '../acp/worktrees';
+import { AgentWorktree, commitAll, currentBranch, git, GitError, type inRepository, repositoryRoot, runWorktreeSetup, uncommittedCount } from '../acp/worktrees';
 import type { setupCommandFor } from './agents/agentWorktrees';
 import type { AgentsView } from './agentsView';
 import type { TeamConnections } from './teamConnections';
@@ -49,6 +49,8 @@ interface ChecksPlace {
 	readonly branch?: string;
 	readonly agentId?: string;
 	readonly worktree?: AgentWorktree;
+	/** The worktree is this page's own, made for the checks and detached: it goes when the page closes, unless Fix puts an agent in it. `remote` has its branch. */
+	readonly own?: { readonly remote: string };
 	/** What the checkout's setup did, for the page's subtitle: "setup: npm ci (done, 41 s)". */
 	readonly setup?: string;
 }
@@ -700,8 +702,7 @@ export class TeamFlows implements vscode.Disposable {
 					const target = current.target;
 					this.rememberTarget(gp.project, target);
 					await this.host.inRepository(gp.cwd, async () => {
-						const dirty = (await git(gp.cwd, ['status', '--porcelain'])).trim();
-						if (dirty) {
+						if (await uncommittedCount(gp.cwd)) {
 							// Checked again: a turn may have started while the page was open.
 							whenIdle();
 							await commitAll(gp.cwd, title);
@@ -1084,18 +1085,28 @@ export class TeamFlows implements vscode.Disposable {
 	/**
 	 * Once a fix agent's turn ends: pushes the commits it made (taking the
 	 * repository's git lock), and says what it pushed. Nothing is pushed
-	 * while it left changes uncommitted, or made no commit.
+	 * while it left changes uncommitted, or made no commit, nor after a turn
+	 * that was stopped or failed, nor from another branch than the merge
+	 * request's (`fixPushDecision`).
 	 */
 	private async pushFix(agentId: string, cwd: string, remote: string, branch: string, turn: Promise<void>): Promise<{ readonly head: string; readonly commits: number } | undefined> {
 		await turn;
-		if (!this.agents.agentPlace(agentId) || this.agents.controllerOf(agentId)?.running) {
+		const controller = this.agents.controllerOf(agentId);
+		if (!this.agents.agentPlace(agentId) || controller?.running) {
 			return undefined;
 		}
 		const ahead = Number((await git(cwd, ['rev-list', '--count', `${remote}/${branch}..HEAD`]).catch(() => '0')).trim()) || 0;
-		if (!ahead) {
+		const decision = fixPushDecision({ outcome: controller?.lastTurn, onBranch: await currentBranch(cwd).catch(() => undefined), branch, ahead, uncommitted: ahead ? await uncommittedCount(cwd) : 0 });
+		if (decision === 'nothing' || decision === 'stopped') {
+			if (decision === 'stopped' && ahead) {
+				void vscode.window.showInformationMessage(vscode.l10n.t("The agent's turn was stopped or failed, so its commits on {0} weren't pushed. Press Fix again to carry on, or push them yourself.", branch));
+			}
 			return undefined;
 		}
-		if ((await git(cwd, ['status', '--porcelain'])).trim()) {
+		if (decision === 'other-branch') {
+			throw new Error(vscode.l10n.t("The agent's folder is no longer on {0}, so nothing was pushed. Switch it back to {0}, then press Fix again.", branch));
+		}
+		if (decision === 'uncommitted') {
 			throw new Error(vscode.l10n.t("The agent left changes in {0} that aren't committed, so its commits weren't pushed. Ask it to commit them, then press Fix again.", branch));
 		}
 		await this.host.inRepository(cwd, () => pushBranch(cwd, remote, branch)).catch(err => { throw plainGitError(err); });
@@ -1141,10 +1152,10 @@ export class TeamFlows implements vscode.Disposable {
 			const [current, branches] = await Promise.all([currentBranch(repository).catch(() => undefined), listBranches(repository, remote)]);
 			const agents = this.agents.summaries().flatMap(a => a.worktree?.branch ? [{ branch: a.worktree.branch, title: a.title }] : []);
 			const kinds = { current: vscode.l10n.t("checked out here"), agent: vscode.l10n.t("agent"), local: vscode.l10n.t("local branch"), remote: vscode.l10n.t("on {0}", remote) };
-			const ownCheckout = vscode.l10n.t("gets a checkout of its own, reused next time");
+			const ownCheckout = vscode.l10n.t("gets a checkout of its own while its Checks page is open");
 			const picked = await vscode.window.showQuickPick(
 				branchChoices(current, agents, branches.locals, branches.remotes).map(choice => ({ label: choice.branch, description: choice.kind === 'agent' ? `${kinds.agent}: ${choice.agent}` : kinds[choice.kind], ...choice.kind === 'local' || choice.kind === 'remote' ? { detail: ownCheckout } : {}, choice })),
-				{ title: vscode.l10n.t("Run Checks on a Branch"), placeHolder: vscode.l10n.t("A branch that isn't checked out gets a checkout of its own, which later runs reuse"), matchOnDescription: true },
+				{ title: vscode.l10n.t("Run Checks on a Branch"), placeHolder: vscode.l10n.t("A branch that isn't checked out gets a checkout of its own, removed when its Checks page closes"), matchOnDescription: true },
 			);
 			if (!picked) {
 				return;
@@ -1167,7 +1178,7 @@ export class TeamFlows implements vscode.Disposable {
 			}
 		}
 		const agent = this.agents.summaries().find(a => a.worktree?.branch === chosen && a.state !== 'stopped');
-		await this.openChecks({ cwd: checkout.cwd, title: chosen, branch: chosen, repository, ...agent ? { agentId: agent.id } : {}, ...checkout.worktree ? { worktree: checkout.worktree } : {}, ...setup ? { setup } : {} });
+		await this.openChecks({ cwd: checkout.cwd, title: chosen, branch: chosen, repository, ...agent ? { agentId: agent.id } : {}, ...checkout.worktree ? { worktree: checkout.worktree } : {}, ...checkout.created ? { own: { remote } } : {}, ...setup ? { setup } : {} });
 	}
 
 	/**
@@ -1212,6 +1223,12 @@ export class TeamFlows implements vscode.Disposable {
 						await this.send(place.agentId, prompt);
 					} else {
 						// No agent works on this branch yet: start one in its checkout, with the findings as its first prompt.
+						if (place.own && place.worktree) {
+							// The checks ran detached: the agent's commits belong on the branch.
+							const { own, worktree } = place;
+							await this.host.inRepository(place.repository, () => attachChecksCheckout(place.repository, own.remote, worktree)).catch(err => { throw plainGitError(err); });
+							place = { ...place, own: undefined };
+						}
 						const id = await this.agents.startTeamAgent({ folder: place.repository, title: vscode.l10n.t("Fix checks on {0}", place.branch ?? place.title), text: prompt, ...place.worktree ? { worktree: place.worktree } : {} });
 						if (!id) {
 							throw new Error(vscode.l10n.t("The agent couldn't start."));
@@ -1225,6 +1242,13 @@ export class TeamFlows implements vscode.Disposable {
 				}
 			}
 		}, vscode.ViewColumn.Active);
+		flow.onDidDispose(() => {
+			// The page's own checkout goes with the page; one an agent now works in stays, as that agent's.
+			const { own, worktree, repository } = place;
+			if (own && worktree) {
+				void this.host.inRepository(repository, () => removeChecksCheckout(repository, worktree)).catch(() => undefined);
+			}
+		});
 		await this.check(flow, place);
 	}
 

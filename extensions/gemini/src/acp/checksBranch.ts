@@ -7,12 +7,20 @@
 // offer, and a checkout to run the checks in. A branch that is checked out
 // already (the repository itself, or an agent's worktree) is used as it is; any
 // other gets a worktree of its own under ~/.geminicode/worktrees/<repository>/checks/,
-// reused on the next run. The user's own checkout is never changed.
+// detached at the branch's commit, so the branch stays free for the user to
+// check out and no local branch is made for one that is only on the remote.
+// The worktree goes when its Checks page closes (`removeChecksCheckout`), or
+// becomes an agent's when Fix starts one in it (`attachChecksCheckout`); one a
+// window left behind is Clean Up's (worktreeCleanup.ts). The user's own
+// checkout is never changed.
 
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
-import { branchWorktree } from './releaseMerge';
-import { AgentWorktree, branchExists, checkoutOf, freeFolder, git, worktreesHome } from './worktrees';
+import { fetchBranches } from './releaseMerge';
+import { AgentWorktree, branchExists, checkoutOf, freeFolder, git, removeWorktree, worktreesHome } from './worktrees';
+
+/** The folder, in a repository's worktrees folder, that holds the checkouts the checks run in. */
+export const checksFolderName = 'checks';
 
 export type BranchChoiceKind = 'current' | 'agent' | 'local' | 'remote';
 
@@ -71,14 +79,14 @@ export interface ChecksCheckout {
 	readonly cwd: string;
 	/** The worktree made or found for the branch; none when the repository itself has it checked out. */
 	readonly worktree?: AgentWorktree;
-	/** Whether a worktree was made by this call, so the repository's setup should run in it. */
+	/** Whether a worktree was made by this call, so the repository's setup should run in it. It is detached, and the caller's to remove. */
 	readonly created: boolean;
 }
 
 /**
  * A checkout of `branch` to run checks in: the repository or an existing
- * worktree when one has it, else a new worktree on the branch (a remote-only
- * branch is fetched and given a local branch of the same name).
+ * worktree when one has it, else a new worktree detached at the branch's
+ * commit (a remote-only branch is fetched first, and gets no local branch).
  */
 export async function checkoutForChecks(repository: string, remote: string, branch: string, home?: string): Promise<ChecksCheckout> {
 	const existing = await checkoutOf(repository, branch);
@@ -87,17 +95,52 @@ export async function checkoutForChecks(repository: string, remote: string, bran
 		const repo = await fs.realpath(repository).catch(() => repository);
 		return real === repo ? { cwd: repository, created: false } : { cwd: existing, worktree: { folder: existing, cwd: existing, branch, base: branch }, created: false };
 	}
-	if (await branchExists(repository, branch)) {
-		const parent = path.join(worktreesHome(repository, home), 'checks');
-		await fs.mkdir(parent, { recursive: true });
-		const folder = await freeFolder(parent, branch);
-		await git(repository, ['worktree', 'add', '--quiet', folder, branch]);
-		const base = (await git(repository, ['rev-parse', '--abbrev-ref', `${branch}@{upstream}`]).catch(() => '')).trim() || branch;
-		return { cwd: folder, worktree: { folder, cwd: folder, branch, base }, created: true };
+	const local = await branchExists(repository, branch);
+	if (!local) {
+		await fetchBranches(repository, remote, [branch]);
 	}
-	// Only on the remote: a new local branch of the same name, made from it.
-	const worktree = await branchWorktree(repository, remote, branch, { parent: path.join(worktreesHome(repository, home), 'checks') });
-	return { cwd: worktree.cwd, worktree, created: true };
+	const parent = path.join(worktreesHome(repository, home), checksFolderName);
+	await fs.mkdir(parent, { recursive: true });
+	const folder = await freeFolder(parent, branch);
+	await git(repository, ['worktree', 'add', '--quiet', '--detach', folder, local ? `refs/heads/${branch}` : `refs/remotes/${remote}/${branch}`]);
+	const base = local ? (await git(repository, ['rev-parse', '--abbrev-ref', `${branch}@{upstream}`]).catch(() => '')).trim() || branch : branch;
+	return { cwd: folder, worktree: { folder, cwd: folder, branch, base }, created: true };
+}
+
+/**
+ * Puts a checkout the checks made on its branch, for the agent Fix starts in
+ * it: its commits then land on the branch. A branch only on the remote gets
+ * its local branch now. Rejects, with the checkout as it was, when the branch
+ * was checked out somewhere else meanwhile or has moved off the commit checked.
+ */
+export async function attachChecksCheckout(repository: string, remote: string, worktree: AgentWorktree): Promise<void> {
+	if (await branchExists(repository, worktree.branch)) {
+		const [tip, here] = await Promise.all([git(repository, ['rev-parse', `refs/heads/${worktree.branch}`]), git(worktree.folder, ['rev-parse', 'HEAD'])]);
+		if (tip.trim() !== here.trim()) {
+			throw new Error(`${worktree.branch} has moved since the checks ran. Run them again on it.`);
+		}
+		await git(worktree.folder, ['checkout', '--quiet', worktree.branch]);
+	} else {
+		await git(worktree.folder, ['checkout', '--quiet', '--track', '-b', worktree.branch, `${remote}/${worktree.branch}`]);
+	}
+}
+
+/**
+ * Removes a checkout the checks made, when its page closes: only one still
+ * detached in the checks folder, which holds no one's work. One Fix put an
+ * agent in is on its branch, and stays. Resolves whether it went.
+ */
+export async function removeChecksCheckout(repository: string, worktree: AgentWorktree, home?: string): Promise<boolean> {
+	const parent = path.join(worktreesHome(repository, home), checksFolderName);
+	if (path.dirname(worktree.folder) !== parent) {
+		return false;
+	}
+	const attached = await git(worktree.folder, ['symbolic-ref', '--quiet', 'HEAD']).then(() => true, () => false);
+	if (attached) {
+		return false;
+	}
+	await removeWorktree(repository, worktree, false, home);
+	return true;
 }
 
 /**

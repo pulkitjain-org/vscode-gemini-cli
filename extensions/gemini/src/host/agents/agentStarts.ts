@@ -14,7 +14,7 @@ import * as vscode from 'vscode';
 import type { Attachment } from '../../acp/attachments';
 import type { AgentRecord, AgentsModel } from '../../acp/agents';
 import { branchDefaults } from '../branchDefaults';
-import { branchNameFrom, isValidBranchName } from '../../acp/branchNames';
+import { branchNameFrom, isAgentBranchName } from '../../acp/branchNames';
 import { AgentWorktree, repositoryRoot } from '../../acp/worktrees';
 import type { AgentSession } from '../agentSession';
 import type { ChatController } from '../chatController';
@@ -242,7 +242,7 @@ export class AgentStarts {
 			if (!await this.trustedForCopy(folder, trusted)) {
 				return undefined;
 			}
-			worktree = await this.worktrees.makeFree(folder, choice.branch && isValidBranchName(choice.branch) ? choice.branch : branchNameFrom(page, defaults!.prefix));
+			worktree = await this.worktrees.makeFree(folder, choice.branch && isAgentBranchName(choice.branch) ? choice.branch : branchNameFrom(page, defaults!.prefix));
 			if (!worktree) {
 				return undefined;
 			}
