@@ -317,9 +317,27 @@
 	background-color: var(--vscode-tab-activeBackground, var(--vscode-toolbar-activeBackground));
 }
 
+/* The contrast themes draw the bar and the active tab in one colour: the active tab takes the theme's */
+/* contrast outline and a hovered one a dashed outline, as upstream's tabs do. */
+.monaco-workbench:is(.hc-black, .hc-light) .gemini-title-tab.active {
+	outline: 1px solid var(--vscode-contrastActiveBorder, var(--vscode-contrastBorder));
+	outline-offset: -1px;
+}
+
+.monaco-workbench:is(.hc-black, .hc-light) .gemini-title-tab:hover:not(.active) {
+	outline: 1px dashed var(--vscode-contrastActiveBorder, var(--vscode-contrastBorder));
+	outline-offset: -1px;
+}
+
 .monaco-workbench .gemini-title-tab:focus-visible {
 	outline: 1px solid var(--vscode-focusBorder);
 	outline-offset: -1px;
+}
+
+/* Thicker than the active tab's outline, so the tab in focus tells apart from it. */
+.monaco-workbench:is(.hc-black, .hc-light) .gemini-title-tab:focus-visible {
+	outline: 2px solid var(--vscode-focusBorder);
+	outline-offset: -2px;
 }
 
 .monaco-workbench .gemini-title-tab-label {

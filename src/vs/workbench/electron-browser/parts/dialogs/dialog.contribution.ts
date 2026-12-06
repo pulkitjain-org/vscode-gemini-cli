@@ -17,10 +17,9 @@ import { DialogService } from '../../../services/dialogs/common/dialogService.js
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { Lazy } from '../../../../base/common/lazy.js';
-import { createNativeAboutDialogDetails } from '../../../../platform/dialogs/electron-browser/dialog.js';
+import { geminiAboutDialogDetails } from '../../../../platform/dialogs/electron-browser/geminiAbout.js'; // GEMINI-FORK: upstream imports createNativeAboutDialogDetails from dialog.js
 import { IWorkbenchEnvironmentService } from '../../../services/environment/common/environmentService.js';
-import { raceTimeout } from '../../../../base/common/async.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js'; // GEMINI-FORK
 
 export class DialogHandlerContribution extends Disposable implements IWorkbenchContribution {
 
@@ -90,12 +89,7 @@ export class DialogHandlerContribution extends Disposable implements IWorkbenchC
 
 				// About
 				else {
-					// GEMINI-FORK: ask the Gemini extension which CLI is in use; never hold the dialog for long on it.
-					const [osProperties, geminiCliVersion] = await Promise.all([
-						this.nativeHostService.getOSProperties(),
-						raceTimeout(this.commandService.executeCommand<string>('_gemini.cliVersion').catch(() => undefined), 500)
-					]);
-					const aboutDialogDetails = createNativeAboutDialogDetails(this.productService, osProperties, typeof geminiCliVersion === 'string' ? geminiCliVersion : undefined);
+					const aboutDialogDetails = await geminiAboutDialogDetails(this.productService, this.nativeHostService, this.commandService); // GEMINI-FORK: GeminiCode's About text (geminiAbout.ts)
 
 					if (this.useCustomDialog) {
 						await this.browserImpl.value.about(aboutDialogDetails.title, aboutDialogDetails.details, aboutDialogDetails.detailsToCopy);

@@ -74,7 +74,9 @@ export class EditorTitleControl extends Themable {
 		if (geminiHidesTabRow(this.model) === this.hidesTabRow) {
 			return false;
 		}
-		this.recreateControls();
+		// Recreated as for a change of `showTabs`, by upstream's own code for that.
+		const options = this.groupsView.partOptions;
+		this.updateOptions({ ...options, showTabs: options.showTabs === 'none' ? 'multiple' : 'none' }, options);
 		this.groupView.relayout();
 		if (this.model.activeEditor) {
 			this.openEditors(this.model.getEditors(EditorsOrder.SEQUENTIAL));
@@ -203,26 +205,20 @@ export class EditorTitleControl extends Themable {
 			oldOptions.showTabs !== newOptions.showTabs ||
 			(newOptions.showTabs !== 'single' && oldOptions.pinnedTabsOnSeparateRow !== newOptions.pinnedTabsOnSeparateRow)
 		) {
-			this.recreateControls(); // GEMINI-FORK: shared with checkGeminiTabRow
+			// Clear old
+			this.editorTabsControlDisposable.clear();
+			this.headerControlDisposable.clear();
+			clearNode(this.parent);
+
+			// Create new
+			this.editorTabsControl = this.createEditorTabsControl();
+			this.headerControl = this.createHeaderControl();
 		}
 
 		// Forward into editor tabs control
 		else {
 			this.editorTabsControl.updateOptions(oldOptions, newOptions);
 		}
-	}
-
-	// GEMINI-FORK: updateOptions' own code, moved here so checkGeminiTabRow can share it
-	private recreateControls(): void {
-
-		// Clear old
-		this.editorTabsControlDisposable.clear();
-		this.headerControlDisposable.clear();
-		clearNode(this.parent);
-
-		// Create new
-		this.editorTabsControl = this.createEditorTabsControl();
-		this.headerControl = this.createHeaderControl();
 	}
 
 	layout(dimensions: IEditorTitleControlDimensions, headerWidth = dimensions.container.width, headerLeft = 0): Dimension {

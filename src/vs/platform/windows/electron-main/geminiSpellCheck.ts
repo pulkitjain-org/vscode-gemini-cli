@@ -11,15 +11,35 @@
 // through to here (the workbench's own menus take every other one); in a
 // misspelled word this shows the system's suggestions and "Add to Dictionary",
 // and anywhere else in the field Cut, Copy and Paste, in a menu the workbench
-// draws (geminiContextMenu.ts).
+// draws (geminiContextMenu.ts). A floating window is a child of its workbench
+// window and drawn by the same workbench, so its composers get the same menu,
+// asked for through the window that opened it.
 
 import electron from 'electron';
-import { IDisposable, toDisposable } from '../../../base/common/lifecycle.js';
+import { DisposableStore, IDisposable, toDisposable } from '../../../base/common/lifecycle.js';
 import { localize } from '../../../nls.js';
 import { IGeminiContextMenuEntry, showGeminiContextMenu } from './geminiContextMenu.js';
 
-/** Shows spelling suggestions when a misspelled word is right-clicked in `webContents`. */
-export function registerGeminiSpellCheckMenu(webContents: electron.WebContents): IDisposable {
+/** Shows spelling suggestions when a misspelled word is right-clicked in the workbench window `workbench`, or in a floating window it opens. */
+export function registerGeminiSpellCheckMenu(workbench: electron.WebContents): IDisposable {
+	const store = new DisposableStore();
+	store.add(listen(workbench, workbench));
+	const onChildWindow = (child: electron.BrowserWindow) => {
+		const listener = listen(child.webContents, workbench);
+		store.add(listener);
+		child.once('closed', () => store.delete(listener));
+	};
+	workbench.on('did-create-window', onChildWindow);
+	store.add(toDisposable(() => {
+		if (!workbench.isDestroyed()) {
+			workbench.off('did-create-window', onChildWindow);
+		}
+	}));
+	return store;
+}
+
+/** The menu for right-clicks in `webContents`, drawn by the workbench of `workbench`. */
+function listen(webContents: electron.WebContents, workbench: electron.WebContents): IDisposable {
 	const onContextMenu = (_event: electron.Event, params: electron.ContextMenuParams) => {
 		if (!params.isEditable) {
 			return;
@@ -48,7 +68,7 @@ export function registerGeminiSpellCheckMenu(webContents: electron.WebContents):
 		);
 		const win = electron.BrowserWindow.fromWebContents(webContents);
 		if (win) {
-			showGeminiContextMenu(win, webContents, params.x, params.y, entries);
+			showGeminiContextMenu(win, webContents, params.x, params.y, entries, undefined, workbench);
 		}
 	};
 	webContents.on('context-menu', onContextMenu);

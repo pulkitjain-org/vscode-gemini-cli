@@ -32,6 +32,8 @@ import { IHostService } from '../../../services/host/browser/host.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { IWorkbenchColorTheme, IWorkbenchThemeService } from '../../../services/themes/common/workbenchThemeService.js';
 import { WebviewInput } from '../../webviewPanel/browser/webviewEditorInput.js';
+import { walkthroughs } from '../../welcomeGettingStarted/common/gettingStartedContent.js';
+import { localize } from '../../../../nls.js';
 
 /**
  * GeminiCode's window defaults, which must hold from the first frame: an
@@ -53,6 +55,18 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).regis
 		'workbench.browser.showInTitleBar': true,
 	},
 }]);
+
+/**
+ * Upstream's Setup walkthrough under GeminiCode's name. The text is set here,
+ * under the fork's own keys, so upstream's file and the translations of its
+ * strings stay as they are; the walkthroughs are read when the first window
+ * service asks for them, after this module has loaded.
+ */
+const setupWalkthrough = walkthroughs.find(walkthrough => walkthrough.id === 'Setup');
+if (setupWalkthrough) {
+	setupWalkthrough.title = localize('gemini.walkthrough.setup.title', "Get started with GeminiCode");
+	setupWalkthrough.walkthroughPageTitle = localize('gemini.walkthrough.setup.pageTitle', "Set up GeminiCode");
+}
 
 /** The code fonts in geminiFonts.css. */
 const bundledFonts = ['JetBrains Mono', 'Geist Mono'];

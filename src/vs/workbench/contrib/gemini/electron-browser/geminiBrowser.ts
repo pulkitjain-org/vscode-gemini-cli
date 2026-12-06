@@ -14,7 +14,7 @@
 // session and becomes the agent's, until Stop Sharing or the agent's removal
 // gives it back to the user, still open.
 
-import { $, append } from '../../../../base/browser/dom.js';
+import { $, addDisposableListener, append, EventType } from '../../../../base/browser/dom.js';
 import { raceTimeout } from '../../../../base/common/async.js';
 import { encodeBase64 } from '../../../../base/common/buffer.js';
 import { Codicon } from '../../../../base/common/codicons.js';
@@ -548,9 +548,9 @@ class GeminiAgentPageBar extends BrowserEditorContribution {
 		append(this.bar, $(`span${ThemeIcon.asCSSSelector(Codicon.sparkle)}`));
 		append(this.bar, $('span.label', undefined, localize('gemini.browser.using', "Gemini is using this page")));
 		const stop = append(this.bar, $('button.stop', { type: 'button' }, localize('gemini.browser.stop', "Stop")));
-		stop.addEventListener('click', () => this.key && this.commandService.executeCommand('gemini.browser.stop', this.key));
+		this._register(addDisposableListener(stop, EventType.CLICK, () => this.key && this.commandService.executeCommand('gemini.browser.stop', this.key)));
 		this.releaseButton = append(this.bar, $('button.stop', { type: 'button' }, localize('gemini.browser.stopSharing', "Stop Sharing")));
-		this.releaseButton.addEventListener('click', () => this.commandService.executeCommand(StopSharingPageAction.ID, this.editor));
+		this._register(addDisposableListener(this.releaseButton, EventType.CLICK, () => this.commandService.executeCommand(StopSharingPageAction.ID, this.editor)));
 		this.bar.style.display = 'none';
 	}
 
@@ -639,9 +639,9 @@ class GeminiPageContext extends BrowserEditorContribution {
 		append(this.bar, $(`span${ThemeIcon.asCSSSelector(Codicon.comment)}`));
 		this.label = append(this.bar, $('span.label'));
 		this.sendButton = append(this.bar, $('button.stop', { type: 'button' }, localize('gemini.browser.sendNotes', "Send to Gemini")));
-		this.sendButton.addEventListener('click', () => void this.sendNotes());
+		this._register(addDisposableListener(this.sendButton, EventType.CLICK, () => void this.sendNotes()));
 		const discard = append(this.bar, $('button.stop', { type: 'button' }, localize('gemini.browser.discardNotes', "Discard")));
-		discard.addEventListener('click', () => this.discardNotes());
+		this._register(addDisposableListener(discard, EventType.CLICK, () => this.discardNotes()));
 		this.render();
 	}
 

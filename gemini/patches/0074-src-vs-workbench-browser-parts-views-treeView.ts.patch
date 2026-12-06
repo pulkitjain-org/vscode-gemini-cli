@@ -1,5 +1,5 @@
 diff --git a/src/vs/workbench/browser/parts/views/treeView.ts b/src/vs/workbench/browser/parts/views/treeView.ts
-index 647cfb246e4e11adef44d299f18d56a329e9d7f6..fef9e9c11e1a106251256a9c21624b2f81946eb3 100644
+index 647cfb246e4e11adef44d299f18d56a329e9d7f6..89bbcce1d44178de380af3a850dc9fe503792c50 100644
 --- a/src/vs/workbench/browser/parts/views/treeView.ts
 +++ b/src/vs/workbench/browser/parts/views/treeView.ts
 @@ -700,7 +700,7 @@ abstract class AbstractTreeView extends Disposable implements ITreeView {
@@ -7,7 +7,7 @@ index 647cfb246e4e11adef44d299f18d56a329e9d7f6..fef9e9c11e1a106251256a9c21624b2f
  		const widgetAriaLabel = this._title;
  
 -		this.tree = this.treeDisposables.add(this.instantiationService.createInstance(Tree, this.id, this.treeContainer!, new TreeViewDelegate(), [renderer],
-+		this.tree = this.treeDisposables.add(this.instantiationService.createInstance(Tree, this.id, this.treeContainer!, new TreeViewDelegate(this.id), [renderer],
++		this.tree = this.treeDisposables.add(this.instantiationService.createInstance(Tree, this.id, this.treeContainer!, new TreeViewDelegate(this.id), [renderer], // GEMINI-FORK: the view's id
  			dataSource, {
  			identityProvider: new TreeViewIdentityProvider(),
  			accessibilityProvider: {
