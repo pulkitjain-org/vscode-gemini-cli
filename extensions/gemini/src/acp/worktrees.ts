@@ -310,6 +310,9 @@ export async function createWorktreeFrom(parent: string, branch: string, subfold
 		throw new Error(`${path.basename(top)} is in the middle of a ${operation}; finish or abort it first.`);
 	}
 	const base = await currentBranch(top);
+	// A tracked file whose time changed and whose content did not (a touch, a copied repository) makes
+	// `stash create` fail with no message until the index is refreshed.
+	await git(top, ['update-index', '-q', '--refresh']).catch(() => undefined);
 	// A commit of the uncommitted changes, made without touching the folder or the stash list; empty when there are none.
 	const changes = (await git(top, ['stash', 'create'])).trim();
 	const untracked = (await git(top, ['ls-files', '--others', '--exclude-standard', '-z'])).split('\0').filter(Boolean);

@@ -218,6 +218,13 @@ describe('forking a worktree', () => {
 		expect((await git(child.folder, ['rev-parse', 'HEAD'])).trim()).toBe((await git(parent.folder, ['rev-parse', 'HEAD'])).trim());
 	});
 
+	it('forks a folder whose tracked file was touched without being changed', async () => {
+		const later = new Date(Date.now() + 60_000);
+		await fs.utimes(path.join(repo, 'src', 'cart.ts'), later, later);
+		const child = await createWorktreeFrom(repo, 'gemini/touched', '', home);
+		expect(await git(child.folder, ['status', '--porcelain'])).toBe('');
+	});
+
 	it('forks a clean workspace folder too, and refuses one in the middle of a merge, leaving nothing behind', async () => {
 		const child = await createWorktreeFrom(repo, 'gemini/clean', '', home);
 		expect(child.base).toBe('main');
