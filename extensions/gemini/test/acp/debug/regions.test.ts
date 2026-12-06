@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { describe, expect, it } from 'vitest';
-import { changesRegion, compareRegion, findRegion, findRegions, recordRegion, regionDiff, removeRegion, stillPresent } from '../../../src/acp/debug/regions';
+import { changesRegion, compareRegion, findRegion, findRegions, recordAsSaved, recordRegion, regionDiff, removeRegion, stillPresent } from '../../../src/acp/debug/regions';
 import { markedRegion } from '../../../src/acp/debug/templates';
 
 const lines = markedRegion({ language: 'javascript', channel: 'console', nonce: 'gc7f3a', point: 'p4', expressions: ['cart.total'], indent: '\t' });
@@ -50,6 +50,36 @@ describe('marked regions', () => {
 				`+ ${lines[1].replace('cart.total', 'cart.sum')}`,
 				`  ${lines[2]}`,
 			].join('\n'),
+		});
+	});
+
+	it('knows a region again after a formatter changed its quotes and added commas, at the save or later', () => {
+		const formatted = lines[1].replace(/"/g, '\'').replace('{ console.log(', '{\n\t\tconsole.log(\n\t\t\t').replace(').slice(', ',\n\t\t).slice(');
+		const later = original.replace(lines[1], formatted);
+		// What the save's own formatter did, whatever it was: here it also dropped a pair of brackets.
+		const reshaped = original.replace(lines[1], lines[1].replace('(k, v) =>', 'k_v =>'));
+		const saved = recordAsSaved(record, reshaped);
+		const crlf = recordAsSaved(record, original.replace(/\n/g, '\r\n'));
+		expect({
+			quotesAndCommas: compareRegion(later, record).state,
+			removed: removeRegion(later, record).content,
+			asInserted: compareRegion(reshaped, record).state,
+			asSaved: compareRegion(reshaped, saved).state,
+			savedText: saved.text.includes('k_v =>'),
+			// Unchanged by the save, or its markers gone: the record as it was.
+			same: [recordAsSaved(record, original) === record, crlf === record, recordAsSaved(record, 'nothing here') === record],
+			// A record from before quotes were left out of the comparison still compares by its text.
+			older: compareRegion(later, { ...record, normalized: record.text.replace(/\s+/g, '') }).state,
+			userEdit: compareRegion(original.replace('cart.total', 'cart.sum'), saved).state,
+		}).toEqual({
+			quotesAndCommas: 'same',
+			removed: 'function total(cart) {\n\tlet sum = 0;\n\treturn sum;\n}\n',
+			asInserted: 'changed',
+			asSaved: 'same',
+			savedText: true,
+			same: [true, true, true],
+			older: 'same',
+			userEdit: 'changed',
 		});
 	});
 

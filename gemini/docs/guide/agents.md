@@ -325,7 +325,7 @@ An agent uses these tools only in a folder the Gemini CLI trusts. The Index page
 
 Each workspace has its own index. An agent on its own branch starts from a copy of its workspace's index, so it is ready at once. Indexes never mix, and two GeminiCode windows on the same folder share one index that only one of them writes.
 
-By default a workspace is indexed the first time an agent starts there. Until the index is ready, the tools answer from a plain text search and say so. `gemini.index.buildOn` changes when the first build happens: when an agent starts (the default), when the window opens, or only when you choose **Index Now**.
+By default a workspace is indexed the first time an agent starts there; opening a folder, or Agent Home getting ready for your first task, builds nothing. Until the index is ready, the tools answer from a plain text search and say so. `gemini.index.buildOn` changes when the first build happens: when an agent starts (the default), when the window opens, or only when you choose **Index Now**.
 
 After that, the index keeps itself up to date:
 

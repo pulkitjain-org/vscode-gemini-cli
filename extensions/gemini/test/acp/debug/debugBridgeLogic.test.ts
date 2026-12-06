@@ -110,6 +110,43 @@ describe('stops', () => {
 		expect({ user, pause, counted, commands: dap.commands }).toEqual({ user: { kind: 'user' }, pause: { kind: 'user' }, counted: { kind: 'counted', point: 'p2' }, commands: ['continue'] });
 	});
 
+	it('says which snapshot is a point\'s last of the run, so a loop stops the program no more after it', async () => {
+		const context = { pointFor: async () => breakpoint('p2'), stopId: () => 's1', holds: new Holds() };
+		const stop = { reason: 'breakpoint', threadId: 4, hitBreakpointIds: [7] };
+		const before = await handleStop(stop, { ...context, request: new FakeDap(stoppedThreadScript()).request, snapshots: () => 48 });
+		const last = await handleStop(stop, { ...context, request: new FakeDap(stoppedThreadScript()).request, snapshots: () => 49 });
+		const held = await handleStop(stop, { ...context, pointFor: async () => breakpoint('p2', { hold: true }), request: new FakeDap(stoppedThreadScript()).request, snapshots: () => 49 });
+		expect([
+			[before.kind, before.kind === 'snapshot' && before.last === true],
+			[last.kind, last.kind === 'snapshot' && last.last, last.kind === 'snapshot' && last.text.split('\n').pop()],
+			[held.kind, held.kind === 'held' && held.last],
+		]).toEqual([
+			['snapshot', false],
+			['snapshot', true, '(Snapshot 50 of this point in this run, the most kept: the point is off until the next run, so the program is not stopped on every pass.)'],
+			['held', true],
+		]);
+	});
+
+	it('tells when the program runs again: the adapter\'s event, or its answer to Continue or a step', () => {
+		let resumed = 0;
+		const session = new SessionTracker({ marked: () => undefined, stopped: () => undefined, exited: () => undefined, terminated: () => undefined, resumed: () => resumed++ });
+		const counts: number[] = [];
+		for (const message of [
+			{ type: 'event', event: 'continued', body: { threadId: 4 } },
+			{ type: 'response', command: 'continue', success: true },
+			{ type: 'response', command: 'next', success: true },
+			// Refused, or nothing that resumes.
+			{ type: 'response', command: 'continue', success: false },
+			{ type: 'response', command: 'stackTrace', success: true },
+			{ type: 'event', event: 'stopped', body: { reason: 'pause', threadId: 4 } },
+			{ type: 'request', command: 'continue' },
+		]) {
+			session.onMessage(message);
+			counts.push(resumed);
+		}
+		expect(counts).toEqual([1, 2, 3, 3, 3, 3, 3]);
+	});
+
 	it('holds a stop with hold until released, and continues it by itself after 30 seconds', async () => {
 		const dap = new FakeDap(stoppedThreadScript());
 		const timers = manualTimers();

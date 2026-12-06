@@ -107,6 +107,57 @@ function statement(input: TemplateInput): string[] {
 	}
 }
 
+/** The text of a line without its indentation, and how deep that is. */
+function indented(line: string): { readonly depth: number; readonly code: string } {
+	const depth = /^\s*/.exec(line)?.[0].length ?? 0;
+	return { depth, code: line.trim() };
+}
+
+/**
+ * Why a marked region cannot go before `target`, a line of code whose lines
+ * above are `above` (nearest last), or undefined when it can. A region is
+ * statements of its own, so it must start where a statement starts: put
+ * before the only statement of an `if` without braces it becomes that `if`'s
+ * body, and the statement then always runs; put inside an expression that
+ * runs over several lines it breaks the file.
+ */
+export function refusesRegionBefore(above: readonly string[], target: string, language: TemplateLanguage): string | undefined {
+	const python = language === 'python';
+	const here = indented(target);
+	const continues = 'the line continues the statement above it';
+	if (python ? /^(?:else|elif|except|finally)\b/.test(here.code) : /^(?:else|catch|finally)\b/.test(here.code)) {
+		return 'the line is a branch of the statement above it';
+	}
+	// A line that starts with an operator or closes a bracket is the rest of an expression; `++x` and `--x` start statements.
+	if (/^(?:[.,?:)\]=|&%^<*/]|[+-](?![+-]))/.test(here.code) && !/^\/[/*]/.test(here.code)) {
+		return continues;
+	}
+	const comment = python ? /^#/ : /^(?:\/\/|\/\*|\*)|\*\/$/;
+	let previous: { readonly depth: number; readonly code: string } | undefined;
+	for (let i = above.length - 1; i >= 0 && !previous; i--) {
+		const line = indented(above[i]);
+		if (line.code && !comment.test(line.code)) {
+			previous = line;
+		}
+	}
+	if (!previous) {
+		return undefined;
+	}
+	if (previous.code.startsWith('@')) {
+		return 'the line is what the decorator above it applies to';
+	}
+	if (/(?:\+\+|--)$/.test(previous.code)) {
+		return undefined;
+	}
+	if (python ? /(?:[\\,([{+\-*/%=&|^<>~]|\b(?:and|or|not|in|is))$/.test(previous.code) : /(?:[,([+\-*/%=&|^?<!~]|=>)$/.test(previous.code)) {
+		return continues;
+	}
+	if (!python && here.depth > previous.depth && /(?:\)|\belse|\bdo)$/.test(previous.code)) {
+		return 'the line is the only statement of the if, else or loop above it, which has no braces, and a marked line there would take its place';
+	}
+	return undefined;
+}
+
 /** Whether a file is one the templates should never touch: generated, minified, or a format with no comments. */
 export function refusesInstrumentation(file: string, head: string): string | undefined {
 	const name = file.replace(/\\/g, '/').split('/').pop() ?? file;

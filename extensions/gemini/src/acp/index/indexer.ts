@@ -18,6 +18,7 @@ import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import { isInside } from '../fileAccess';
+import { listFolder } from '../folderFiles';
 import { GitIgnoreChecker } from '../gitIgnore';
 import { cochangePairs } from './cochange';
 import { fallbackRepoMap, PathFilter, ripgrepDefinitions, ripgrepSearch } from './fallbackSearch';
@@ -94,6 +95,17 @@ interface Workspace {
 	reopenTimer: ReturnType<typeof setTimeout> | undefined;
 	/** How often the store was closed, so a job whose store went under it knows not to report the error. */
 	closed: number;
+	/** The index file a read-only store has open (device and inode), and when it was last compared with the one on disk. */
+	fileId?: string;
+	fileCheckedAt?: number;
+}
+
+/** How often a window that only reads an index checks that the file it has open is still the one on disk. */
+const readerCheckMs = 5_000;
+
+/** The file at `file` as the file system tells files apart; undefined when there is none. */
+async function fileIdOf(file: string): Promise<string | undefined> {
+	return fs.stat(file).then(stat => `${stat.dev}:${stat.ino}`, () => undefined);
 }
 
 /** The folder's files for import resolution: a set, and paths by file name. */
@@ -537,6 +549,8 @@ export class Indexer {
 				? await IndexStore.open(workspace.file)
 				: await IndexStore.open(workspace.file, { readOnly: true });
 			if (workspace.store.readOnly) {
+				workspace.fileId = await fileIdOf(workspace.file);
+				workspace.fileCheckedAt = this.now();
 				workspace.state = await readyState(workspace.store);
 			} else {
 				await fs.writeFile(path.join(workspace.dir, 'root'), workspace.root);
@@ -607,10 +621,29 @@ export class Indexer {
 			workspace = await this.workspace(root, defaultSettings);
 		}
 		workspace.usedAt = this.now();
+		await this.dropReplaced(workspace);
 		if (!workspace.store) {
 			await this.open(workspace);
 		}
 		return workspace.store && built(workspace) ? workspace.store : undefined;
+	}
+
+	/**
+	 * A window that only reads keeps the file it opened, though the window
+	 * that writes may have built the index anew or moved a damaged one aside:
+	 * its answers would come from a file nobody updates. Every few seconds the
+	 * open file is compared with the one at the path, and closed when it is
+	 * another, so this request opens the current one.
+	 */
+	private async dropReplaced(workspace: Workspace): Promise<void> {
+		if (!workspace.store?.readOnly || workspace.running || workspace.opening || this.now() - (workspace.fileCheckedAt ?? 0) < readerCheckMs) {
+			return;
+		}
+		workspace.fileCheckedAt = this.now();
+		const store = workspace.store;
+		if (await fileIdOf(workspace.file) !== workspace.fileId && workspace.store === store) {
+			await this.closeStore(workspace);
+		}
 	}
 
 	private async progress(root: string): Promise<{ done: number; total: number }> {
@@ -757,14 +790,37 @@ export class Indexer {
 		const states = store.fileStates(paths);
 		const toWrite: { file: InventoryFile; content: Buffer | undefined }[] = [];
 		const toRemove: string[] = [];
-		for (const relative of paths) {
+		// The changed paths, and the files of each folder among them as it is met.
+		const queue = [...paths];
+		const queued = new Set(paths);
+		for (let at = 0; at < queue.length; at++) {
+			const relative = queue[at];
 			// Through links too: a path from a file event may lead out of the folder.
 			const found = await statInFolder(realRoot, workspace.root, relative, true);
 			const stat = found?.stat;
 			if (stat?.isDirectory()) {
-				// A folder appeared (a checkout, a copy): look at everything.
-				workspace.needsReconcile = true;
-				return;
+				// A folder appeared. One nothing is indexed from (dist/x, node_modules/y) costs these two checks.
+				if (rules.folderIgnored(relative) || await this.ignored.isIgnored(path.join(workspace.root, relative), workspace.root)) {
+					continue;
+				}
+				// Otherwise its own files are looked at, not the whole folder's: a reconcile reads every file's size and time.
+				const under = await listFolder(workspace.root, maxPathsPerUpdate + 1, relative);
+				const fresh = under.files.filter(file => !queued.has(file));
+				if (under.truncated || queue.length + fresh.length > maxPathsPerUpdate) {
+					// A checkout or a copy of many files: one inventory is cheaper.
+					workspace.needsReconcile = true;
+					return;
+				}
+				for (const [file, state] of store.fileStates(fresh)) {
+					states.set(file, state);
+				}
+				for (const file of fresh) {
+					queued.add(file);
+					queue.push(file);
+				}
+				// Files the index has under it that are gone now (the folder was replaced) go too.
+				toRemove.push(...store.filesUnder(relative).filter(file => !queued.has(file)));
+				continue;
 			}
 			if (!stat && !states.has(relative)) {
 				// A folder went (rm -rf src/legacy is one event): its files go with it.

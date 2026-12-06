@@ -9,10 +9,12 @@ import * as vscode from 'vscode';
 import { isInside } from '../acp/fileAccess';
 import { changedBetween, findGitDir, headPosition, HeadPosition } from '../acp/gitHead';
 import { ignoredPaths } from '../acp/gitIgnore';
-import { ChangeBatch, maxBatchPaths, maxWatchedPaths } from '../acp/index/changeBatch';
+import { ChangeBatch, flushDelay, maxBatchPaths, maxWatchedPaths } from '../acp/index/changeBatch';
 
 /** File events are passed on in batches, this long after the last one. */
 const filesDebounceMs = 1_000;
+/** And this long after the first one at the latest, however steadily more arrive. */
+const filesMaxWaitMs = 3_000;
 /** A checkout writes HEAD and refs in a burst; one look at where HEAD went follows it. */
 const headDebounceMs = 2_000;
 
@@ -25,7 +27,8 @@ export interface IndexChanges {
 
 /**
  * Keeps the indexes of folders open in this window current: one file
- * watcher per indexed folder, its events batched, and a watch on the
+ * watcher per indexed folder, its events batched (a second after the last
+ * one, three after the first at the latest), and a watch on the
  * repository's HEAD and branch refs for checkouts and pulls. When they
  * change, the files the two commits differ in go to the indexer as an
  * ordinary change batch; only a branch switch, a move git cannot explain or
@@ -40,6 +43,8 @@ export class IndexWatchers implements vscode.Disposable {
 	private readonly watched = new Map<string, vscode.Disposable>();
 	private readonly pending = new Map<string, ChangeBatch>();
 	private filesTimer: ReturnType<typeof setTimeout> | undefined;
+	/** When the first event of the batches now waiting came. */
+	private firstQueuedAt: number | undefined;
 	private readonly headTimers = new Map<string, ReturnType<typeof setTimeout>>();
 	/** Where each watched checkout's HEAD was last seen, to tell a commit here from one on another branch. */
 	private readonly heads = new Map<string, HeadPosition | undefined>();
@@ -104,11 +109,14 @@ export class IndexWatchers implements vscode.Disposable {
 			this.pending.set(folder, batch);
 		}
 		batch.add(uri.fsPath);
+		const now = Date.now();
+		this.firstQueuedAt ??= now;
 		clearTimeout(this.filesTimer);
-		this.filesTimer = setTimeout(() => void this.flush(), filesDebounceMs);
+		this.filesTimer = setTimeout(() => void this.flush(), flushDelay(this.firstQueuedAt, now, filesDebounceMs, filesMaxWaitMs));
 	}
 
 	private async flush(): Promise<void> {
+		this.firstQueuedAt = undefined;
 		const batches = [...this.pending];
 		this.pending.clear();
 		for (const [folder, batch] of batches) {

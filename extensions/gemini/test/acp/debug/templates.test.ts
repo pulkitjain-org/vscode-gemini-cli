@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { describe, expect, it } from 'vitest';
-import { markedRegion, markedRegionText, refusesInstrumentation, templateLanguageOf } from '../../../src/acp/debug/templates';
+import { markedRegion, markedRegionText, refusesInstrumentation, refusesRegionBefore, templateLanguageOf } from '../../../src/acp/debug/templates';
 
 const endpoint = { host: '127.0.0.1', port: 4321, token: 'abc123' };
 
@@ -79,6 +79,56 @@ describe('marked-line templates', () => {
 			vueTs: 'typescript',
 			refused: ['the file has no room for a comment, or is a lockfile', 'the file has no room for a comment, or is a lockfile', 'the file is generated', 'the file looks minified', undefined],
 			http: 'The http channel needs the endpoint.',
+		});
+	});
+
+	it('places a region only where a statement of its own starts', () => {
+		const js = (above: string[], target: string) => refusesRegionBefore(above, target, 'typescript');
+		const py = (above: string[], target: string) => refusesRegionBefore(above, target, 'python');
+		const braceless = 'the line is the only statement of the if, else or loop above it, which has no braces, and a marked line there would take its place';
+		const continues = 'the line continues the statement above it';
+		expect({
+			allowed: [
+				js([], 'const a = 1;'),
+				js(['function total(cart) {'], '\tlet sum = 0;'),
+				js(['\tif (cart.empty) {'], '\t\treturn 0;'),
+				// No semicolons: a call, then the next statement at the same depth.
+				js(['\tprepare(cart)'], '\tsend(cart)'),
+				js(['\tcount++'], '\tsend(cart)'),
+				js(['\tconst a = 1;', '\t// why', '\t/* and', '\t * more */'], '\treturn a;'),
+				js(['\t\tcase 1:'], '\t\t\treturn a;'),
+				js(['\tsend(cart);'], '\t++count;'),
+				js(['\t}'], '\t} else {'),
+				py(['def total(cart):'], '    return cart.sum'),
+				py(['    if cart.empty:'], '        return 0'),
+				py(['    prepare(cart)'], '    send(cart)'),
+			],
+			braceless: [
+				js(['\tif (cart.empty)'], '\t\treturn 0;'),
+				js(['\tif (cart.empty)', '\t\t// nothing to add'], '\t\treturn 0;'),
+				js(['\telse'], '\t\treturn 1;'),
+				js(['\tfor (const line of cart.lines)'], '\t\tsum += line.price;'),
+			],
+			continues: [
+				js(['\tconst sum = base +'], '\t\ttax;'),
+				js(['\tsend('], '\t\tcart,'),
+				js(['\t\tcart,'], '\t\toptions,'),
+				js(['\tconst pick = (cart) =>'], '\t\tcart.total;'),
+				js(['\treturn fetchCart()'], '\t\t.then(cart => cart.total);'),
+				js(['\tconst ok = ready'], '\t\t&& open;'),
+				js(['\t\tcart'], '\t);'),
+				py(['    total = base + \\'], '        tax'),
+				py(['    send('], '        cart,'),
+				py(['    ok = ready and'], '        open'),
+			],
+			branches: [js(['\t}'], '\telse {'), js(['\t}'], '\tcatch (err) {'), py(['        return 0'], '    else:'), py(['        run()'], '    except ValueError:')],
+			decorated: [js(['@Injectable()'], 'export class Cart {'), py(['@cached'], 'def total(cart):')],
+		}).toEqual({
+			allowed: Array.from({ length: 12 }, () => undefined),
+			braceless: Array.from({ length: 4 }, () => braceless),
+			continues: Array.from({ length: 10 }, () => continues),
+			branches: Array.from({ length: 4 }, () => 'the line is a branch of the statement above it'),
+			decorated: Array.from({ length: 2 }, () => 'the line is what the decorator above it applies to'),
 		});
 	});
 });

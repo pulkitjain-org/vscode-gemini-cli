@@ -53,6 +53,7 @@ const shortChunkLines = 8;
 const joinLines = 40;
 /** Long lines (data, generated code) are cut in what is stored and returned. */
 const maxLineChars = 400;
+/** A chunk's text holds at most this much; a longer run of lines becomes more chunks. */
 const maxChunkChars = 6_000;
 
 export function parseFile(relative: string, text: string): ParsedFile {
@@ -234,7 +235,7 @@ function makeChunks(lines: readonly string[], symbols: readonly ParsedSymbol[], 
 	}
 
 	const symbolAt = chunkSymbols(symbols);
-	return joined.map(([start, end]) => ({
+	return joined.flatMap(range => splitByLength(lines, range)).map(([start, end]) => ({
 		startLine: start + 1,
 		endLine: end + 1,
 		symbol: symbolAt(start + 1, end + 1),
@@ -301,13 +302,41 @@ function firstAtOrAfter(symbols: readonly ParsedSymbol[], line: number): number 
 	return low;
 }
 
+/** A line's length as a chunk stores it. */
+function storedLength(line: string): number {
+	return Math.min(line.length, maxLineChars + 1);
+}
+
+/**
+ * A range of lines as the ranges whose stored text each fits `maxChunkChars`,
+ * so that no line of a file with wide lines (up to 80 of 400 characters in
+ * one piece) is left out of the index: every line is in some chunk.
+ */
+function splitByLength(lines: readonly string[], [start, end]: readonly [number, number]): [number, number][] {
+	const ranges: [number, number][] = [];
+	let from = start;
+	let length = 0;
+	for (let i = start; i <= end; i++) {
+		const next = storedLength(lines[i]) + (i === from ? 0 : 1);
+		if (i > from && length + next > maxChunkChars) {
+			ranges.push([from, i - 1]);
+			from = i;
+			length = storedLength(lines[i]);
+		} else {
+			length += next;
+		}
+	}
+	ranges.push([from, end]);
+	return ranges;
+}
+
 function chunkText(lines: readonly string[], start: number, end: number): string {
 	let text = '';
-	for (let i = start; i <= end && text.length < maxChunkChars; i++) {
+	for (let i = start; i <= end; i++) {
 		const line = lines[i].length > maxLineChars ? `${lines[i].slice(0, maxLineChars)}…` : lines[i];
 		text += i === start ? line : `\n${line}`;
 	}
-	return text.length > maxChunkChars ? `${text.slice(0, maxChunkChars)}…` : text;
+	return text;
 }
 
 function findImports(text: string, patterns: readonly RegExp[]): string[] {

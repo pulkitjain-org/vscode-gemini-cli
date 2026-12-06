@@ -103,8 +103,18 @@ export class IndexLock {
 		return undefined;
 	}
 
-	/** Whether this process still holds the lock: false once another process took it over. */
+	/**
+	 * Whether this process still holds the lock: false once another process
+	 * took it over, or may have. After the Mac slept, the heartbeat that would
+	 * notice is up to a minute away, and another window may have taken the
+	 * stale lock already: so the age of this process's own last rewrite is
+	 * checked here, and a lock that old is given up before anything is
+	 * written under it. The indexer then takes it again, or reads.
+	 */
 	get held(): boolean {
+		if (!this.lost && this.now() - this.written >= staleLockMs - heartbeatMs) {
+			this.stop();
+		}
 		return !this.lost;
 	}
 

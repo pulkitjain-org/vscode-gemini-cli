@@ -12,8 +12,8 @@
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { findRegion, recordRegion, type RegionRecord, regionDiff, removeRegion } from '../../acp/debug/regions';
-import { refusesInstrumentation } from '../../acp/debug/templates';
+import { findRegion, recordAsSaved, recordRegion, type RegionRecord, regionDiff, removeRegion } from '../../acp/debug/regions';
+import { refusesInstrumentation, refusesRegionBefore, type TemplateLanguage } from '../../acp/debug/templates';
 
 /** What the editor shows for one Debug mode. */
 export interface EditorSource {
@@ -31,6 +31,8 @@ export type InsertResult = { readonly ok: true; readonly record: RegionRecord } 
 export type RemoveOutcome = { readonly state: 'same' | 'missing' | 'removed' } | { readonly state: 'changed'; readonly diff: string };
 
 const refreshDelayMs = 1000;
+/** The lines above a marked line's place that are read to tell whether a statement starts there: past any comment block. */
+const linesAbove = 40;
 
 export class DebugEditor implements vscode.Disposable {
 
@@ -61,9 +63,10 @@ export class DebugEditor implements vscode.Disposable {
 	/**
 	 * Inserts `lines(indent)` before `line` (one-based) of `file`, with the
 	 * line's own indentation, and saves. A file with unsaved changes, one that
-	 * is generated or minified, and a blank line are refused.
+	 * is generated or minified, a blank line, and a line that does not start
+	 * a statement of its own are refused.
 	 */
-	async insert(file: string, line: number, nonce: string, point: string, lines: (indent: string) => readonly string[]): Promise<InsertResult> {
+	async insert(file: string, line: number, nonce: string, point: string, language: TemplateLanguage, lines: (indent: string) => readonly string[]): Promise<InsertResult> {
 		let document: vscode.TextDocument;
 		try {
 			document = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
@@ -84,6 +87,11 @@ export class DebugEditor implements vscode.Disposable {
 		if (target.isEmptyOrWhitespace) {
 			return { ok: false, error: `Line ${line} of ${path.basename(file)} has no code: choose a line with a statement.` };
 		}
+		const above = Array.from({ length: Math.min(line - 1, linesAbove) }, (_, i) => document.lineAt(line - 1 - Math.min(line - 1, linesAbove) + i).text);
+		const misplaced = refusesRegionBefore(above, target.text, language);
+		if (misplaced) {
+			return { ok: false, error: `No marked line before line ${line} of ${path.basename(file)}: ${misplaced}. Choose the first line of a statement inside a block, or use a logpoint, which changes no code.` };
+		}
 		const indent = /^\s*/.exec(target.text)?.[0] ?? '';
 		const region = lines(indent);
 		const eol = document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n';
@@ -94,7 +102,8 @@ export class DebugEditor implements vscode.Disposable {
 		}
 		await document.save();
 		this.changed();
-		return { ok: true, record: recordRegion(file, nonce, point, region, line) };
+		// The save may have run the user's formatter: the region is recorded as that left it, so Clean up knows it again.
+		return { ok: true, record: recordAsSaved(recordRegion(file, nonce, point, region, line), document.getText()) };
 	}
 
 	/**

@@ -36,6 +36,8 @@ export interface SearchResult {
 	readonly terms: readonly string[];
 	/** Only the first `maxScanned` matches were checked against `path`: matches further down the ranking may be missing. */
 	readonly capped?: boolean;
+	/** More chunks matched than the ranking read, so `total` is the least there are. */
+	readonly atLeast?: boolean;
 }
 
 export interface SymbolHit {
@@ -59,6 +61,10 @@ export interface SymbolResult {
 	readonly references: readonly { readonly path: string; readonly line: number; readonly text: string }[];
 	/** References found in all, when more were found than returned. */
 	readonly referenceTotal: number;
+	/** More definitions have the name than `definitions` holds. */
+	readonly moreDefinitions?: boolean;
+	/** More chunks mention the name than were read for `references`, so there are uses that `referenceTotal` does not count. */
+	readonly moreReferences?: boolean;
 }
 
 export interface RelatedResult {
@@ -71,6 +77,9 @@ export interface RelatedResult {
 const maxLimit = 20;
 const defaultLimit = 8;
 const maxReferences = 60;
+const maxDefinitions = 20;
+/** The chunks read for a name's references, in path order. */
+const maxReferenceChunks = 500;
 /** Chunks BM25 hands to re-ranking; their text is read only for the ones returned. */
 const candidatePool = 150;
 /** With a `path` glob, the matches read first; when too few of them are under it, the ranking is read on. */
@@ -128,6 +137,7 @@ export function search(store: IndexStore, query: SearchQuery): SearchResult {
 	const seen = new Set<number>();
 	let total = 0;
 	let capped = false;
+	let atLeast = false;
 	// A name in the query (applyDiscount, CartService, DISCOUNT_RULES) puts the chunk that defines it first.
 	for (const row of definitionChunks(store, query.query, query.lang)) {
 		if (!seen.has(row.id) && wanted(row) && hits.length < limit) {
@@ -140,6 +150,8 @@ export function search(store: IndexStore, query: SearchQuery): SearchResult {
 		// A wide pool, so re-ranking can lift code above the tests that outrank it in BM25.
 		const candidates = filter ? filteredMatches(store, expression, query.lang, folder, wanted, limit) : { rows: runMatch(store, expression, query.lang, candidatePool), capped: false };
 		capped ||= candidates.capped;
+		// The pool was filled: the ranking goes on past it, and how far is not counted.
+		atLeast ||= !filter && candidates.rows.length >= candidatePool;
 		const rows = rerank(candidates.rows, query.query, words);
 		const matching = rows.filter(row => !seen.has(row.id) && wanted(row));
 		total = Math.max(total, matching.length + hits.length);
@@ -153,7 +165,7 @@ export function search(store: IndexStore, query: SearchQuery): SearchResult {
 			break;
 		}
 	}
-	return { hits, total, terms: words, ...capped ? { capped } : {} };
+	return { hits, total, terms: words, ...capped ? { capped } : {}, ...atLeast ? { atLeast } : {} };
 }
 
 /**
@@ -281,23 +293,27 @@ export function findSymbol(store: IndexStore, name: string, options: { readonly 
 	const kind = options.kind ? ' AND kind = ?' : '';
 	const args = (first: string) => [first, ...container ? [container] : [], ...options.kind ? [options.kind] : []];
 	const select = 'SELECT name, kind, path, line, end_line AS endLine, container, exported FROM symbols';
-	const order = 'ORDER BY exported DESC, length(path), path, line LIMIT 20';
+	// One more than is shown, to know whether there are more.
+	const order = `ORDER BY exported DESC, length(path), path, line LIMIT ${maxDefinitions + 1}`;
 	const containerClause = container ? ' AND container = ? COLLATE NOCASE' : '';
-	const rows = store.statement(`${select} WHERE name = ? COLLATE NOCASE${containerClause}${kind} ${order}`).all(...args(base)) as unknown as RawSymbol[];
+	const found = store.statement(`${select} WHERE name = ? COLLATE NOCASE${containerClause}${kind} ${order}`).all(...args(base)) as unknown as RawSymbol[];
+	const moreDefinitions = found.length > maxDefinitions;
+	const rows = found.slice(0, maxDefinitions);
 	// The first definition is shown in full, so the model needn't open the file for it.
 	const definitions = rows.map((row, index) => withSignature(store, row, index === 0));
 	const similar = definitions.length ? [] : (store.statement(`${select} WHERE name LIKE ? ESCAPE '\\'${kind} ${order}`).all(`%${base.replace(/[%_\\]/g, '\\$&')}%`, ...options.kind ? [options.kind] : []) as unknown as RawSymbol[]).slice(0, 10).map(row => withSignature(store, row));
 	if (!options.references || !/^\w+$/.test(base)) {
-		return { definitions, similar, references: [], referenceTotal: 0 };
+		return { definitions, similar, references: [], referenceTotal: 0, ...moreDefinitions ? { moreDefinitions } : {} };
 	}
 	const definedAt = new Set(definitions.map(d => `${d.path}:${d.line}`));
 	const pattern = new RegExp(`\\b${base}\\b`);
 	const references: { path: string; line: number; text: string }[] = [];
 	let referenceTotal = 0;
-	const chunks = (store.statement('SELECT c.path AS path, c.start_line AS startLine, c.body AS body FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid WHERE chunks_fts MATCH ? ORDER BY c.path, c.start_line LIMIT 500')
-		.all(`text:"${base.toLowerCase()}"`) as { path: string; startLine: number; body: Uint8Array }[]).map(row => ({ path: row.path, startLine: row.startLine, text: unpackText(row.body) }));
+	const chunks = (store.statement('SELECT c.path AS path, c.start_line AS startLine, c.body AS body FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid WHERE chunks_fts MATCH ? ORDER BY c.path, c.start_line LIMIT ?')
+		.all(`text:"${base.toLowerCase()}"`, maxReferenceChunks + 1) as { path: string; startLine: number; body: Uint8Array }[]).slice(0, maxReferenceChunks + 1).map(row => ({ path: row.path, startLine: row.startLine, text: unpackText(row.body) }));
+	const moreReferences = chunks.length > maxReferenceChunks;
 	const seenLines = new Set<string>();
-	for (const chunk of chunks) {
+	for (const chunk of chunks.slice(0, maxReferenceChunks)) {
 		chunk.text.split('\n').forEach((text, offset) => {
 			const line = chunk.startLine + offset;
 			const key = `${chunk.path}:${line}`;
@@ -311,7 +327,7 @@ export function findSymbol(store: IndexStore, name: string, options: { readonly 
 			}
 		});
 	}
-	return { definitions, similar, references, referenceTotal };
+	return { definitions, similar, references, referenceTotal, ...moreDefinitions ? { moreDefinitions } : {}, ...moreReferences ? { moreReferences } : {} };
 }
 
 interface RawSymbol {

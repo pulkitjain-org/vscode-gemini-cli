@@ -125,6 +125,8 @@ export class DebugMode implements DebugSessionView, BridgeClient, EditorSource, 
 	private readonly heldStops = new Map<string, { readonly session: vscode.DebugSession; readonly threadId: number }>();
 	private stopSeq = 0;
 	private readonly snapshotsThisRun = new Map<string, number>();
+	/** Breakpoint points turned off for the rest of the run, having taken all the snapshots a run keeps. */
+	private readonly cappedPoints = new Set<string>();
 	private readonly dapIds = new Map<string, Map<number, string>>();
 	private readonly allowedConfigs = new Set<string>();
 	private readonly allowedPrograms = new Set<string>();
@@ -441,14 +443,23 @@ export class DebugMode implements DebugSessionView, BridgeClient, EditorSource, 
 	/** The points again without the guard, once a program the user started is attached. */
 	private replacePoints(): void {
 		const active = this.points.active.filter(p => p.kind !== 'marked' && this.breakpoints.has(p.id));
-		this.host.bridge.removePoints(active.map(p => this.breakpoints.get(p.id)!));
+		const old = active.map(p => this.breakpoints.get(p.id)!);
+		// Out of the map first: a removal is reported at once, and one still in the map is taken for the user's, which ends the point.
+		active.forEach(p => this.breakpoints.delete(p.id));
+		this.host.bridge.removePoints(old);
 		active.forEach(p => this.placeBreakpoint(p));
+		// Placed again, they are on again.
+		this.cappedPoints.clear();
 	}
 
 	private checkBound(): void {
 		setTimeout(() => {
 			void (async () => {
 				for (const [id, breakpoint] of this.breakpoints) {
+					if (this.cappedPoints.has(id)) {
+						// Turned off: no adapter binds it, which says nothing of its line.
+						continue;
+					}
 					const bound = await this.host.bridge.bound(this.nonce, breakpoint);
 					if (bound !== undefined) {
 						this.points.setBound(id, bound);
@@ -473,7 +484,7 @@ export class DebugMode implements DebugSessionView, BridgeClient, EditorSource, 
 			this.usedHttp = true;
 			this.routePort = endpoint.port;
 		}
-		const result = await this.host.editor.insert(absolute, point.line, this.nonce, point.id, indent => markedRegion({ language, channel, nonce: this.nonce, point: point.id, expressions: point.expressions ?? [], indent, endpoint }));
+		const result = await this.host.editor.insert(absolute, point.line, this.nonce, point.id, language, indent => markedRegion({ language, channel, nonce: this.nonce, point: point.id, expressions: point.expressions ?? [], indent, endpoint }));
 		if (!result.ok) {
 			return result;
 		}
@@ -540,6 +551,19 @@ export class DebugMode implements DebugSessionView, BridgeClient, EditorSource, 
 	private newRun(label: string): number {
 		const run = this.evidence.startRun(label);
 		this.snapshotsThisRun.clear();
+		this.userPaused = false;
+		// The limit is a run's: the points it turned off take snapshots again.
+		for (const id of this.cappedPoints) {
+			const point = this.points.get(id);
+			const breakpoint = this.breakpoints.get(id);
+			if (point?.status === 'active' && breakpoint) {
+				// Out of the map first, so its removal is not taken for the user's.
+				this.breakpoints.delete(id);
+				this.host.bridge.removePoints([breakpoint]);
+				this.placeBreakpoint(point);
+			}
+		}
+		this.cappedPoints.clear();
 		this.logTail?.newRun();
 		this.noEvidence = false;
 		return run;
@@ -751,6 +775,7 @@ export class DebugMode implements DebugSessionView, BridgeClient, EditorSource, 
 					break;
 				case 'counted':
 					this.evidence.drop(outcome.point);
+					this.capPoint(outcome.point);
 					break;
 				case 'snapshot':
 				case 'held':
@@ -759,10 +784,35 @@ export class DebugMode implements DebugSessionView, BridgeClient, EditorSource, 
 						this.heldStops.set(outcome.stop, { session, threadId: stop.threadId });
 					}
 					this.evidence.record(outcome.point, 'snapshot', outcome.kind === 'held' ? `held as ${outcome.stop} (debug_inspect within 30 s):\n${outcome.text}` : outcome.text);
+					if (outcome.last) {
+						this.capPoint(outcome.point);
+					}
 					break;
 			}
 			this.liveCount();
 		}, err => this.host.log.warn(`Debug mode: a stop could not be handled: ${err instanceof Error ? err.message : String(err)}`));
+	}
+
+	/**
+	 * Turns a breakpoint point off for the rest of the run, once it has taken
+	 * the snapshots a run keeps: left on, every further pass of a loop would
+	 * stop the program just to be continued.
+	 */
+	private capPoint(id: string): void {
+		const breakpoint = this.breakpoints.get(id);
+		if (!breakpoint || this.cappedPoints.has(id)) {
+			return;
+		}
+		this.cappedPoints.add(id);
+		// Out of the map while it is replaced, so the old one's removal is not taken for the user's.
+		this.breakpoints.delete(id);
+		this.breakpoints.set(id, this.host.bridge.disablePoint(breakpoint));
+		this.dapIds.clear();
+	}
+
+	/** The program runs again: a stop of the user's is over. */
+	resumed(_session: vscode.DebugSession): void {
+		this.userPaused = false;
 	}
 
 	private async pointForDapId(session: vscode.DebugSession, id: number): Promise<Point | undefined> {
@@ -792,6 +842,10 @@ export class DebugMode implements DebugSessionView, BridgeClient, EditorSource, 
 	}
 
 	terminated(session: vscode.DebugSession): void {
+		if (!this.host.bridge.sessionsOf(this.nonce).some(other => other !== session)) {
+			// Nothing of this mode's runs: nothing is paused.
+			this.userPaused = false;
+		}
 		if (this.started.delete(session)) {
 			this.evidence.endRun();
 			this.saveRecord();

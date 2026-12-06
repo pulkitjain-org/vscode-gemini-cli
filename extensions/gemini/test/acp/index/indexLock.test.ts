@@ -60,6 +60,21 @@ describe('IndexLock, between processes', () => {
 		await lock!.release();
 	});
 
+	it('counts as lost once its own last rewrite is old, before the next heartbeat, and can then be taken again', async () => {
+		let now = 1_000;
+		// No heartbeat fires, as in the minute after the Mac wakes.
+		const lock = await IndexLock.acquire(dir, process.pid, 'index.lock', { now: () => now, heartbeatMs: 0 });
+		const fresh = lock!.held;
+		now += staleLockMs;
+		const stale = lock!.held;
+		// Nobody took it meanwhile: this process takes it again rather than leaving its own stale lock in the way.
+		const again = await IndexLock.acquire(dir, process.pid, 'index.lock', { now: () => now, heartbeatMs: 0 });
+		expect({ fresh, stale, again: again?.held }).toEqual({ fresh: true, stale: false, again: true });
+		await lock!.release();
+		expect(JSON.parse(readFileSync(lockFile, 'utf8')).at).toBe(now);
+		await again!.release();
+	});
+
 	it('never shows a half-written or missing lock while it beats faster than it writes', async () => {
 		const lock = await IndexLock.acquire(dir, process.pid, 'index.lock', { heartbeatMs: 1 });
 		let unreadable = 0;
