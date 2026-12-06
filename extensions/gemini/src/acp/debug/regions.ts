@@ -31,9 +31,17 @@ export interface FoundRegion {
 	readonly text: string;
 }
 
-/** `text` without any whitespace. */
+/**
+ * `text` with the token of the endpoint's route taken out of the address an HTTP marker posts to
+ * (`/debug/<token>`, templates.ts): a region's text is kept on disk in the record, which holds no token.
+ */
+export function withoutRouteToken(text: string): string {
+	return text.replace(/\/debug\/[0-9a-f]{32}/g, '/debug/');
+}
+
+/** `text` without any whitespace, or the route's token: what was inserted is compared without either. */
 function normalizeRegion(text: string): string {
-	return text.replace(/\s+/g, '');
+	return withoutRouteToken(text).replace(/\s+/g, '');
 }
 
 /** The record of a region just inserted before `line` (one-based). */
@@ -141,8 +149,9 @@ export function changesRegion(before: string, after: string, records: readonly R
 
 /** A two-column diff of the inserted text against the region as it is now, for the Clean up card. */
 export function regionDiff(record: RegionRecord, current: string): string {
-	const was = record.text.split('\n');
-	const now = current.split('\n');
+	// Without the token on either side: the record's text has none, and it is no change to show.
+	const was = withoutRouteToken(record.text).split('\n');
+	const now = withoutRouteToken(current).split('\n');
 	const out: string[] = [];
 	const length = Math.max(was.length, now.length);
 	for (let i = 0; i < length; i++) {

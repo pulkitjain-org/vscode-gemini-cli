@@ -336,7 +336,7 @@ export class ConnectionsPage implements vscode.Disposable {
 			connectTitle: vscode.l10n.t("Connect {0}"),
 			server: vscode.l10n.t("Server"),
 			serverHint: vscode.l10n.t("The address you open {0} at in the browser."),
-			serverHintDefaults: vscode.l10n.t("From your team's defaults."),
+			serverHintDefaults: vscode.l10n.t("From {0} in this folder, not typed by you: check it before you enter a token."),
 			serverHintVpn: vscode.l10n.t("{0} is only reachable on the VPN."),
 			email: vscode.l10n.t("Email"),
 			emailHint: vscode.l10n.t("The email you sign in to Jira with."),

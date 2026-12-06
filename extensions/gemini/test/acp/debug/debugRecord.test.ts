@@ -7,6 +7,8 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { compareRegion, recordRegion, removeRegion } from '../../../src/acp/debug/regions';
+import { markedRegion } from '../../../src/acp/debug/templates';
 import { type DebugRecord, DebugRecordWriter, deleteDebugRecord, listDebugRecords, readDebugRecord, recordIsEmpty, recordPath, writeDebugRecord, liveElsewhere } from '../../../src/acp/debug/debugRecord';
 
 const dirs: string[] = [];
@@ -42,6 +44,21 @@ describe('debug record', () => {
 		const text = await readFile(file, 'utf8');
 		expect({ file: path.relative(dir, file), back: await readDebugRecord(file), hasToken: /token/i.test(text), empty: recordIsEmpty(record), emptyOne: recordIsEmpty({ ...record, points: [], regions: [], sessions: [], logFile: undefined, routePort: undefined }) })
 			.toEqual({ file: path.join('debug', 'agent_1.json'), back: { ...record, pid: process.pid }, hasToken: false, empty: false, emptyOne: true });
+	});
+
+	it('keeps the route\'s token out of the file, and still finds the region unchanged when it is read back', async () => {
+		const token = '0123456789abcdef0123456789abcdef';
+		const lines = markedRegion({ language: 'javascript', channel: 'http', nonce: 'gc7f3a', point: 'p3', expressions: ['total'], endpoint: { host: '127.0.0.1', port: 4321, token } });
+		const file = recordPath(await storage(), 'agent-1');
+		await writeDebugRecord(file, { ...record, regions: [recordRegion('checkout.js', 'gc7f3a', 'p3', lines, 17)] });
+		const written = await readFile(file, 'utf8');
+		const back = (await readDebugRecord(file))!.regions[0];
+		// One written before the token was kept out reads the same way.
+		await writeFile(file, JSON.stringify({ ...record, regions: [{ ...back, text: lines.join('\n'), normalized: lines.join('').replace(/\s+/g, '') }] }));
+		const old = (await readDebugRecord(file))!.regions[0];
+		const source = `let total = 1;\n${lines.join('\n')}\n`;
+		expect({ inserted: lines.join('\n').includes(token), written: written.includes(token), old, state: compareRegion(source, back).state, removed: removeRegion(source, back).content })
+			.toEqual({ inserted: true, written: false, old: back, state: 'same', removed: 'let total = 1;\n' });
 	});
 
 	it('is another window\'s while that window runs, and a crash\'s once it is gone', () => {

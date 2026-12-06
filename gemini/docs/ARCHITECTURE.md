@@ -384,7 +384,7 @@ The chat reports what it spent drawing a turn (`turnRendered`, for the Gemini lo
 | Question mark | Explain the last reply more simply, with an example. |
 | Heart | Nothing: a chip on the reply only. |
 
-`gemini.chat.reactions.meanings` lays the user's and workspace's entries over these: an entry (one emoji, a meaning of up to 500 characters) changes or adds a meaning, but never removes a built-in. For any other emoji the note asks the model to decide what it means, with rules: approval means do the proposed next step, a negative means ask what to change, appreciation gets a one-line reply, and when unsure it asks. In every case the model first says in one short line how it read the reaction, before any tool call, so a misread shows before a tool runs. The note quotes the first 300 characters of the reply when it is not the latest one, and says when that reply's turn did not finish.
+`gemini.chat.reactions.meanings` lays the user's entries over these (read from the user's settings only, since a meaning is sent to the agent as an instruction and a cloned repository must not supply one): an entry (one emoji, a meaning of up to 500 characters) changes or adds a meaning, but never removes a built-in. For any other emoji the note asks the model to decide what it means, with rules: approval means do the proposed next step, a negative means ask what to change, appreciation gets a one-line reply, and when unsure it asks. In every case the model first says in one short line how it read the reaction, before any tool call, so a misread shows before a tool runs. The note quotes the first 300 characters of the reply when it is not the latest one, and says when that reply's turn did not finish.
 
 **When it is sent** (`routeReaction`):
 

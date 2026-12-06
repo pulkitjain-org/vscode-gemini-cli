@@ -186,6 +186,10 @@ async function fetchFollowing(url: string, request: TeamRequest, fetcher: Fetch,
 			method = 'GET';
 			body = undefined;
 		}
+		if (body !== undefined && new URL(current).origin !== origin) {
+			// A 307 or 308 sends the body again: what was written for one server is not handed to another.
+			throw new TeamToolError('failed', `${hostOf(url)} redirected this change to ${hostOf(current)}, so it was not sent. Check the server address in Connections.`, response.status);
+		}
 	}
 }
 
@@ -200,7 +204,7 @@ async function sendWithin<T>(tool: TeamToolId, url: string, request: TeamRequest
 	try {
 		response = await fetchFollowing(url, request, fetcher, signal);
 	} catch (err) {
-		throw noAnswer(err);
+		throw err instanceof TeamToolError ? err : noAnswer(err);
 	}
 	if (response.status >= 300 && response.status <= 399 && response.status !== 304) {
 		throw new TeamToolError('failed', `${name} at ${host} kept redirecting. Check the server address in Connections.`, response.status);
@@ -438,6 +442,16 @@ export function hostOf(url: string): string {
 		return new URL(url).host;
 	} catch {
 		return url;
+	}
+}
+
+/** Whether `url` is plain http to anything but this machine: a token sent there can be read on the way. */
+export function isUnencrypted(url: string): boolean {
+	try {
+		const { protocol, hostname } = new URL(url);
+		return protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(hostname);
+	} catch {
+		return false;
 	}
 }
 

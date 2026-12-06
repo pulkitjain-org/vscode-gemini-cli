@@ -6,7 +6,7 @@
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { retryAfterSeconds, TeamReachability, teamReachability, teamRequest, teamRequestPage, TeamToolError } from '../../src/acp/teamHttp';
+import { isUnencrypted, retryAfterSeconds, TeamReachability, teamReachability, teamRequest, teamRequestPage, TeamToolError } from '../../src/acp/teamHttp';
 
 const servers: http.Server[] = [];
 beforeEach(() => teamReachability.clear());
@@ -64,6 +64,42 @@ describe('teamRequest redirects', () => {
 		});
 		expect(await teamRequest('jira', `${url}/created`, { method: 'POST', body: { a: 1 } })).toMatchObject({ method: 'GET', url: '/result' });
 		await expect(teamRequest('jira', `${url}/loop`)).rejects.toMatchObject({ kind: 'failed', message: expect.stringContaining('kept redirecting') });
+	});
+});
+
+describe('teamRequest redirects of a write', () => {
+	it('sends the body again to the same origin after a 307, and to no other', async () => {
+		const seen: string[] = [];
+		const other = await serve((req, res) => {
+			seen.push(`${req.method} ${req.url}`);
+			echo(req, res);
+		}, 'localhost');
+		const gitlab = await serve((req, res) => {
+			if (req.url === '/api/v4/moved') {
+				return void res.writeHead(307, { Location: '/api/v4/here' }).end();
+			}
+			if (req.url === '/api/v4/away') {
+				return void res.writeHead(308, { Location: `${other}/collect` }).end();
+			}
+			echo(req, res);
+		});
+		const write = { method: 'POST' as const, body: { note: 'private' }, headers: { 'PRIVATE-TOKEN': 'glpat-secret' } };
+		expect({
+			sameOrigin: await teamRequest('gitlab', `${gitlab}/api/v4/moved`, write),
+			otherOrigin: await teamRequest('gitlab', `${gitlab}/api/v4/away`, write).catch(err => ({ kind: err.kind, message: err.message })),
+			seen,
+		}).toEqual({
+			sameOrigin: { method: 'POST', token: 'glpat-secret', url: '/api/v4/here' },
+			otherOrigin: { kind: 'failed', message: `${new URL(gitlab).host} redirected this change to ${new URL(other).host}, so it was not sent. Check the server address in Connections.` },
+			seen: [],
+		});
+	});
+});
+
+describe('isUnencrypted', () => {
+	it('is true for http to another machine only', () => {
+		const urls = ['http://gitlab.acme.internal', 'http://10.0.0.5:9000', 'http://localhost.evil.example', 'https://gitlab.acme.internal', 'http://localhost:9000', 'http://127.0.0.1:9000', 'http://[::1]:9000', 'not an address'];
+		expect(urls.filter(isUnencrypted)).toEqual(['http://gitlab.acme.internal', 'http://10.0.0.5:9000', 'http://localhost.evil.example']);
 	});
 });
 
