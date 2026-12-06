@@ -1,0 +1,30 @@
+{
+	"extends": "../tsconfig.base.json",
+	"compilerOptions": {
+		"noEmit": true,
+		"skipLibCheck": true,
+		// Node runs these files as they are: module syntax, and imports that name the file with its extension.
+		"module": "nodenext",
+		"moduleResolution": "nodenext",
+		"allowImportingTsExtensions": true,
+		"resolveJsonModule": true,
+		"lib": [
+			"ES2024",
+			"DOM"
+		],
+		"typeRoots": [
+			"./node_modules/@types"
+		],
+		"types": [
+			"node"
+		]
+	},
+	// The build and release scripts no other project reads: the bundlers, the extension's own scripts (the CLI
+	// bundler a release depends on among them), the site's build and checks, and the third-party notices.
+	"include": [
+		"esbuild*.mts",
+		"scripts/**/*.mts",
+		"../../gemini/site/**/*.mts",
+		"../../gemini/scripts/**/*.mts"
+	]
+}

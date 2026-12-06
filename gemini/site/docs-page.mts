@@ -127,7 +127,7 @@ for (const pre of document.querySelectorAll<HTMLElement>('.doc pre')) {
 			button.textContent = 'Couldn\'t copy';
 		}
 		clearTimeout(reset);
-		reset = setTimeout(() => (button.textContent = 'Copy'), 1500);
+		reset = window.setTimeout(() => (button.textContent = 'Copy'), 1500);
 	});
 	pre.append(button);
 }

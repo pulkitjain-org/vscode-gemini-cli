@@ -17,6 +17,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
+import type { AddressInfo } from 'node:net';
 import * as path from 'node:path';
 import { gzipSync } from 'node:zlib';
 
@@ -28,11 +29,17 @@ if (!site) {
 }
 // The landing page, the docs home, and a feature page and a docs page heavy with screenshots and clips.
 const pages = named.length ? named : ['index.html', 'docs/index.html', 'features/chat-and-review.html', 'docs/chat.html'].filter(page => existsSync(path.join(site, page)));
+/** What these checks read of Lighthouse's JSON report. */
+interface LighthouseAudit { readonly id: string; readonly score: number | null; readonly displayValue?: string }
+interface LighthouseReport {
+	readonly categories: Record<string, { readonly score: number; readonly auditRefs: readonly { readonly id: string }[] }>;
+	readonly audits: Record<string, LighthouseAudit | undefined>;
+}
 const floors = { performance: 90, accessibility: 100, 'best-practices': 90, seo: 90 };
-const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.mp4': 'video/mp4', '.woff2': 'font/woff2', '.png': 'image/png', '.md': 'text/markdown' };
+const types: Readonly<Record<string, string>> = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.mp4': 'video/mp4', '.woff2': 'font/woff2', '.png': 'image/png', '.md': 'text/markdown' };
 
 const server = createServer((req, res) => {
-	let file = path.normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname));
+	let file = path.normalize(decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname));
 	if (file.endsWith('/')) {
 		file += 'index.html';
 	}
@@ -49,10 +56,10 @@ const server = createServer((req, res) => {
 		res.writeHead(404).end('not found');
 	}
 });
-await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-const port = server.address().port;
+await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+const port = (server.address() as AddressInfo).port;
 const lighthouse = require.resolve('lighthouse/cli/index.js');
-const chrome = [process.env.CHROME_PATH, '/opt/pw-browsers/chromium', '/usr/bin/google-chrome', '/usr/bin/chromium'].filter(Boolean).find(p => existsSync(p));
+const chrome = [process.env.CHROME_PATH, '/opt/pw-browsers/chromium', '/usr/bin/google-chrome', '/usr/bin/chromium'].filter((candidate): candidate is string => !!candidate).find(p => existsSync(p));
 let bad = 0;
 for (const page of pages) {
 	const out = path.join(site, `lighthouse-${page.replace(/[^\w]+/g, '-')}.json`);
@@ -62,14 +69,14 @@ for (const page of pages) {
 		bad++;
 		continue;
 	}
-	const report = JSON.parse(readFileSync(out, 'utf8'));
+	const report = JSON.parse(readFileSync(out, 'utf8')) as LighthouseReport;
 	const scores = Object.fromEntries(Object.entries(report.categories).map(([id, category]) => [id, Math.round(category.score * 100)]));
 	const audits = report.audits;
 	console.log(`${page}: ${Object.entries(scores).map(([id, score]) => `${id} ${score}`).join(', ')}; LCP ${audits['largest-contentful-paint']?.displayValue}, TBT ${audits['total-blocking-time']?.displayValue}`);
 	for (const [id, floor] of Object.entries(floors)) {
 		if ((scores[id] ?? 0) < floor) {
 			bad++;
-			console.log(`  ${id} is ${scores[id]}, under ${floor}. Failing audits: ${report.categories[id].auditRefs.map(ref => audits[ref.id]).filter(a => a && a.score !== null && a.score < 1).map(a => `${a.id} (${a.displayValue ?? ''})`).join(', ')}`);
+			console.log(`  ${id} is ${scores[id]}, under ${floor}. Failing audits: ${report.categories[id].auditRefs.map(ref => audits[ref.id]).filter((a): a is LighthouseAudit => !!a && a.score !== null && a.score < 1).map(a => `${a.id} (${a.displayValue ?? ''})`).join(', ')}`);
 		}
 	}
 }

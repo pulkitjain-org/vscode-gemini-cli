@@ -169,7 +169,7 @@ if (featureButton && featurePanel) {
 			items()[0]?.focus();
 		}
 	};
-	featureButton.addEventListener('click', () => show(featurePanel.hidden));
+	featureButton.addEventListener('click', () => show(!!featurePanel.hidden));
 	featureButton.addEventListener('keydown', event => {
 		if (event.key === 'ArrowDown') {
 			event.preventDefault();
@@ -234,7 +234,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy-md
 		}
 		button.classList.toggle('copied', copied);
 		clearTimeout(reset);
-		reset = setTimeout(() => {
+		reset = window.setTimeout(() => {
 			if (label) {
 				label.textContent = original;
 			}

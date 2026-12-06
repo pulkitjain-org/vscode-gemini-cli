@@ -6,6 +6,7 @@
 		"src/pages.ts",
 		"src/onDemand.ts",
 		"src/agentWork.ts",
+		"src/review.ts",
 		"src/connection.ts",
 		"src/confluence.ts",
 		"src/debug.ts",
@@ -26,15 +27,15 @@
 		"webview-src/commentBox.ts",
 		"webview-src/homePopups.ts",
 		"webview-src/homeMenus.ts",
+		"webview-src/changesMenu.ts",
+		"webview-src/connectionsMenu.ts",
 		"webview-src/emojiPicker.ts",
 		"webview-src/figmaDesign.ts",
 		"webview-src/threadCard.ts",
 		"webview-src/projectSettings.ts",
 		"webview-src/sideChat.ts",
-		"webview-src/evidence.ts",
-		"webview-src/changesMenu.ts",
-		"webview-src/connectionsMenu.ts",
 		"webview-src/debugCard.ts",
+		"webview-src/evidence.ts",
 		"scripts/*.mts",
 		"esbuild*.mts",
 		"test/**/*.ts"
@@ -46,6 +47,7 @@
 		"test/**/*.ts"
 	],
 	"ignoreDependencies": [
-		"@vscode/codicons"
+		"@vscode/codicons",
+		"katex"
 	]
 }

@@ -8,6 +8,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { isAgentFolder, branchesInAgentCopies, branchExists, commitAll, createWorktree, createWorktreeFrom, currentBranch, folderInRepository, forgetApprovedTests, forgetMissingWorktree, folderSize, freeFolder, git, inBatches, mainRepository, mergeBranch, mergeRefusal, pathExists, removeWorktree, repositoryRoot, restoreWorktree, uncommittedCount, unfinishedOperation, worktreesHome, worktreeStatus } from '../../src/acp/worktrees';
+import { templateRepo } from '../helpers';
 
 let root: string;
 let repo: string;
@@ -17,14 +18,19 @@ beforeAll(() => {
 	Object.assign(process.env, { GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.com' });
 });
 
+// The repository every test starts from, made once and copied for each.
+const shop = templateRepo(async folder => {
+	await fs.mkdir(path.join(folder, 'src'), { recursive: true });
+	await git(folder, ['init', '--quiet', '--initial-branch=main']);
+	await fs.writeFile(path.join(folder, 'src', 'cart.ts'), 'export const total = 1;\n');
+	await commitAll(folder, 'Initial');
+});
+
 beforeEach(async () => {
 	root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'worktrees-')));
 	repo = path.join(root, 'shop');
 	home = path.join(root, 'home');
-	await fs.mkdir(path.join(repo, 'src'), { recursive: true });
-	await git(repo, ['init', '--quiet', '--initial-branch=main']);
-	await fs.writeFile(path.join(repo, 'src', 'cart.ts'), 'export const total = 1;\n');
-	await commitAll(repo, 'Initial');
+	await shop(repo);
 });
 
 afterEach(() => fs.rm(root, { recursive: true, force: true }));

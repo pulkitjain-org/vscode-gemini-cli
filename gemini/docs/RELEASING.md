@@ -34,6 +34,14 @@ If the release already exists, for example because it was made in GitHub's UI, t
 
 ## What the workflow does
 
+Three jobs, so that the one which installs packages and builds holds neither the Apple secrets nor a token that can write:
+
+- **Version and checks** does steps 1 and the check of the secrets. It installs nothing.
+- **Build** does steps 2 to 6 with a read-only token and no secrets: this is where every package's lifecycle scripts and the whole build run. It hands the app on as a workflow artifact (a tar, kept for a day), with its SHA-256.
+- **Sign and publish** checks that checksum, then does steps 7 to 12 with the Apple secrets and the write token. Its only install is the signing tools in `build/`, from the lockfile and without lifecycle scripts.
+
+A package that turned hostile could still change the app the build produces; what the split keeps from it is the Developer ID certificate, the notary key and the right to publish.
+
 1. For a tag, checks that its commit is on `main` and that Gemini CI passed on it (the GitHub API's comparison with `main`, and the commit's check runs).
 2. Stamps the version and the bundled CLI's version into `product.json`.
 3. Installs dependencies, leaves out upstream's Copilot extension, bundles the pinned Gemini CLI (`pnpm run bundle-cli` in `extensions/gemini`), writes the Gemini extension's `ThirdPartyNotices.txt` (`gemini/scripts/third-party-notices.mts`: the bundled CLI's Apache-2.0 licence, the packages bundled into the extension, the emoji data and ripgrep), and builds the app with `pnpm run gulp vscode-darwin-arm64-min`. The build leaves out the Copilot SDK's runtime, about 140 MB that GeminiCode never runs (`build/gulpfile.vscode.ts`).
@@ -43,7 +51,7 @@ If the release already exists, for example because it was made in GitHub's UI, t
 7. Signs the app with the Developer ID, using upstream's `build/darwin/sign.ts`: hardened runtime and upstream's entitlements for the app and each helper.
 8. Notarizes the app with `notarytool` and staples the ticket.
 9. Packs a `.dmg` with upstream's `build/darwin/create-dmg.ts` (drag to Applications), then signs, notarizes and staples the `.dmg` too.
-10. Publishes the GitHub Release with the `.dmg`, its checksum and release notes that name the upstream and bundled CLI versions, followed by GitHub's generated notes. A version with a suffix is marked as a prerelease.
+10. Publishes the GitHub Release with the `.dmg`, its checksum and release notes that name the upstream and bundled CLI versions, followed by GitHub's generated notes. A version with a suffix is marked as a prerelease. The generated notes list every pull request merged since the last release, the site's and the docs' among them, and the release's notes are what `notes/<version>.html` shows: edit them down to what changed in the app before sharing the release, or write the release by hand first ([Running the workflow by hand](#running-the-workflow-by-hand)), whose notes the workflow keeps.
 11. Starts the download page build. A release made with the workflow's own token fires no release event, so the workflow starts the page build itself.
 12. For a release that is not a prerelease, opens a `Benchmark <version>` issue as the reminder to run the benchmark ([bench/README.md](../bench/README.md)). If issues are off for the repository, it prints a warning instead.
 

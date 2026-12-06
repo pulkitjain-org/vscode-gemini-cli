@@ -4,22 +4,27 @@
 # fail these jobs stops here instead:
 #
 #   Checks           workflow files parse, lint and hygiene of the fork's files,
-#                    the patch series, the extension's three type checks, both
+#                    the patch series, the extension's four type checks, both
 #                    bundles, hygiene of the generated webview files, the unit
 #                    tests (size budgets included), and the site's build and
 #                    SEO check when gemini/site changed
 #   Compile & hygiene  `pnpm run compile`, and hygiene of the changed files,
-#                    only when a file outside extensions/gemini, gemini and the
-#                    Gemini workflows changed, since those are the only files
-#                    they add
+#                    only when a file outside extensions/gemini, gemini, the
+#                    Gemini workflows and top-level Markdown changed, since
+#                    those are the only files they add
 #
 # Left to CI: the real-CLI tests against three CLI releases, bundling the CLI,
 # the site's accessibility and Lighthouse runs, and Snyk. Run the real-CLI
 # tests yourself on a change to src/acp/cli, the agent's launch, sessions or
 # the protocol (AGENTS.md, "Validating").
 #
-#   gemini/scripts/ci-checks.sh            # against origin/main
-#   gemini/scripts/ci-checks.sh <base>     # against another base
+#   gemini/scripts/ci-checks.sh                    # the checkout, against origin/main
+#   gemini/scripts/ci-checks.sh <base>             # against another base
+#   gemini/scripts/ci-checks.sh <base> <commit>    # that commit, as the pre-push hook passes the one being pushed
+#
+# The lists of files it lints and hygiene-checks, and the paths that decide
+# whether the site is built and whether the full compile is needed, are CI's
+# own: both read them from gemini/scripts/ci-files.sh.
 #
 # Quick by default, as the pre-push hook runs it: the workflow files, lint of
 # the changed fork files, hygiene, the patch series and the type checks, under
@@ -28,12 +33,47 @@
 # the full compile when an upstream file changed. CI runs the full set on
 # every push anyway, so the hook keeps the push fast and CI keeps it honest.
 #
-# It checks the working tree, so commit or stash other edits first for the
-# result to be the pushed commits'. GEMINI_SKIP_CHECKS=1 skips it in the hook.
+# It checks files on disk. For the checked-out commit that is the working tree,
+# so commit or stash other edits first for the result to be the pushed
+# commits'. Any other commit (a push of a branch that is not checked out) is
+# checked in a scratch worktree of it, with this checkout's installed packages
+# linked in; that takes a full checkout, some seconds longer.
+# GEMINI_SKIP_CHECKS=1 skips it in the hook.
 set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+files() { bash "$here/ci-files.sh" "$@"; }
 
 cd "$(git rev-parse --show-toplevel)"
 base_ref=${1:-origin/main}
+commit=${2:-}
+
+if [ -n "$commit" ]; then
+	if ! sha=$(git rev-parse --verify --quiet "$commit^{commit}"); then
+		echo >&2 "ci-checks: $commit is not a commit here."
+		exit 2
+	fi
+	if [ "$sha" != "$(git rev-parse HEAD)" ]; then
+		scratch=$(mktemp -d)
+		trap 'git worktree remove --force "$scratch/tree" > /dev/null 2>&1 || true; rm -rf "$scratch"' EXIT
+		echo >&2 "ci-checks: $(git log -1 --format='%h %s' "$sha") is not what is checked out; checking it in a scratch worktree."
+		git worktree add --quiet --detach "$scratch/tree" "$sha"
+		# The packages installed here, for the tools the checks run. A commit whose lockfiles differ may
+		# need its own install: check it out and run the checks there.
+		find . -maxdepth 4 -name node_modules -prune | while IFS= read -r modules; do
+			if [ -d "$scratch/tree/$(dirname "$modules")" ] && [ ! -e "$scratch/tree/$modules" ]; then
+				ln -s "$PWD/${modules#./}" "$scratch/tree/$modules"
+			fi
+		done
+		# This script, on that tree: `exit` runs the trap, which removes the worktree.
+		status=0
+		# Without the repository git's hook environment names, so git there finds the worktree's own.
+		# shellcheck disable=SC2046
+		(cd "$scratch/tree" && unset $(git rev-parse --local-env-vars) && bash "$here/ci-checks.sh" "$base_ref") || status=$?
+		exit "$status"
+	fi
+fi
+
 base=$(git merge-base "$base_ref" HEAD)
 changed=$(git diff --name-only "$base" HEAD)
 full=${GEMINI_FULL_CHECKS:-0}
@@ -72,10 +112,10 @@ step 'Workflow files parse' node -e '
 ' .github/workflows/gemini-*.yml
 if [ "$full" = 1 ]; then
 	# shellcheck disable=SC2046
-	step 'Lint fork files' node build/oxlint.ts extensions/gemini gemini/site build/hygiene.ts build/filters.ts build/npm/dirs.ts build/gulpfile.extensions.ts build/lib/extensions.ts $(grep '\.ts$' gemini/patches/ADDED)
+	step 'Lint fork files' node build/oxlint.ts $(files lint)
 else
-	# Only the changed fork files: the rest passed on the base already.
-	lintable=$(printf '%s\n' "$changed" | grep -E '^(extensions/gemini/|gemini/site/).*\.(ts|mts)$' | while read -r file; do [ -f "$file" ] && printf '%s\n' "$file"; done || true)
+	# Of the files CI lints, only the changed ones: the rest passed on the base already.
+	lintable=$(printf '%s\n' "$changed" | files lint-changed)
 	if [ -n "$lintable" ]; then
 		# oxlint with the rules of eslint.config.js, whose ignore patterns (test/fixtures/) apply to files named here too.
 		# shellcheck disable=SC2086
@@ -83,7 +123,7 @@ else
 	fi
 fi
 # shellcheck disable=SC2046
-step 'Hygiene (fork files)' node build/hygiene.ts product.json .eslint-ignore build/lib/extensions.ts $(git ls-files extensions/gemini gemini .github/workflows/gemini-*.yml) $(cat gemini/patches/ADDED)
+step 'Hygiene (fork files)' node build/hygiene.ts $(files hygiene)
 step 'Patch series matches HEAD' gemini/scripts/upstream-series.sh check
 # The weekly move's own steps, tried on the pinned tag, when what they run changed and the tag is here.
 # A full checkout of the tag in a scratch worktree, so only with the full checks.
@@ -96,12 +136,14 @@ if touches '^build/lib/(nodeCompileCache\.ts|test/geminiNodeCompileCacheTag\.tes
 	step "The fork's tests of its build script edits" node --test build/lib/test/geminiNodeCompileCacheTag.test.ts
 fi
 
-if touches '^extensions/gemini/'; then
-	step 'Type check the extension, tests and webview' sh -c '
+# The scripts' project (extensions/gemini/tsconfig.scripts.json) reads the site's and gemini/scripts' .mts files too.
+if touches '^(extensions/gemini/|gemini/site/|gemini/scripts/.*\.mts$)'; then
+	step 'Type check the extension, tests, webview and scripts' sh -c '
 		pnpm -C extensions/gemini exec tsc -p tsconfig.json --noEmit &&
 		pnpm -C extensions/gemini --silent run typecheck-tests &&
-		pnpm -C extensions/gemini exec tsc -p webview-src/tsconfig.json --noEmit'
-	if [ "$full" = 1 ]; then
+		pnpm -C extensions/gemini exec tsc -p webview-src/tsconfig.json --noEmit &&
+		pnpm -C extensions/gemini --silent run typecheck-scripts'
+	if [ "$full" = 1 ] && touches '^extensions/gemini/'; then
 		step 'Bundle extension and webview' sh -c 'node extensions/gemini/esbuild.mts && node extensions/gemini/esbuild.webview.mts'
 		generated=$(git ls-files --others --ignored --exclude-standard extensions/gemini/media | grep -E '\.(css|js)$' || true)
 		if [ -n "$generated" ]; then
@@ -112,7 +154,7 @@ if touches '^extensions/gemini/'; then
 	fi
 fi
 
-if [ "$full" = 1 ] && touches '^gemini/site/'; then
+if [ "$full" = 1 ] && touches "$(files pattern site)"; then
 	site=$(mktemp -d)
 	trap 'rm -rf "$site"' EXIT
 	step 'Build the download page (sample release)' node gemini/site/build.mts "$site" --sample
@@ -120,7 +162,8 @@ if [ "$full" = 1 ] && touches '^gemini/site/'; then
 fi
 
 # Compile & hygiene: the fork's own files are covered above; anything else is upstream code or the build.
-if printf '%s\n' "$changed" | grep -vE '^(extensions/gemini/|gemini/|\.github/workflows/gemini-)' > /dev/null; then
+fork_files=$(files pattern fork)
+if printf '%s\n' "$changed" | grep -vE "$fork_files" > /dev/null; then
 	if [ "$full" = 1 ]; then
 		step 'Compile' pnpm run compile
 	fi
@@ -128,7 +171,7 @@ if printf '%s\n' "$changed" | grep -vE '^(extensions/gemini/|gemini/|\.github/wo
 	# files too (the bundled CLI in extensions/gemini/cli, build output), so check
 	# the changed files instead: unchanged ones passed on the base already.
 	# product.json goes along so a change of only Markdown still has a file to check.
-	upstream=$(printf '%s\n' "$changed" | grep -vE '^(extensions/gemini/|gemini/|\.github/workflows/gemini-)' | while read -r file; do [ -f "$file" ] && printf '%s\n' "$file"; done || true)
+	upstream=$(printf '%s\n' "$changed" | grep -vE "$fork_files" | while read -r file; do [ -f "$file" ] && printf '%s\n' "$file"; done || true)
 	if [ -n "$upstream" ]; then
 		# shellcheck disable=SC2086
 		step 'Hygiene' node build/hygiene.ts product.json $upstream
