@@ -15,7 +15,12 @@
 //   navigation itself included: a page that sends itself elsewhere (`location`, a meta refresh,
 //   a form) would otherwise carry the cookies out before the extension sees where it went. A
 //   page on a site the user allowed loads what it likes, as that site's own pages do in any
-//   browser.
+//   browser. Only a page that has loaded from a remote http(s) host counts as one: a page with
+//   no address yet, an `about:` page and a `blob:` page a local page made are whatever wrote
+//   them, so they are asked about like a local page (a blank popup as its opener would be).
+//   WebSockets are held like any other load of a site. The first load of a page with no
+//   address yet follows its redirects once it was let through (http to https, a sign-in
+//   page), as the site it was let through to decides them; a local page's are each asked about.
 // - Workers load files where neither listener nor the session's `file:` handler sees them, so an
 //   agent's local documents (`file:`, and local http(s), a secure context) get
 //   `worker-src 'none'`. A service worker registered before that fetches with no page; in a
@@ -34,25 +39,63 @@ type RequestListener = (details: Electron.OnBeforeRequestListenerDetails, callba
 /** Asks the window `windowId` whether the agent may load the file at `url`. */
 export type GeminiAgentFileQuestion = (windowId: number, agent: string, url: string) => Promise<boolean>;
 
-const checkedUrls = { urls: ['file://*/*', 'http://*/*', 'https://*/*'] };
+/** The documents whose headers are set. */
+const documentUrls = { urls: ['file://*/*', 'http://*/*', 'https://*/*'] };
+/** The loads that are checked: documents and what they fetch, WebSockets included. */
+const checkedUrls = { urls: [...documentUrls.urls, 'ws://*/*', 'wss://*/*'] };
 
-/** Whether `url` is a page the agent could have written: a file, or a site on this machine. */
-function isLocalPage(url: string): boolean {
-	if (url.startsWith('file:')) {
-		return true;
-	}
-	let parsed: URL;
-	try {
-		parsed = new URL(url);
-	} catch {
-		return false;
-	}
-	if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-		return false;
+/** Whether the http(s) or WebSocket URL `parsed` is on this machine; undefined for any other kind of URL. */
+function isLoopback(parsed: URL): boolean | undefined {
+	if (!/^(https?|wss?):$/.test(parsed.protocol)) {
+		return undefined;
 	}
 	const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
 	return host === 'localhost' || host.endsWith('.localhost') || host === '::1' || host === '0.0.0.0' || /^127(\.\d{1,3}){3}$/.test(host);
 }
+
+function parse(url: string): URL | undefined {
+	try {
+		return new URL(url);
+	} catch {
+		return undefined;
+	}
+}
+
+/** Whether `url` is a page the agent could have written, or a server it could have started: a file, or a site on this machine. */
+function isLocalPage(url: string): boolean {
+	if (url.startsWith('file:')) {
+		return true;
+	}
+	const parsed = parse(url);
+	return parsed !== undefined && isLoopback(parsed) === true;
+}
+
+/**
+ * Whether the page at `url` is a site's own: one that loaded over http(s) from
+ * another machine, or a `blob:` page such a site made. Anything else (no
+ * address yet, `about:`, a `blob:` or `data:` page of a local page) is not.
+ */
+function isSitePage(url: string): boolean {
+	const parsed = parse(url.startsWith('blob:') ? url.slice('blob:'.length) : url);
+	return parsed !== undefined && /^https?:$/.test(parsed.protocol) && isLoopback(parsed) === false;
+}
+
+/**
+ * Where a page's content comes from: its address, or for a page that has none
+ * yet (a popup its opener writes into) the address of the page that opened it.
+ */
+function contentUrl(webContents: Electron.WebContents): string {
+	const url = webContents.getURL();
+	return url && !url.startsWith('about:') ? url : webContents.opener?.url || url;
+}
+
+/** The site a WebSocket reaches, as the http(s) address the extension knows sites by. */
+function siteUrl(url: string): string {
+	return url.replace(/^ws(s?):/i, 'http$1:');
+}
+
+/** How many navigations' redirects are followed at once; older ones have long finished. */
+const maxFollowed = 64;
 
 /** What an agent's local documents may not do: start workers, whose loads nothing here sees. */
 const agentDocumentPolicy = 'worker-src \'none\'';
@@ -65,6 +108,8 @@ export class GeminiAgentFiles {
 	private readonly agentSessions = new WeakSet<Electron.Session>();
 	/** Upstream's network filter, for each Agent session whose network policy is on. */
 	private readonly networkFilters = new WeakMap<Electron.Session, RequestListener>();
+	/** The latest navigations of pages with no address yet that were let through, by request id: their redirects follow. */
+	private readonly followed = new Set<number>();
 	/** The session's own reads of files it serves, by session and URL, while they run. */
 	private readonly ownReads = new WeakMap<Electron.Session, Map<string, object[]>>();
 
@@ -100,7 +145,7 @@ export class GeminiAgentFiles {
 		} else {
 			session.webRequest.onBeforeRequest(checkedUrls, check);
 		}
-		session.webRequest.onHeadersReceived(checkedUrls, (details, callback) => callback(this.headers(details)));
+		session.webRequest.onHeadersReceived(documentUrls, (details, callback) => callback(this.headers(details)));
 	}
 
 	/** Upstream's network filter for an Agent session, or `null` when its policy is off. */
@@ -162,14 +207,30 @@ export class GeminiAgentFiles {
 	 * the agent see, which a navigation the agent asked for has arranged before
 	 * the load starts, and a page that sends itself to any other site is
 	 * stopped before the request leaves. Where a page on an allowed site goes
-	 * is the extension's to check once the page is there.
+	 * is the extension's to check once the page is there. A page is on a site
+	 * only once it has loaded from one ({@link isSitePage}).
 	 */
-	private mayReach(view: BrowserView | undefined, details: Electron.OnBeforeRequestListenerDetails): Promise<boolean> {
+	private async mayReach(view: BrowserView | undefined, details: Electron.OnBeforeRequestListenerDetails): Promise<boolean> {
 		const agent = view ? geminiAgentOf(view.owner) : undefined;
-		if (!view || agent === undefined || isLocalPage(details.url) || !isLocalPage(view.webContents.getURL())) {
-			return Promise.resolve(true);
+		if (!view || agent === undefined || isLocalPage(details.url)) {
+			return true;
 		}
-		return this.ask(view.host.windowId, agent, details.url);
+		const page = contentUrl(view.webContents);
+		if (isSitePage(page)) {
+			return true;
+		}
+		const follows = details.resourceType === 'mainFrame' && typeof details.id === 'number' && !isLocalPage(page);
+		if (follows && this.followed.has(details.id)) {
+			return true;
+		}
+		const allowed = await this.ask(view.host.windowId, agent, siteUrl(details.url));
+		if (allowed && follows) {
+			this.followed.add(details.id);
+			if (this.followed.size > maxFollowed) {
+				this.followed.delete(this.followed.values().next().value!);
+			}
+		}
+		return allowed;
 	}
 
 	private takeOwnRead(session: Electron.Session, url: string): boolean {

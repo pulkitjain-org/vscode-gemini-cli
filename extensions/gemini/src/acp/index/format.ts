@@ -56,7 +56,7 @@ export function formatSearch(query: string, result: SearchResult, progress?: Pro
 	if (!result.hits.length) {
 		return `Nothing in the code matches "${query}". Try other words, a symbol name, or find_symbol.${partial ? ` ${partialNote}` : ''}${result.capped ? ` ${cappedNote}` : ''}${fallbackNote(progress)}`;
 	}
-	const head = `${result.hits.length} ${result.hits.length === 1 ? 'result' : 'results'} for "${query}"${result.total > result.hits.length ? ` (showing ${result.hits.length} of ${result.capped ? 'at least ' : ''}${result.total}; narrow with path or lang)` : ''}`;
+	const head = `${result.hits.length} ${result.hits.length === 1 ? 'result' : 'results'} for "${query}"${result.total > result.hits.length ? ` (showing ${result.hits.length} of ${result.capped || result.atLeast ? 'at least ' : ''}${result.total}; narrow with path or lang)` : ''}`;
 	const parts: string[] = [head];
 	let length = head.length;
 	// Each hit's share of the result; a hit past it shows fewer lines, never fewer than the match and its neighbours.
@@ -134,12 +134,28 @@ export function formatSymbol(name: string, result: SymbolResult, progress?: Prog
 			parts.push(`  ${r.path}:${r.line}  ${r.text}`);
 		}
 	}
+	// The closing note goes after the cut, so a long result never loses it.
+	let note: string | undefined;
 	if (partial) {
-		parts.push('', partialNote);
+		note = partialNote;
 	} else if (result.definitions.length && !progress) {
-		parts.push('', `These are every definition the index has, and every line that uses the name; no need to grep for them.${result.definitions[0]?.body !== undefined ? ' The first definition is shown in full above; read the file only for what comes after it.' : ''}`);
+		const shownInFull = result.definitions[0]?.body !== undefined ? ' The first definition is shown in full above; read the file only for what comes after it.' : '';
+		// That nothing is missing is said only when nothing was cut: not the definitions, the uses, or this text.
+		const limits = symbolLimits(result, parts.join('\n').length > maxResultChars);
+		note = limits ? `${limits}${shownInFull}` : `${result.references.length ? 'These are every definition the index has, and every line that uses the name' : 'These are every definition the index has'}; no need to grep for them.${shownInFull}`;
 	}
-	return capped(parts.join('\n')) + fallbackNote(progress);
+	const listed = parts.join('\n');
+	return (note ? `${capped(listed, maxResultChars - note.length)}\n\n${note}` : capped(listed)) + fallbackNote(progress);
+}
+
+/** What a find_symbol result leaves out, in words for the model, or undefined when it holds everything. */
+function symbolLimits(result: SymbolResult, textCut: boolean): string | undefined {
+	const reasons = [
+		...result.moreDefinitions ? [`more than ${result.definitions.length} definitions have this name, and only the first ${result.definitions.length} are listed: narrow with kind, or ask for Container.name`] : [],
+		...result.moreReferences ? ['the name is used in more places than were read, so uses are missing: grep_search finds the rest'] : result.referenceTotal > result.references.length ? [`only ${result.references.length} of the ${result.referenceTotal} lines that use the name are listed`] : [],
+		...textCut ? ['the list above was cut for length'] : [],
+	];
+	return reasons.length ? `This result is not complete: ${reasons.join('; ')}.` : undefined;
 }
 
 export function formatRelated(file: string, result: RelatedResult & { readonly known: boolean; readonly suggestions: readonly string[] }, progress?: Progress): string {
@@ -179,6 +195,6 @@ export function formatDocs(query: string, result: DocsSearchResult, titles: Read
 	return parts.join('\n');
 }
 
-function capped(text: string): string {
-	return text.length > maxResultChars ? `${text.slice(0, maxResultChars)}\n…` : text;
+function capped(text: string, max = maxResultChars): string {
+	return text.length > max ? `${text.slice(0, max)}\n…` : text;
 }

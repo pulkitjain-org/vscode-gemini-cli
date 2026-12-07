@@ -277,6 +277,15 @@ describe('AgentsModel', () => {
 		expect(restored.snapshot().version).toBe(2);
 	});
 
+	it('lists the other agents when one record holds null where an object goes, and keeps that record', () => {
+		const model = new AgentsModel();
+		const ws = model.addWorkspace('/w');
+		const agent = model.addAgent(ws.id, 'a');
+		const nulls = ['worktree', 'forkedFrom', 'project'].map(field => ({ id: `null-${field}`, workspaceId: ws.id, title: field, createdAt: 1, updatedAt: 1, [field]: null }));
+		const restored = new AgentsModel(JSON.parse(JSON.stringify({ workspaces: model.snapshot().workspaces, agents: [agent, ...nulls] })));
+		expect({ shown: restored.agentsIn(ws.id).map(a => a.title), kept: restored.stored().agents.length }).toEqual({ shown: ['a'], kept: 4 });
+	});
+
 	it('takes in the changes of another window, keeping an unsaved change of its own unless theirs is newer', () => {
 		const time = clock();
 		const model = new AgentsModel(undefined, time.now);

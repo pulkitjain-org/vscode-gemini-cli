@@ -8,7 +8,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { reviewBase } from '../acp/agentChanges';
 import { errorMessage } from '../acp/errors';
-import { diffLines, hunkLines, splitLines } from '../acp/lineDiff';
+import { diffLines, hunkKey, hunkLines, splitLines } from '../acp/lineDiff';
 import { isTryChoice, tryChoiceStrings } from './agents/tryChoices';
 import { ChangesSource } from './changesView';
 import { undoForeignMessage } from './reviewController';
@@ -69,11 +69,17 @@ export class ChangesPanel implements vscode.WebviewViewProvider, vscode.Disposab
 		);
 	}
 
-	set team(panel: MrPanel | undefined) {
-		this.mrPanel = panel;
-		if (panel) {
+	/** Where the merge request panel comes from: it is made the first time a team connection gives it something to show. */
+	team: (() => MrPanel | undefined) | undefined;
+
+	/** The merge request panel, listened to from the first time it exists. */
+	private teamPanel(): MrPanel | undefined {
+		const panel = this.team?.();
+		if (panel && panel !== this.mrPanel) {
+			this.mrPanel = panel;
 			this.disposables.push(panel.onDidChange(() => this.schedule(0)));
 		}
+		return panel;
 	}
 
 	show(source: ChangesSource | undefined): void {
@@ -182,10 +188,7 @@ export class ChangesPanel implements vscode.WebviewViewProvider, vscode.Disposab
 			if (cached?.original === file.original && cached.agentText === file.agentText && cached.current === current) {
 				return { ...base, hunks: cached.hunks };
 			}
-			// Against the original with others' later edits in it, as in the editor, so only the agent's changes show and the indexes match.
-			const original = splitLines(reviewBase(file, current)?.base ?? file.original);
-			const modified = splitLines(current);
-			const hunks = diffLines(original, modified).map((hunk, index, all) => ({ index, ...hunkLines(original, modified, hunk, 1, undefined, all[index + 1]) }));
+			const hunks = hunksOf(file, file.original, current);
 			this.diffs.set(file.path, { original: file.original, agentText: file.agentText, current, hunks });
 			return { ...base, hunks };
 		}));
@@ -195,7 +198,7 @@ export class ChangesPanel implements vscode.WebviewViewProvider, vscode.Disposab
 			}
 		}
 		const busy = source.busy();
-		const team = this.mrPanel?.view(source);
+		const team = this.teamPanel()?.view(source);
 		const verify = source.verify?.();
 		const run = source.run?.();
 		return {
@@ -217,7 +220,7 @@ export class ChangesPanel implements vscode.WebviewViewProvider, vscode.Disposab
 				this.schedule(0);
 				return;
 			case 'team':
-				return source && this.mrPanel?.act(source, message as FromChangesTeam);
+				return source && this.teamPanel()?.act(source, message as FromChangesTeam);
 			case 'verify':
 				return source?.verifyAct?.(message.action);
 		}
@@ -225,6 +228,18 @@ export class ChangesPanel implements vscode.WebviewViewProvider, vscode.Disposab
 		// Only files the agent changed.
 		if (filePath !== undefined && !source?.changes.file(filePath)) {
 			return;
+		}
+		if (message.type === 'keep' || message.type === 'undo') {
+			// The file may have moved on since the page was drawn: the index must still name the change that was shown.
+			const file = source?.changes.file(message.path);
+			const current = await currentText(message.path);
+			if (!file || file.original === undefined || current === undefined || hunksOf(file, file.original, current)[message.index]?.key !== message.key) {
+				if (this.stale !== 'all') {
+					this.stale.add(message.path);
+				}
+				this.schedule(0);
+				return;
+			}
 		}
 		switch (message.type) {
 			case 'keep':
@@ -387,6 +402,16 @@ export class ChangesPanel implements vscode.WebviewViewProvider, vscode.Disposab
  * on disk. Read from disk rather than opened as a document, which would make
  * language servers start on every changed file.
  */
+/** A file's changes as the panel shows them: against the original with others' later edits in it, as in the editor, so only the agent's changes show and the indexes match. */
+function hunksOf(file: Parameters<typeof reviewBase>[0], fileOriginal: string, current: string): NonNullable<ChangedFileView['hunks']> {
+	const original = splitLines(reviewBase(file, current)?.base ?? fileOriginal);
+	const modified = splitLines(current);
+	return diffLines(original, modified).map((hunk, index, all) => {
+		const shown = hunkLines(original, modified, hunk, 1, undefined, all[index + 1]);
+		return { index, key: hunkKey(shown.lines, shown.hidden), ...shown };
+	});
+}
+
 async function currentText(filePath: string): Promise<string | undefined> {
 	const open = vscode.workspace.textDocuments.find(document => document.uri.scheme === 'file' && document.uri.fsPath === filePath);
 	if (open) {

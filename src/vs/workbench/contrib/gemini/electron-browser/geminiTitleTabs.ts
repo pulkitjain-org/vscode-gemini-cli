@@ -5,12 +5,17 @@
 
 // GEMINI-FORK: the editor tabs of Agents mode, drawn in the title bar as one
 // capsule, as in the Liquid Glass design. They mirror the editor group holding
-// the agents (else the active group) of the window they are in; that group's own
-// tab row is hidden in Agents mode (geminiTabRows.ts), while the groups beside
-// it keep theirs. They redraw only when that group changes: an editor opens,
-// closes, moves, becomes active, is renamed or becomes dirty. An agent's tab
-// shows its state through the icon the Gemini extension gives it. Nothing is
-// animated, and layout is read only to reveal the active tab when they overflow.
+// the agents of the window they are in, and nothing when no group does: that
+// group's own tab row is hidden in Agents mode (geminiTabRows.ts), while every
+// other group keeps its row, so mirroring one of those would show its tabs
+// twice. Which group that is, is picked again when groups come and go, when the
+// active group changes and when an agent's tab opens or closes anywhere. They
+// redraw only when that group changes: an editor opens, closes, moves, becomes
+// active, is renamed or becomes dirty. An agent's tab shows its state through
+// the icon the Gemini extension gives it. Nothing is animated, and layout is
+// read only to reveal the active tab when they overflow.
+// One tab takes the Tab key; Left, Right, Home and End move between them, Enter
+// or Space opens the one in focus and Delete closes it.
 
 import { $, addDisposableListener, append, clearNode, EventHelper, EventType, isHTMLElement } from '../../../../base/browser/dom.js';
 import { StandardKeyboardEvent } from '../../../../base/browser/keyboardEvent.js';
@@ -33,9 +38,11 @@ import { EditorResourceAccessor, SideBySideEditor, Verbosity } from '../../../co
 import { EditorInput } from '../../../common/editor/editorInput.js';
 import { IEditorGroup, IEditorGroupsService, IEditorPart } from '../../../services/editor/common/editorGroupsService.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
+import { onDidChangeGeminiTabRows } from '../../../browser/parts/editor/geminiTabRows.js';
 import { agentsGroupOf } from './geminiAgentGroups.js';
+import { nextTitleTab } from '../common/geminiTitleTabKeys.js';
 
-/** The title bar tab strip: one capsule with a tab per editor of the window's active group. */
+/** The title bar tab strip: one capsule with a tab per editor of the window's agents' group. */
 export class GeminiTitleTabs extends BaseActionViewItem {
 
 	private readonly groupListener = this._register(new MutableDisposable<DisposableStore>());
@@ -44,6 +51,8 @@ export class GeminiTitleTabs extends BaseActionViewItem {
 	private strip: HTMLElement | undefined;
 	private part: IEditorPart | undefined;
 	private watched: IEditorGroup | undefined;
+	/** The tabs drawn, in order. */
+	private tabs: { readonly editor: EditorInput; readonly element: HTMLElement }[] = [];
 
 	constructor(
 		action: IAction,
@@ -73,6 +82,10 @@ export class GeminiTitleTabs extends BaseActionViewItem {
 		}, { passive: false }));
 		this.part = this.editorGroupsService.getPart(container);
 		this._register(this.part.onDidChangeActiveGroup(() => this.watchGroup()));
+		this._register(this.part.onDidAddGroup(() => this.watchGroup()));
+		this._register(this.part.onDidRemoveGroup(() => this.watchGroup()));
+		// An agent's tab opened in a group or left one, in front or not.
+		this._register(onDidChangeGeminiTabRows(() => this.watchGroup()));
 		this.watchGroup();
 	}
 
@@ -80,18 +93,21 @@ export class GeminiTitleTabs extends BaseActionViewItem {
 	override onClick(): void { }
 
 	override focus(): void {
-		// eslint-disable-next-line eslint-js/no-restricted-syntax
-		(this.strip?.querySelector('.gemini-title-tab.active') as HTMLElement | null)?.focus();
+		(this.tabs.find(tab => tab.element.tabIndex === 0) ?? this.tabs[0])?.element.focus();
 	}
 
-	/** The agents' group, so clicking into a file beside an agent keeps the agent tabs; else the active group. */
+	/**
+	 * The agents' group, so clicking into a file beside an agent keeps the agent
+	 * tabs. A window with no agents' group has no title tabs: its groups all show
+	 * their own tab rows.
+	 */
 	private get group(): IEditorGroup | undefined {
-		return this.part && (agentsGroupOf(this.part) ?? this.part.activeGroup);
+		return this.part && agentsGroupOf(this.part);
 	}
 
 	private watchGroup(): void {
 		const group = this.group;
-		if (group && group === this.watched) {
+		if (group === this.watched) {
 			return;
 		}
 		this.watched = group;
@@ -106,18 +122,29 @@ export class GeminiTitleTabs extends BaseActionViewItem {
 	private update(): void {
 		const strip = this.strip;
 		const labels = this.labels;
-		const group = this.group;
-		if (!strip || !group || !labels) {
+		const group = this.watched;
+		if (!strip || !labels) {
 			return;
 		}
+		// A redraw replaces the tabs; the keyboard stays on the tab it was on, else on the active one.
+		const focused = strip.contains(strip.ownerDocument.activeElement) ? this.tabs.find(tab => tab.element === strip.ownerDocument.activeElement)?.editor ?? null : undefined;
 		this.renderStore.clear();
 		labels.clear();
 		clearNode(strip);
+		this.tabs = [];
 		let active: HTMLElement | undefined;
-		for (const editor of group.editors) {
-			const tab = this.renderTab(strip, labels, group, editor);
-			if (group.isActive(editor)) {
+		for (const editor of group?.editors ?? []) {
+			const tab = this.renderTab(strip, labels, group!, editor);
+			this.tabs.push({ editor, element: tab });
+			if (group!.isActive(editor)) {
 				active = tab;
+			}
+		}
+		if (focused !== undefined) {
+			const target = this.tabs.find(tab => tab.editor === focused)?.element ?? active ?? this.tabs[0]?.element;
+			if (target) {
+				this.moveTabStop(target);
+				target.focus();
 			}
 		}
 		// Only when the strip overflows does this read layout, and only after an editor change.
@@ -183,6 +210,22 @@ export class GeminiTitleTabs extends BaseActionViewItem {
 			if (event.equals(KeyCode.Enter) || event.equals(KeyCode.Space)) {
 				EventHelper.stop(e, true);
 				void this.editorService.openEditor(editor, undefined, group);
+			} else if (event.equals(KeyCode.Delete)) {
+				EventHelper.stop(e, true);
+				void group.closeEditor(editor);
+			} else {
+				const index = this.tabs.findIndex(each => each.element === tab);
+				const key = event.equals(KeyCode.LeftArrow) ? 'left' : event.equals(KeyCode.RightArrow) ? 'right' : event.equals(KeyCode.Home) ? 'home' : event.equals(KeyCode.End) ? 'end' : undefined;
+				const next = key && this.tabs[nextTitleTab(index, this.tabs.length, key)]?.element;
+				if (next) {
+					// The keys are the tabs' here, not the title bar's toolbar's.
+					EventHelper.stop(e, true);
+					this.moveTabStop(next);
+					next.focus();
+					if (strip.scrollWidth > strip.clientWidth) {
+						next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+					}
+				}
 			}
 		}));
 		this.renderStore.add(addDisposableListener(tab, EventType.CONTEXT_MENU, e => {
@@ -195,5 +238,12 @@ export class GeminiTitleTabs extends BaseActionViewItem {
 			});
 		}));
 		return tab;
+	}
+
+	/** Makes `element` the one tab the Tab key reaches. */
+	private moveTabStop(element: HTMLElement): void {
+		for (const tab of this.tabs) {
+			tab.element.tabIndex = tab.element === element ? 0 : -1;
+		}
 	}
 }

@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, sy
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { changedSince, porcelainPaths } from '../../../src/acp/index/gitChanges';
+import { changedSince, gitHead, porcelainPaths } from '../../../src/acp/index/gitChanges';
 import { importNames, Indexer, workspaceId } from '../../../src/acp/index/indexer';
 import type { IndexStatus } from '../../../src/acp/index/indexerProtocol';
 import { IndexLock } from '../../../src/acp/index/indexLock';
@@ -294,6 +294,38 @@ describe('Indexer', () => {
 		}
 	});
 
+	it('reads only a new folder\'s own files, and nothing of one the rules leave out', async () => {
+		await indexer.ensure({ root: repo, settings, build: true });
+		const built = (await ready(repo)).state;
+		const reconciles = () => statuses.filter(s => s.root === repo && s.state.kind === 'building').length;
+		const before = reconciles();
+		// A copied folder comes as one event for the folder; so does a build's output, and a folder the settings exclude.
+		write(repo, 'src/orders/order.ts', 'export function placeOrder() {}\n');
+		write(repo, 'src/orders/lines/line.ts', 'export function orderLine() {}\n');
+		write(repo, 'build/chunks/a.js', 'export function builtChunk() {}\n');
+		write(repo, 'fixtures/more/b.ts', 'export function moreFixture() {}\n');
+		await indexer.update({ root: repo, paths: ['build/chunks', 'fixtures/more', 'src/orders'] });
+		await eventually(async () => (await indexer.findSymbol({ root: repo, name: 'orderLine' })).result.definitions.length === 1);
+		const files = await indexer.files({ root: repo });
+		const after = (await indexer.status({ roots: [repo] }))[0].state;
+		expect([
+			files?.filter(f => /orders|chunks|more/.test(f)),
+			reconciles() - before,
+			// A reconcile stamps the index; these paths were applied on their own.
+			after.kind === 'ready' && built.kind === 'ready' && after.updatedAt === built.updatedAt,
+		]).toEqual([['src/orders/lines/line.ts', 'src/orders/order.ts'], 0, true]);
+		// A folder of more files than are applied one by one is still compared as a whole.
+		for (let i = 0; i < 301; i++) {
+			write(repo, `src/bulk/f${i}.ts`, `export const bulk${i} = ${i};\n`);
+		}
+		await indexer.update({ root: repo, paths: ['src/bulk'] });
+		await eventually(async () => (await indexer.findSymbol({ root: repo, name: 'bulk300' })).result.definitions.length === 1);
+		expect(reconciles() - before).toBe(1);
+		rmSync(path.join(repo, 'src/bulk'), { recursive: true });
+		await indexer.update({ root: repo, paths: ['src/bulk'] });
+		await eventually(async () => (await indexer.findSymbol({ root: repo, name: 'bulk300' })).result.definitions.length === 0);
+	});
+
 	it('points an import at a file added after it, without re-resolving on saves', async () => {
 		write(repo, 'src/cart/checkout.ts', 'import { tax } from \'./taxes\';\nexport function checkoutTotal() { return tax(); }\n');
 		await indexer.update({ root: repo, paths: ['src/cart/checkout.ts'] });
@@ -317,6 +349,26 @@ describe('Indexer', () => {
 		await eventually(async () => (await indexer.findSymbol({ root: worktree, name: 'committedInTurn' })).result.definitions.length === 1);
 		expect(porcelainPaths(' M a.ts\0R  new.ts\0old.ts\0?? dir/x.ts\0')).toEqual(['a.ts', 'new.ts', 'old.ts', 'dir/x.ts']);
 		expect(await changedSince(path.join(base, 'plain'), undefined)).toBeUndefined();
+	});
+
+	it('names a turn\'s changes under the folder as it was given, through a linked folder and from a subfolder', async () => {
+		const real = path.join(base, 'turn-real');
+		mkdirSync(real);
+		git(real, 'init', '-q');
+		write(real, 'pkg/app/main.ts', 'export function main() {}\n');
+		write(real, 'pkg/other/side.ts', 'export function side() {}\n');
+		git(real, 'add', '-A');
+		git(real, 'commit', '-qm', 'one');
+		const link = path.join(base, 'turn-link');
+		symlinkSync(real, link);
+		write(real, 'pkg/app/new.ts', 'export function added() {}\n');
+		write(real, 'pkg/other/side.ts', 'export function side() { return 1; }\n');
+		const sorted = async (root: string) => [...(await changedSince(root, await gitHead(root)))?.paths ?? []].sort();
+		expect([await sorted(link), await sorted(path.join(link, 'pkg/app'))]).toEqual([
+			[path.join(link, 'pkg/app/new.ts'), path.join(link, 'pkg/other/side.ts')],
+			// Only what is under the folder asked about.
+			[path.join(link, 'pkg/app/new.ts')],
+		]);
 	});
 
 	it('closes an idle index and opens it again for the next change', async () => {
@@ -405,6 +457,30 @@ describe('Indexer', () => {
 			expect((await own.findSymbol({ root: folder, name: 'fromTheirs' })).result.definitions).toHaveLength(1);
 		} finally {
 			await own.dispose();
+		}
+	});
+
+	it('answers from the index another window built anew, not from the file it had open before', async () => {
+		const folder = path.join(base, 'shared');
+		write(folder, 'a.ts', 'export function beforeRebuild() {}\n');
+		const indexBase = path.join(base, 'shared-indexes');
+		const writer = new Indexer({ baseDir: indexBase });
+		let now = Date.now();
+		const reader = new Indexer({ baseDir: indexBase, now: () => now });
+		const names = async (name: string) => (await reader.findSymbol({ root: folder, name })).result.definitions.length;
+		try {
+			await writer.ensure({ root: folder, settings, build: true });
+			await eventually(async () => (await writer.status({ roots: [folder] }))[0].state.kind === 'ready');
+			// The writer holds the lock, so this one only reads.
+			const first = await names('beforeRebuild');
+			write(folder, 'a.ts', 'export function afterRebuild() {}\n');
+			await writer.rebuild({ root: folder, settings });
+			await eventually(async () => (await writer.status({ roots: [folder] }))[0].state.kind === 'ready');
+			now += 6_000;
+			expect({ first, old: await names('beforeRebuild'), fresh: await names('afterRebuild') }).toEqual({ first: 1, old: 0, fresh: 1 });
+		} finally {
+			await reader.dispose();
+			await writer.dispose();
 		}
 	});
 

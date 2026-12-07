@@ -10,12 +10,14 @@
 // project's chats count, the terminal's too: the day's use is the account's
 // on this Mac, not one agent's.
 //
-// Read only: a file changed today is read whole and summed, and its sum is
-// kept until the file changes again.
+// Read only: a file changed today is read and summed once, and after that
+// only what the CLI appended to it is read. Home asks every minute, in every
+// window, so a reading costs a stat per chat file and the new lines of the
+// chats that are running.
 
 import { promises as fs } from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
+import { cliHome } from './cli/formats';
 
 export interface DailyTokens {
 	/** Requests to the model: one message with token counts each. */
@@ -44,14 +46,13 @@ export function dayOf(now: Date): { readonly from: number; readonly to: number }
 }
 
 /**
- * What the model's messages in one chat file add up to between `from` and
- * `to`. A message written twice (the CLI rewrites one as its reply grows)
- * counts once, as it was last written. Lines that are not a message with
- * token counts and a time are skipped.
+ * Adds the model's messages in `text` between `from` and `to` to `byId`. A
+ * message written twice (the CLI rewrites one as its reply grows) counts
+ * once, as it was last written. Lines that are not a message with token
+ * counts and a time are skipped. `unnamed` numbers the messages with no id;
+ * the next number is returned.
  */
-export function tokensIn(text: string, from: number, to: number): DailyTokens {
-	const byId = new Map<string, DailyTokens>();
-	let unnamed = 0;
+function collect(text: string, from: number, to: number, byId: Map<string, DailyTokens>, unnamed = 0): number {
 	for (const line of text.split('\n')) {
 		if (!line.includes('"tokens"')) {
 			continue;
@@ -73,16 +74,38 @@ export function tokensIn(text: string, from: number, to: number): DailyTokens {
 			requests: 1, input: count(tokens.input), cached: count(tokens.cached), output: count(tokens.output) + count(tokens.thoughts),
 		});
 	}
+	return unnamed;
+}
+
+/** What the model's messages in one chat file add up to between `from` and `to` (see `collect`). */
+export function tokensIn(text: string, from: number, to: number): DailyTokens {
+	const byId = new Map<string, DailyTokens>();
+	collect(text, from, to, byId);
 	return [...byId.values()].reduce(add, none());
 }
 
-/** Reads the day's tokens, keeping each file's sum while the file does not change. */
+/** One chat file as last read: its messages of the day, and how far it was read. */
+interface ReadFile {
+	readonly from: number;
+	readonly size: number;
+	readonly mtime: number;
+	/** Where the first line not read whole starts. */
+	readonly offset: number;
+	readonly byId: Map<string, DailyTokens>;
+	readonly unnamed: number;
+	readonly tokens: DailyTokens;
+}
+
+/** How many projects' chat folders are listed at a time. */
+const foldersAtOnce = 16;
+
+/** Reads the day's tokens, keeping each file's messages and reading only what was appended since. */
 export class DailyTokenReader {
 
-	/** Each file's sum for the day it was read on, with the size and time it had. */
-	private readonly files = new Map<string, { readonly from: number; readonly size: number; readonly mtime: number; readonly tokens: DailyTokens }>();
+	private readonly files = new Map<string, ReadFile>();
 
-	constructor(private readonly home = path.join(os.homedir(), '.gemini')) { }
+	/** `home` is the CLI's folder: `~/.gemini`, or the one under `GEMINI_CLI_HOME`. */
+	constructor(private readonly home = cliHome()) { }
 
 	async read(now = new Date()): Promise<DailyTokens> {
 		const { from, to } = dayOf(now);
@@ -90,29 +113,9 @@ export class DailyTokenReader {
 		const projects = await fs.readdir(tmp).catch(() => [] as string[]);
 		let total = none();
 		const seen = new Set<string>();
-		for (const project of projects) {
-			const chats = path.join(tmp, project, 'chats');
-			for (const name of await fs.readdir(chats).catch(() => [] as string[])) {
-				if (!/^session-.*\.jsonl$/.test(name)) {
-					continue;
-				}
-				const file = path.join(chats, name);
-				const stat = await fs.stat(file).catch(() => undefined);
-				// A file last written before today has nothing of today in it.
-				if (!stat || stat.mtimeMs < from || stat.size > maxFileBytes) {
-					continue;
-				}
-				seen.add(file);
-				const kept = this.files.get(file);
-				if (kept && kept.from === from && kept.size === stat.size && kept.mtime === stat.mtimeMs) {
-					total = add(total, kept.tokens);
-					continue;
-				}
-				const text = await fs.readFile(file, 'utf8').catch(() => '');
-				const tokens = tokensIn(text, from, to);
-				this.files.set(file, { from, size: stat.size, mtime: stat.mtimeMs, tokens });
-				total = add(total, tokens);
-			}
+		for (let i = 0; i < projects.length; i += foldersAtOnce) {
+			const sums = await Promise.all(projects.slice(i, i + foldersAtOnce).map(project => this.readFolder(path.join(tmp, project, 'chats'), from, to, seen)));
+			total = sums.reduce(add, total);
 		}
 		for (const file of [...this.files.keys()]) {
 			if (!seen.has(file)) {
@@ -120,6 +123,61 @@ export class DailyTokenReader {
 			}
 		}
 		return total;
+	}
+
+	private async readFolder(chats: string, from: number, to: number, seen: Set<string>): Promise<DailyTokens> {
+		const names = (await fs.readdir(chats).catch(() => [] as string[])).filter(name => /^session-.*\.jsonl$/.test(name));
+		const sums = await Promise.all(names.map(async name => {
+			const file = path.join(chats, name);
+			const stat = await fs.stat(file).catch(() => undefined);
+			// A file last written before today has nothing of today in it.
+			if (!stat || stat.mtimeMs < from || stat.size > maxFileBytes) {
+				return none();
+			}
+			seen.add(file);
+			const kept = this.files.get(file);
+			if (kept && kept.from === from && kept.size === stat.size && kept.mtime === stat.mtimeMs) {
+				return kept.tokens;
+			}
+			// Only what was appended, unless the day turned or the file was written anew.
+			const grown = kept && kept.from === from && stat.size >= kept.size ? kept : undefined;
+			const read = await readFrom(file, grown?.offset ?? 0, stat.size);
+			const byId = grown?.byId ?? new Map<string, DailyTokens>();
+			const unnamed = collect(read.whole, from, to, byId, grown?.unnamed ?? 0);
+			// A last line with no line end may still be growing: it counts now, and is read again next time.
+			const withLast = read.rest ? new Map(byId) : byId;
+			if (read.rest) {
+				collect(read.rest, from, to, withLast, unnamed);
+			}
+			const tokens = [...withLast.values()].reduce(add, none());
+			this.files.set(file, { from, size: stat.size, mtime: stat.mtimeMs, offset: read.offset, byId, unnamed, tokens });
+			return tokens;
+		}));
+		return sums.reduce(add, none());
+	}
+}
+
+/** `file` from byte `offset` to `size`: its whole lines, the unfinished last line, and where that one starts. */
+async function readFrom(file: string, offset: number, size: number): Promise<{ readonly whole: string; readonly rest: string; readonly offset: number }> {
+	const length = Math.max(0, size - offset);
+	if (!length) {
+		return { whole: '', rest: '', offset };
+	}
+	const handle = await fs.open(file, 'r').catch(() => undefined);
+	if (!handle) {
+		return { whole: '', rest: '', offset };
+	}
+	try {
+		const buffer = Buffer.alloc(length);
+		const { bytesRead } = await handle.read(buffer, 0, length, offset);
+		const bytes = buffer.subarray(0, bytesRead);
+		// Cut at a line end, which is one byte in UTF-8, so no character is split.
+		const end = bytes.lastIndexOf(0x0A) + 1;
+		return { whole: bytes.subarray(0, end).toString('utf8'), rest: bytes.subarray(end).toString('utf8'), offset: offset + end };
+	} catch {
+		return { whole: '', rest: '', offset };
+	} finally {
+		await handle.close().catch(() => undefined);
 	}
 }
 

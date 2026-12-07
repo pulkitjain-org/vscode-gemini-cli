@@ -82,6 +82,7 @@ body.team-flow {
 
 .flow-foot {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
 	padding: 12px 24px;
@@ -118,8 +119,7 @@ body.team-flow {
 	font-size: var(--gc-text-sm);
 }
 
-.hint.error,
-.flow-result.error {
+.hint.error {
 	color: var(--gemini-error);
 }
 
@@ -133,16 +133,7 @@ body.team-flow {
 }
 
 .flow-input {
-	box-sizing: border-box;
 	width: 100%;
-	padding: 8px 8px;
-	border: 1px solid var(--gemini-border-strong);
-	border-radius: var(--gemini-radius-small);
-	background: var(--gemini-composer);
-	color: var(--vscode-input-foreground, var(--vscode-foreground));
-	font-family: inherit;
-	font-size: var(--gc-text-md);
-	line-height: var(--gc-leading-body);
 }
 
 textarea.flow-input {
@@ -170,7 +161,7 @@ button.wide {
 .flow-radio {
 	display: flex;
 	align-items: center;
-	gap: 10px;
+	gap: 8px;
 	padding: 8px 8px;
 	border-radius: var(--gemini-radius-small);
 	cursor: pointer;
@@ -184,7 +175,7 @@ button.wide {
 .flow-check {
 	display: flex;
 	align-items: flex-start;
-	gap: 9px;
+	gap: 8px;
 	padding: 4px 0;
 	cursor: pointer;
 }
@@ -194,7 +185,6 @@ button.wide {
 .flow-target input,
 .flow-finding input {
 	margin: 2px 0 0;
-	accent-color: var(--gemini-accent);
 }
 
 .flow-check-text {
@@ -210,13 +200,13 @@ button.wide {
 .flow-attachment {
 	display: inline-flex;
 	align-items: center;
-	gap: 6px;
+	gap: 4px;
 }
 
 .flow-options {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 6px 22px;
+	gap: 8px 24px;
 	margin-top: 8px;
 }
 
@@ -224,7 +214,7 @@ button.wide {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 6px;
+	gap: 8px;
 	margin-top: 8px;
 	padding: 8px 8px;
 	border: 1px solid var(--gemini-border);
@@ -263,6 +253,7 @@ button.wide {
 	white-space: nowrap;
 }
 
+/* Under its button; teamFlow.ts turns it over or moves it left when it would leave the view. */
 .flow-menu-holder .menu {
 	top: calc(100% + 4px);
 	bottom: auto;
@@ -289,27 +280,6 @@ button.wide {
 	margin: 0;
 }
 
-.flow-error {
-	padding: 8px 12px;
-	border: 1px solid color-mix(in srgb, var(--gemini-error) 45%, transparent);
-	border-radius: var(--gemini-radius-small);
-	color: var(--gemini-error);
-	white-space: pre-wrap;
-}
-
-.flow-done {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	padding: 8px 12px;
-	border-radius: var(--gemini-radius-small);
-	background: color-mix(in srgb, var(--gemini-ok) 12%, transparent);
-}
-
-.flow-done .codicon {
-	color: var(--gemini-ok);
-}
-
 .flow-busy,
 .flow-loading {
 	display: inline-flex;
@@ -326,13 +296,13 @@ button.wide {
 .flow-log {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
+	gap: 8px;
 	padding-left: 24px;
 }
 
 .flow-log-fields {
 	display: flex;
-	gap: 10px;
+	gap: 8px;
 }
 
 .flow-field {
@@ -341,10 +311,6 @@ button.wide {
 	gap: 3px;
 	color: var(--gemini-muted);
 	font-size: var(--gc-text-sm);
-}
-
-.flow-field input[type='date'] {
-	color-scheme: light dark;
 }
 
 .flow-target {
@@ -363,27 +329,19 @@ button.wide {
 .flow-target-name {
 	display: inline-flex;
 	align-items: center;
-	gap: 9px;
-}
-
-.flow-result.ok {
-	color: var(--gemini-ok);
-}
-
-.flow-result.warn {
-	color: var(--gemini-warn);
+	gap: 8px;
 }
 
 .flow-columns {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) 300px;
-	gap: 22px;
+	gap: 24px;
 }
 
 .flow-main {
 	display: flex;
 	flex-direction: column;
-	gap: 10px;
+	gap: 12px;
 	min-width: 0;
 }
 
@@ -405,7 +363,7 @@ button.wide {
 .flow-side-label {
 	display: inline-flex;
 	align-items: center;
-	gap: 7px;
+	gap: 8px;
 	min-width: 0;
 }
 
@@ -418,7 +376,7 @@ button.wide {
 .flow-actions {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
+	gap: 8px;
 }
 
 .flow-summary {
@@ -433,16 +391,6 @@ button.wide {
 .flow-finding {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
-	padding: 8px 12px;
-	border: 1px solid var(--gemini-border);
-	border-radius: var(--gemini-radius);
-	background: var(--gemini-raised);
-}
-
-.flow-finding.compact {
-	gap: 3px;
-	padding: 8px 8px;
 }
 
 .flow-finding.mine {
@@ -454,7 +402,7 @@ button.wide {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 6px 8px;
+	gap: 8px 8px;
 	min-width: 0;
 }
 
@@ -467,7 +415,7 @@ button.wide {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 6px 14px;
+	gap: 8px 12px;
 	font-size: var(--gc-text-sm);
 }
 
@@ -480,7 +428,7 @@ button.wide {
 .flow-spinner {
 	display: inline-flex;
 	align-items: center;
-	gap: 6px;
+	gap: 4px;
 	color: var(--gemini-muted);
 }
 
@@ -492,8 +440,6 @@ button.wide {
 
 .flow-suggestion-old {
 	margin: 0;
-	padding: 8px 8px;
-	border-radius: var(--gemini-radius-small);
 	background: var(--vscode-diffEditor-removedLineBackground, color-mix(in srgb, var(--gemini-error) 14%, transparent));
 	font-family: var(--vscode-editor-font-family);
 	font-size: var(--gc-text-sm);
@@ -519,27 +465,9 @@ textarea.flow-suggestion-new {
 	padding: 0;
 }
 
-button.flow-add {
-	justify-content: center;
-	gap: 6px;
-	padding: 8px;
-	border: 1px dashed var(--gemini-border-strong);
-	border-radius: var(--gemini-radius);
-	background: none;
-	color: var(--vscode-textLink-foreground);
-}
-
-button.flow-add:hover {
-	background: var(--gemini-hover);
-}
-
 .flow-thread {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
-	padding: 8px 12px;
-	border: 1px solid var(--gemini-border);
-	border-radius: var(--gemini-radius);
 }
 
 .flow-thread-note {
@@ -552,8 +480,19 @@ button.flow-add:hover {
 .flow-thread-body {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
-	max-height: 7.5em;
+}
+
+/* A long comment is cut at five lines, with an ellipsis and Show more under it. */
+.flow-thread-body.clamped {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 5;
 	overflow: hidden;
+}
+
+button.flow-more {
+	align-self: flex-start;
+	padding: 0;
 }
 
 .flow-thread .flow-finding-top .flow-check {
@@ -561,36 +500,13 @@ button.flow-add:hover {
 	font-size: var(--gc-text-sm);
 }
 
-.flow-banner {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	padding: 8px 12px;
-	border-radius: var(--gemini-radius-small);
-	background: var(--gemini-hover);
-	font-size: var(--gc-text-md);
-}
-
-.flow-banner.warn {
-	background: color-mix(in srgb, var(--gemini-warn) 14%, transparent);
-	color: var(--gemini-warn);
-}
-
 .hint.warn {
 	color: var(--gemini-warn);
 }
 
 button.flow-target-button {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
 	min-width: 0;
 	max-width: 100%;
-	padding: 2px 8px;
-	border: 1px solid var(--gemini-border-strong);
-	border-radius: var(--gemini-radius-small);
-	background: var(--gemini-composer);
-	color: var(--vscode-foreground);
 }
 
 button.flow-target-button .codicon {
@@ -649,6 +565,56 @@ button.flow-file:hover {
 	font-size: var(--gc-text-sm);
 }
 
+/*
+ * In a side group or a split editor: the side column goes under the findings, its actions in a row that
+ * wraps, and the footer's buttons wrap as a group with the main one first.
+ */
+@media (max-width: 760px) {
+	.team-flow #flow {
+		padding: 16px 12px 24px;
+	}
+
+	.flow-head,
+	.flow-body,
+	.flow-foot {
+		padding-left: 16px;
+		padding-right: 16px;
+	}
+
+	.flow-columns {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 16px;
+	}
+
+	.flow-side {
+		padding: 16px 0 0;
+		border-top: 1px solid var(--gemini-border);
+		border-left: none;
+	}
+
+	.flow-actions {
+		flex-direction: row;
+		flex-wrap: wrap;
+	}
+
+	.flow-actions button.wide {
+		width: auto;
+	}
+
+	.flow-foot .grow {
+		display: none;
+	}
+
+	.flow-foot .primary {
+		order: -1;
+	}
+
+	.flow-foot .hint {
+		flex-basis: 100%;
+		order: 1;
+	}
+}
+
 /* The team part of the Changes panel: the merge request and its merge checklist, each a card. */
 
 .team-changes {
@@ -662,21 +628,17 @@ button.flow-file:hover {
 .team-actions {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 6px;
+	gap: 8px;
 }
 
 .team-actions button {
-	gap: 5px;
+	gap: 4px;
 }
 
 .mr-card {
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
-	padding: 12px 16px;
-	border: 1px solid var(--gemini-border);
-	border-radius: var(--gemini-radius);
-	background: var(--gemini-card);
 }
 
 .mr-head {
@@ -723,7 +685,7 @@ button.flow-file:hover {
 .mr-row-label {
 	display: inline-flex;
 	align-items: center;
-	gap: 7px;
+	gap: 8px;
 	min-width: 0;
 }
 
@@ -759,7 +721,6 @@ button.flow-file:hover {
 
 .mr-thread input {
 	margin: 2px 0 0;
-	accent-color: var(--gemini-accent);
 }
 
 .mr-sub-text {
@@ -827,6 +788,12 @@ button.flow-file:hover {
 	color: var(--gemini-warn);
 }
 
+/* Read before a read that failed: the marks keep their shape and lose their colour, as the pills do. */
+.mr-card.stale .mr-check .mr-check-mark {
+	background: var(--gemini-hover);
+	color: var(--gemini-muted);
+}
+
 .mr-check-text {
 	min-width: 0;
 }
@@ -840,7 +807,7 @@ button.flow-file:hover {
 .mr-options {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
+	gap: 8px;
 	padding-top: 8px;
 	margin-top: 4px;
 	border-top: 1px solid var(--gemini-border);
@@ -855,14 +822,11 @@ button.flow-file:hover {
 
 .mr-option input {
 	margin: 0;
-	accent-color: var(--gemini-accent);
 }
 
 .mr-request {
 	margin: 2px 0 0;
-	padding: 8px 8px;
 	border: 1px solid var(--gemini-border);
-	border-radius: var(--gemini-radius-small);
 	background: var(--gemini-surface);
 	font-size: var(--gc-text-xs);
 	color: var(--gemini-muted);

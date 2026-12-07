@@ -8,7 +8,7 @@
 // A project thread's card through a try: the step it is at, its line, its
 // buttons with their tooltips, the ⋯ menu's rows and the first-try guide.
 
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { HTMLButtonElement, HTMLElement } from 'happy-dom';
 import type { ThreadCard } from '../../src/acp/chatTranscript';
 import type { FromWebview } from '../../src/host/chatProtocol';
@@ -96,6 +96,30 @@ function draw(item: ThreadCard) {
 }
 
 describe('thread card', () => {
+	it('keeps a working thread\'s time moving between redraws, and leaves a finished one\'s alone', () => {
+		vi.useFakeTimers();
+		try {
+			let minutes = 3;
+			const timed = { ...deps(), formatDuration: () => `${minutes}m` };
+			const working = document.createElement('div');
+			const done = document.createElement('div');
+			document.body.append(working, done);
+			renderThreadCard({ ...base, state: 'working' }, timed, working);
+			renderThreadCard(base, timed, done);
+			const shown = () => [working, done].map(card => card.querySelector('.thread-meta-end')!.textContent);
+			const first = shown();
+			minutes = 4;
+			vi.advanceTimersByTime(30_000);
+			const later = shown();
+			working.remove();
+			done.remove();
+			vi.advanceTimersByTime(30_000);
+			expect({ first, later, timers: vi.getTimerCount() }).toEqual({ first: ['3m', '3m'], later: ['4m', '3m'], timers: 0 });
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('walks a thread through Preview in Workspace, an update, and Take Changes', () => {
 		const done = draw(base);
 		const trying = draw({ ...base, tried: { state: 'trying', files: 7 }, guide: true });

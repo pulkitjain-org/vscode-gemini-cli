@@ -32,16 +32,17 @@ export async function gitHead(root: string): Promise<string | undefined> {
  * `since` is no longer known), so the caller looks at everything.
  */
 export async function changedSince(root: string, since: string | undefined): Promise<{ readonly head: string | undefined; readonly paths: readonly string[] } | undefined> {
-	const [top, head, status] = await Promise.all([
-		git(root, ['rev-parse', '--show-toplevel']),
+	const [prefix, head, status] = await Promise.all([
+		// Where `root` is in its repository. Not the repository's own path, which git gives with links resolved: paths made from it would not be under a `root` reached through a linked folder.
+		git(root, ['rev-parse', '--show-prefix']),
 		gitHead(root),
 		git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']),
 	]);
-	if (top === undefined || status === undefined) {
+	if (prefix === undefined || status === undefined) {
 		return undefined;
 	}
-	// Both commands name files from the repository's top folder.
-	const repository = top.trim();
+	// Both commands name files from the repository's top folder; `root` is `inside` of it.
+	const inside = prefix.replace(/\r?\n$/, '');
 	const paths = new Set(porcelainPaths(status));
 	if (head && since !== head) {
 		if (!since) {
@@ -57,7 +58,7 @@ export async function changedSince(root: string, since: string | undefined): Pro
 			}
 		}
 	}
-	return { head, paths: [...paths].map(file => path.join(repository, file)) };
+	return { head, paths: [...paths].filter(file => file.startsWith(inside)).map(file => path.join(root, file.slice(inside.length))) };
 }
 
 /** The paths in `git status --porcelain -z` output: each entry's path, and a rename's or copy's source too. */

@@ -16,6 +16,11 @@ import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { McpTool, McpToolResult } from './browserMcp';
 
+/** A tool's answer as text, or its refusal. */
+export function textResult(value: string, isError = false): McpToolResult {
+	return { content: [{ type: 'text', text: value }], ...isError ? { isError } : {} };
+}
+
 /** An `mcpServers` entry for a session: one route's URL and token. */
 export type McpHttpConfig = { type: 'http'; name: string; url: string; headers: { name: string; value: string }[] };
 

@@ -157,6 +157,22 @@ export function hunkLines(original: readonly string[], modified: readonly string
 }
 
 /**
+ * A short name for a change as it is shown, lines and all: a page echoes it
+ * with the change's index, and an index that names another change by then
+ * (the file moved on between the draw and the click) is told apart by it.
+ */
+export function hunkKey(lines: readonly HunkLine[], hidden: number): string {
+	let hash = 0x811c9dc5 ^ hidden;
+	for (const line of lines) {
+		const text = `${line.kind}${line.text}\n`;
+		for (let i = 0; i < text.length; i++) {
+			hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+		}
+	}
+	return (hash >>> 0).toString(36);
+}
+
+/**
  * Tells an agent's changes to a file from edits made after it (by the user,
  * or another agent). `agentText` is what the agent last wrote and `current`
  * the file now. Returns `original` with those later edits applied where they

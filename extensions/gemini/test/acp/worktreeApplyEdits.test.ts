@@ -11,6 +11,7 @@ import * as path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { appliedAfterTry, appliedAfterUpdate, applyTrees, changedFiles, deleteRef, deleteRefs, editedSince, mergeTrees, resetFolder, restoreSnapshot, saveSnapshot, sendEdits, snapshotTree, startOf, treeOf, treeWithEntries, treeWithFiles } from '../../src/acp/worktreeApply';
 import { commitAll, createWorktree, git } from '../../src/acp/worktrees';
+import { templateRepo } from '../helpers';
 
 let root: string;
 let repo: string;
@@ -30,13 +31,14 @@ beforeEach(async () => {
 
 afterEach(() => fs.rm(root, { recursive: true, force: true }));
 
-async function newRepository(folder: string): Promise<void> {
+// A repository with its first commit, made once and copied wherever a test wants one.
+const newRepository = templateRepo(async folder => {
 	await fs.mkdir(path.join(folder, 'src'), { recursive: true });
 	await git(folder, ['init', '--quiet', '--initial-branch=main']);
 	await fs.writeFile(path.join(folder, 'src', 'cart.ts'), cart(1, '[]'));
 	await fs.writeFile(path.join(folder, 'src', 'old.ts'), 'export const old = true;\n');
 	await commitAll(folder, 'Initial');
-}
+});
 
 /** cart.ts, with its two values far enough apart that edits to each merge cleanly. */
 const cart = (total: number, items: string) => `export const total = ${total};\n\n// Totals.\n// Items.\n\nexport const items = ${items};\n`;

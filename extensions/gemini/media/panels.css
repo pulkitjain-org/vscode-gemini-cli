@@ -79,7 +79,7 @@ textarea {
 button {
 	display: inline-flex;
 	align-items: center;
-	gap: 6px;
+	gap: 4px;
 	box-sizing: border-box;
 	height: var(--gc-control);
 	padding: 0 12px;
@@ -120,7 +120,7 @@ button .codicon {
 
 .counts {
 	display: inline-flex;
-	gap: 6px;
+	gap: 4px;
 	font-family: var(--vscode-editor-font-family);
 	font-size: var(--gc-text-sm);
 	font-variant-numeric: tabular-nums;
@@ -137,7 +137,7 @@ button .codicon {
 .changes-bar {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 8px;
 	flex-wrap: wrap;
 	padding: 8px 12px 8px;
 	border-bottom: 1px solid var(--gemini-border);
@@ -158,7 +158,7 @@ button .codicon {
 	align-items: center;
 	justify-content: flex-end;
 	flex-wrap: wrap;
-	gap: 6px;
+	gap: 8px;
 	min-width: 0;
 	max-width: 100%;
 	margin-left: auto;
@@ -168,7 +168,7 @@ button .codicon {
 .changes-bar .try-group {
 	display: inline-flex;
 	align-items: center;
-	gap: 6px;
+	gap: 4px;
 	min-width: 0;
 	max-width: 100%;
 }
@@ -193,12 +193,7 @@ button .codicon {
 .verify-card {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
-	margin: 8px 12px;
-	padding: 10px 12px;
-	border: 1px solid var(--gemini-border);
-	border-radius: var(--gemini-radius);
-	background: var(--gemini-card);
+	margin: 12px;
 }
 
 .verify-head {
@@ -235,13 +230,13 @@ button .codicon {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 6px 8px;
+	gap: 8px 8px;
 }
 
 .verify-goal {
 	display: inline-flex;
 	align-items: center;
-	gap: 5px;
+	gap: 4px;
 	margin-left: auto;
 	color: var(--gemini-muted);
 }
@@ -260,7 +255,7 @@ button .codicon {
 .file-header {
 	display: flex;
 	align-items: center;
-	gap: 7px;
+	gap: 8px;
 	padding: 8px 8px 8px 12px;
 	font-size: var(--gc-text-md);
 	cursor: pointer;
@@ -274,7 +269,7 @@ button .codicon {
 .file-name {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 8px;
 	min-width: 0;
 	flex: 1;
 	height: auto;
@@ -295,6 +290,10 @@ button .codicon {
 	flex: none;
 	font-size: var(--gc-text-md);
 	color: var(--gemini-faint);
+}
+
+.file-name .codicon-chevron-down {
+	transition: transform var(--gc-motion);
 }
 
 .file.folded .file-name .codicon-chevron-down {
@@ -401,13 +400,14 @@ button .codicon {
 	font-style: italic;
 }
 
+/* Keep and Undo in a strip of their own above the change, so they cover none of its lines; they fade in when it is pointed at or focused. */
 .hunk-actions {
-	position: absolute;
-	top: 2px;
-	right: 8px;
 	display: flex;
-	gap: 4px;
+	justify-content: flex-end;
+	gap: var(--gc-space-1);
+	padding: var(--gc-space-1) var(--gc-space-2) 0;
 	opacity: 0;
+	transition: opacity var(--gc-motion);
 }
 
 .hunk:hover .hunk-actions,
@@ -415,11 +415,12 @@ button .codicon {
 	opacity: 1;
 }
 
-button.chip {
-	padding: 1px 8px;
-	font-size: var(--gc-text-sm);
-	background: var(--gemini-popover);
-	box-shadow: var(--gc-shadow);
+.hunk-actions button.chip {
+	height: var(--gc-control-sm);
+	padding: 0 var(--gc-space-2);
+	border: var(--gc-hairline);
+	font-size: var(--gc-text-xs);
+	background: var(--gemini-surface);
 }
 
 /* --- Agent Home: start an agent, and every agent at a glance */
@@ -496,7 +497,15 @@ button.chip {
 	font-size: var(--gc-text-md);
 }
 
+/* Small to look at, 24px to hit. */
+button.chip-remove::after {
+	content: "";
+	position: absolute;
+	inset: -4px;
+}
+
 button.chip-remove {
+	position: relative;
 	justify-content: center;
 	width: 16px;
 	height: 16px;
@@ -620,7 +629,7 @@ button.send:disabled {
 }
 
 button.option-button {
-	gap: 6px;
+	gap: 8px;
 	padding: 2px 8px;
 	border-color: transparent;
 	background: none;
@@ -635,177 +644,6 @@ button.option-button[aria-expanded="true"] {
 
 button.option-button .codicon-chevron-down {
 	font-size: var(--gc-text-xs);
-}
-
-.home-section {
-	margin-top: 32px;
-}
-
-.home-section h2 {
-	margin: 0 0 8px;
-	font-size: var(--gc-text-sm);
-	font-weight: var(--gc-weight-semibold);
-	color: var(--gemini-faint);
-}
-
-.cards {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-	gap: 10px;
-}
-
-/* Cards are bordered, not shadowed; the state is the dot and one coloured word. */
-.card {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-	padding: 12px 16px;
-	border: 1px solid var(--gemini-border);
-	border-radius: var(--gc-radius-lg);
-	background: var(--gemini-surface);
-	cursor: pointer;
-}
-
-.card:hover {
-	border-color: var(--gemini-border-strong);
-}
-
-.card-head {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-}
-
-.card-head .title {
-	flex: 1;
-	min-width: 0;
-	font-weight: var(--gc-weight-medium);
-	overflow: hidden;
-	white-space: nowrap;
-	text-overflow: ellipsis;
-}
-
-.card-head .muted {
-	font-size: var(--gc-text-sm);
-	color: var(--gemini-faint);
-}
-
-.card .dot {
-	flex: none;
-	box-sizing: border-box;
-	width: 7px;
-	height: 7px;
-	border-radius: 50%;
-	background: var(--gemini-faint);
-}
-
-/* Working: a small spinner in place of the dot. */
-.card.working .dot {
-	width: 11px;
-	height: 11px;
-	border: 1.6px solid var(--gemini-border-strong);
-	border-top-color: var(--gemini-accent);
-	background: none;
-}
-
-.card.waiting .dot {
-	background: var(--gemini-warn);
-}
-
-.card.done .dot {
-	background: var(--gemini-ok);
-}
-
-.card.error .dot {
-	background: var(--gemini-error);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-	.card.working .dot {
-		animation: home-spin 0.8s linear infinite;
-	}
-}
-
-@keyframes home-spin {
-	to {
-		transform: rotate(360deg);
-	}
-}
-
-.card-status {
-	overflow: hidden;
-	white-space: nowrap;
-	text-overflow: ellipsis;
-	font-size: var(--gc-text-md);
-	color: var(--gemini-muted);
-}
-
-.card.waiting .card-status {
-	color: var(--gemini-warn);
-}
-
-.card-meta {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 4px 12px;
-	font-size: var(--gc-text-sm);
-	color: var(--gemini-faint);
-}
-
-.card-meta .branch {
-	display: inline-flex;
-	align-items: center;
-	gap: 5px;
-}
-
-.card-meta .codicon {
-	font-size: var(--gc-text-sm);
-}
-
-.card-actions {
-	display: flex;
-	justify-content: flex-end;
-	gap: 6px;
-	margin-top: 4px;
-}
-
-.earlier {
-	display: flex;
-	flex-direction: column;
-}
-
-/* A section's heading with its own +, such as Projects. */
-.section-heading {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	margin-bottom: 8px;
-}
-
-.home-section .section-heading h2 {
-	margin: 0;
-}
-
-.earlier-row {
-	gap: 9px;
-	padding: 4px 8px;
-	border: none;
-	border-radius: var(--gemini-radius-small);
-	background: none;
-	font-size: var(--gc-text-md);
-	text-align: left;
-}
-
-.earlier-row .title {
-	flex: 1;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-.earlier-row .muted,
-.earlier-row .codicon {
-	color: var(--gemini-faint);
 }
 
 .counts .files {
@@ -866,7 +704,7 @@ button.option-button .codicon-chevron-down {
 	display: flex;
 	flex: none;
 	align-items: center;
-	gap: 6px;
+	gap: 8px;
 }
 
 .settings .empty.row-problem {
@@ -896,7 +734,7 @@ button.option-button .codicon-chevron-down {
 }
 
 .settings .row.off .row-main {
-	opacity: 0.6;
+	opacity: 0.5;
 }
 
 .settings .row.preference.off .row-main {
@@ -972,7 +810,7 @@ button.option-button .codicon-chevron-down {
 
 .settings .row-problem {
 	display: flex;
-	gap: 6px;
+	gap: 8px;
 	margin-top: 4px;
 	color: var(--gemini-error);
 }
@@ -1150,18 +988,6 @@ button.option-button .codicon-chevron-down {
 	max-width: 50%;
 }
 
-.settings .setting-field,
-.settings .setting-list input {
-	box-sizing: border-box;
-	height: var(--gc-control);
-	padding: 0 var(--gc-space-2);
-	border: 1px solid var(--gemini-border-strong);
-	border-radius: var(--gc-radius-md);
-	background: var(--gemini-composer);
-	color: var(--vscode-input-foreground, var(--vscode-foreground));
-	font: inherit;
-}
-
 .settings .setting-field {
 	width: 220px;
 }
@@ -1170,8 +996,6 @@ button.option-button .codicon-chevron-down {
 	width: 90px;
 }
 
-.settings .setting-field:disabled,
-.settings .setting-list input:disabled,
 .settings .setting-json:disabled {
 	opacity: 0.5;
 }
@@ -1275,10 +1099,10 @@ button.option-button .codicon-chevron-down {
 .composer-preview li.task-item { list-style: none; }
 .composer-preview li.task-item > input,
 .composer-preview li.task-item > p > input { margin: 0 8px 0 -1.3em; vertical-align: -1px; }
-.composer-preview :is(h1, h2, h3, h4) { margin: 0.9em 0 0.4em; line-height: var(--gc-leading-row); }
-.composer-preview h1 { font-size: 1.3em; }
-.composer-preview h2 { font-size: 1.18em; }
-.composer-preview :is(h3, h4) { font-size: 1.05em; }
+.composer-preview :is(h1, h2, h3, h4) { margin: 0.9em 0 0.4em; font-weight: var(--gc-weight-semibold); line-height: var(--gc-leading-row); }
+.composer-preview h1 { font-size: var(--gc-text-xl); }
+.composer-preview h2 { font-size: var(--gc-text-h2); }
+.composer-preview :is(h3, h4) { font-size: 1em; }
 .composer-preview a { color: var(--vscode-textLink-foreground); text-decoration: none; }
 
 .composer-preview code {
@@ -1326,7 +1150,7 @@ button.option-button .codicon-chevron-down {
 .composer-preview .callout-title {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 8px;
 	font-weight: var(--gc-weight-semibold);
 	color: var(--gemini-callout);
 }
@@ -1452,22 +1276,13 @@ button.option-button .codicon-chevron-down {
 .index-field {
 	display: flex;
 	flex-direction: column;
-	gap: 5px;
+	gap: 4px;
 	margin-top: 16px;
 }
 
 .index-field > label {
 	color: var(--gemini-muted);
 	font-size: var(--gc-text-sm);
-}
-
-.index-input {
-	padding: 4px 8px;
-	border: 1px solid var(--gemini-border-strong);
-	border-radius: var(--gemini-radius-small);
-	color: var(--vscode-input-foreground);
-	background: var(--vscode-input-background);
-	font: inherit;
 }
 
 .index-inline {
@@ -1490,7 +1305,7 @@ button.option-button .codicon-chevron-down {
 .index-checks {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
+	gap: 8px;
 }
 
 .index-radio,
@@ -1507,7 +1322,7 @@ button.option-button .codicon-chevron-down {
 
 .index-problem {
 	display: flex;
-	gap: 6px;
+	gap: 8px;
 	color: var(--gemini-error);
 }
 
@@ -1619,46 +1434,9 @@ button.option-button .codicon-chevron-down {
 	border-color: color-mix(in srgb, var(--gemini-warn) 45%, transparent);
 }
 
-.context-bar {
-	display: flex;
-	gap: 2px;
-	height: 8px;
-	margin-top: 8px;
-	border-radius: var(--gc-radius-sm);
-	overflow: hidden;
-}
-
-.context-bar > i {
-	display: block;
-	min-width: 2px;
-}
-
-.context-cli {
-	background: var(--gemini-switch-off);
-}
-
-.context-context {
-	background: var(--gemini-accent);
-}
-
-.context-server {
-	background: var(--gemini-warn);
-}
-
-.context-geminicode {
-	background: var(--gemini-ok);
-}
-
 .settings .context-part {
 	padding-top: 8px;
 	padding-bottom: 8px;
-}
-
-.context-swatch {
-	flex: none;
-	width: 10px;
-	height: 10px;
-	border-radius: var(--gc-radius-sm);
 }
 
 .settings .context-tip {
@@ -1674,7 +1452,7 @@ button.option-button .codicon-chevron-down {
 .settings .context-note {
 	display: flex;
 	align-items: flex-start;
-	gap: 6px;
+	gap: 8px;
 	margin-top: 8px;
 	font-size: var(--gc-text-sm);
 }
@@ -1725,7 +1503,7 @@ button.option-button .codicon-chevron-down {
 .settings .trust-note {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 8px;
 	margin-top: 12px;
 }
 

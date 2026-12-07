@@ -74,6 +74,23 @@ function stateOf(source: string): string[] {
 	return names;
 }
 
+/** The classes a module declares that extend `Error` or a class named `...Error`. */
+function errorClassesOf(source: string): string[] {
+	return [...source.matchAll(/^\s*(?:export\s+)?class\s+(?<name>[A-Za-z_$][\w$]*)\s+extends\s+[\w$.]*Error\b/gm)].map(match => match.groups!.name);
+}
+
+/**
+ * Error classes that more than one bundle carried, and that were told apart with `instanceof`, when this check
+ * was written. Each is right only while its throw and its check run in the same bundle's copy, which nothing
+ * here can tell. The list only shrinks: take a name out when its module is in one bundle or its check reads a
+ * field (`name`, `code`) instead, and add none.
+ */
+const copiedErrorClasses: ReadonlySet<string> = new Set([
+	'AgentError', 'GitError', 'FigmaTimeoutError', 'FigmaCancelledError', 'FigmaError', 'TeamToolError',
+	'McpServerUnavailableError', 'McpCallUnansweredError', 'McpTimeoutError', 'DirectRequestError',
+	'AmbiguousTicketError', 'UnpushedCommitsError',
+]);
+
 describe('bundles loaded on first use', () => {
 	const built = new Map<string, Built>();
 
@@ -126,6 +143,43 @@ describe('bundles loaded on first use', () => {
 		const registered = Object.values(moved).flat().flatMap(file => ids(readFileSync(path.join(root, file), 'utf8'), /(?:registerCommand|\brun)\('(?<id>[\w.]+)'/g));
 		const lists = [...readFileSync(path.join(root, 'src/extension.ts'), 'utf8').matchAll(/new LazyFeature\(\[(?<ids>[^\]]*)\]/g)].map(match => match.groups!.ids).join(',');
 		expect(ids(lists, /'(?<id>[\w.]+)'/g)).toEqual(registered.sort());
+	});
+
+	it('keep one copy of an error class that is told apart with instanceof', () => {
+		// Each bundle has its own copy of a module it imports, and a class in one copy is not the class in another:
+		// an error thrown by one bundle's code fails `instanceof` in another's, and is handled as an unknown failure.
+		// An error that crosses bundles is told apart by a field (`name`, `code`), or its module lives in one bundle only.
+		const names = new Map<string, string>();
+		const checked = new Set<string>();
+		const sources = new Set([...built.values()].flatMap(({ inputs }) => inputs.filter(file => file.startsWith('src/'))));
+		for (const file of sources) {
+			const source = readFileSync(path.join(root, file), 'utf8');
+			for (const name of errorClassesOf(source)) {
+				names.set(name, file);
+			}
+			for (const match of source.matchAll(/\binstanceof\s+(?<name>[A-Za-z_$][\w$]*)/g)) {
+				checked.add(match.groups!.name);
+			}
+		}
+		const copied: string[] = [];
+		for (const [name, file] of names) {
+			const bundles = [...built].filter(([, { inputs }]) => inputs.includes(file)).map(([entry]) => entry);
+			if (checked.has(name) && bundles.length > 1 && !copiedErrorClasses.has(name)) {
+				copied.push(`${name} (${file}) is in ${bundles.join(', ')}`);
+			}
+		}
+		expect(copied).toEqual([]);
+		// A name leaves the list when its class is no longer copied or no longer checked.
+		expect([...copiedErrorClasses].filter(name => !names.has(name) || !checked.has(name) || [...built.values()].filter(({ inputs }) => inputs.includes(names.get(name)!)).length < 2)).toEqual([]);
+	});
+
+	it('finds error classes as the check above reads them', () => {
+		expect(errorClassesOf([
+			'export class GitError extends Error {',
+			'class TimeoutError extends GitError { }',
+			'export class AgentClient extends Disposable {',
+			'\tclass Nested extends Error { }',
+		].join('\n'))).toEqual(['GitError', 'TimeoutError', 'Nested']);
 	});
 
 	it('finds module state as the check above reads it', () => {

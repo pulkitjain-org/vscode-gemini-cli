@@ -79,8 +79,8 @@ describe('package.json', () => {
 		const enums = contributes.configuration.flatMap(section => Object.entries(section.properties).filter(([, p]) => Array.isArray((p as { enum?: unknown }).enum) && !Array.isArray((p as { enumItemLabels?: unknown }).enumItemLabels)).map(([key]) => key));
 		expect({ sections, deprecated, enums }).toEqual({
 			sections: [
-				{ title: 'Gemini: Account and CLI', order: 1, settings: 8 },
-				{ title: 'Gemini: Agents', order: 2, settings: 16 },
+				{ title: 'Gemini: Account and CLI', order: 1, settings: 7 },
+				{ title: 'Gemini: Agents', order: 2, settings: 14 },
 				{ title: 'Gemini: Chat', order: 3, settings: 8 },
 				{ title: 'Gemini: Browser', order: 4, settings: 3 },
 				{ title: 'Gemini: Workspace Index and Docs', order: 5, settings: 5 },
@@ -88,7 +88,7 @@ describe('package.json', () => {
 				{ title: 'Gemini: Safety and Limits', order: 7, settings: 10 },
 				{ title: 'Gemini: Developer', order: 8, settings: 1 },
 			],
-			deprecated: ['gemini.agent.startEarly', 'gemini.notifications.enabled', 'gemini.agents.mergeBack', 'gemini.storage.keepLogsDays'],
+			deprecated: ['gemini.storage.keepLogsDays'],
 			enums: [],
 		});
 	});
@@ -147,21 +147,38 @@ describe('package.json', () => {
 	it('offers Keep in own tab in the shared agent tab\'s title bar, and from nowhere in the palette', () => {
 		expect(contributes.menus['editor/title'].find(entry => entry.command === 'gemini.agents.keepTab')?.when).toBe('activeWebviewPanelId == \'gemini.agent\' && gemini.sharedAgentTab');
 		expect(contributes.menus.commandPalette.find(entry => entry.command === 'gemini.agents.keepTab')?.when).toBe('false');
-		expect(strings['command.agents.keepTab']).toBe('Keep in own tab');
+		expect(strings['command.agents.keepTab']).toBe('Keep in Own Tab');
 	});
 
 	it('offers Move to its own branch in the title bar of an agent in the user\'s checkout, in its row\'s More menu, and from nowhere in the palette', () => {
 		expect(contributes.menus['editor/title'].find(entry => entry.command === 'gemini.agents.moveToBranch')?.when).toBe('activeWebviewPanelId == \'gemini.agent\' && gemini.agentMovable');
 		expect(contributes.menus['gemini.agents.more'].find(entry => entry.command === 'gemini.agents.moveToBranch')?.when).toBe('view == gemini.agents && viewItem =~ /\\.movable/');
 		expect(contributes.menus.commandPalette.find(entry => entry.command === 'gemini.agents.moveToBranch')?.when).toBe('false');
-		expect(strings['command.agents.moveToBranch']).toBe('Move to its own branch');
+		expect(strings['command.agents.moveToBranch']).toBe('Move to Its Own Branch');
 	});
 
-	it('has a string for every command title and setting description', () => {
+	it('has a string for every command title, setting description and option', () => {
+		const options = contributes.configuration.flatMap(section => Object.values(section.properties).flatMap(p => [...(p as { enumItemLabels?: string[] }).enumItemLabels ?? [], ...(p as { enumDescriptions?: string[] }).enumDescriptions ?? []]));
 		const keys = [
 			...contributes.commands.map(command => command.title),
 			...contributes.configuration.flatMap(section => [section.title, ...Object.values(section.properties).map(p => (p as { markdownDescription?: string }).markdownDescription ?? '')]),
+			...options,
 		].filter(text => /^%.+%$/.test(text)).map(text => text.slice(1, -1));
 		expect(keys.filter(key => !Object.hasOwn(strings, key))).toEqual([]);
+		// An option's label and its description are in the strings file too, never in package.json.
+		expect(options.filter(text => !/^%.+%$/.test(text))).toEqual([]);
+	});
+
+	it('gives every setting a scope', () => {
+		expect(contributes.configuration.flatMap(section => Object.entries(section.properties).filter(([, p]) => typeof (p as { scope?: unknown }).scope !== 'string').map(([key]) => key))).toEqual([]);
+	});
+
+	it('ends with ... the title of a command that asks before it does anything, and of no command that acts at once', () => {
+		const title = (command: string) => strings[contributes.commands.find(each => each.command === command)!.title.slice(1, -1)];
+		// A branch name, the Fork and New thread dialogs, the address of the docs.
+		const asks = ['gemini.agents.newAgentOnBranch', 'gemini.agents.fork', 'gemini.projects.newThread', 'gemini.index.addDocs', 'gemini.agents.rename', 'gemini.agents.addWorkspace'];
+		// The agent's tab, and the project's chat, open with no question.
+		const acts = ['gemini.agents.newAgent', 'gemini.projects.new'];
+		expect({ asks: asks.filter(command => !title(command).endsWith('...')), acts: acts.filter(command => title(command).endsWith('...')) }).toEqual({ asks: [], acts: [] });
 	});
 });

@@ -161,7 +161,7 @@ export class JiraClient {
 
 	async search(jql: string, max = 20): Promise<JiraIssueSummary[]> {
 		const result = await this.request<{ issues?: RawIssue[] }>('/rest/api/3/search/jql', {
-			method: 'POST',
+			method: 'POST', reads: true,
 			body: { jql, fields: listFields, maxResults: Math.min(Math.max(1, max), 100) },
 		});
 		return (result?.issues ?? []).map(issue => this.summaryOf(issue));
@@ -174,7 +174,7 @@ export class JiraClient {
 	async myTickets(): Promise<JiraMyTickets> {
 		const sprintField = await this.findSprintField();
 		const result = await this.request<{ issues?: RawIssue[] }>('/rest/api/3/search/jql', {
-			method: 'POST',
+			method: 'POST', reads: true,
 			body: { jql: `${myTicketsJql} ORDER BY updated DESC`, fields: [...listFields, ...sprintField ? [sprintField] : []], maxResults: myTicketsMax },
 		});
 		let sprint: JiraSprint | undefined;
@@ -192,7 +192,13 @@ export class JiraClient {
 		const raw = await this.request<RawIssue>(`/rest/api/3/issue/${encodeURIComponent(key)}?fields=${[...listFields, 'description', 'assignee', 'reporter', 'labels', 'parent', 'comment'].join(',')}`);
 		const fields = raw.fields ?? {};
 		const description = adfToText(fields.description);
-		const comments = ((fields.comment as { comments?: RawComment[] } | undefined)?.comments ?? []).slice(-5).map(comment => ({
+		// The ticket carries its first page of comments, oldest first: with more than that, the newest are asked for by themselves.
+		const embedded = fields.comment as { comments?: RawComment[]; total?: number } | undefined;
+		const first = embedded?.comments ?? [];
+		const newest = (embedded?.total ?? 0) > first.length
+			? await this.request<{ comments?: RawComment[] }>(`/rest/api/3/issue/${encodeURIComponent(key)}/comment?orderBy=-created&maxResults=5`).then(page => page?.comments ? [...page.comments].reverse() : first, () => first)
+			: first;
+		const comments = newest.slice(-5).map(comment => ({
 			author: comment.author?.displayName ?? '',
 			created: comment.created ?? '',
 			body: adfToText(comment.body),

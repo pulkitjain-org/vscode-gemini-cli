@@ -34,6 +34,20 @@ export class McpServerUnavailableError extends Error {
 	}
 }
 
+/**
+ * A call was sent and no answer came: the server took too long, or stopped while it worked. The
+ * call may have happened, so a write that ends this way is unsure, never failed, and is not sent again unasked.
+ */
+export class McpCallUnansweredError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = 'McpCallUnansweredError';
+	}
+}
+
+/** A request the server did not answer in time. */
+class McpTimeoutError extends Error { }
+
 const protocolVersion = '2025-06-18';
 
 interface Pending {
@@ -107,7 +121,7 @@ export class McpStdioClient {
 		return new Promise((resolve, reject) => {
 			const timer = setTimeout(() => {
 				this.pending.delete(id);
-				reject(new Error(`The server didn't answer ${method} within ${Math.round(timeoutMs / 1000)} seconds.`));
+				reject(new McpTimeoutError(`The server didn't answer ${method} within ${Math.round(timeoutMs / 1000)} seconds.`));
 			}, timeoutMs);
 			this.pending.set(id, { resolve, reject, timer });
 			this.child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
@@ -225,8 +239,8 @@ export class ChildServer {
 	/**
 	 * Calls one of the server's tools. Throws `McpServerUnavailableError` only when the server
 	 * could not be started, or is still starting after `startWaitMs`, before the call was sent, so
-	 * a caller may make the call another way; a server that stops during the call throws a plain
-	 * error, since the call may have happened.
+	 * a caller may make the call another way; a server that stops during the call, or does not
+	 * answer it in time, throws `McpCallUnansweredError`, since the call may have happened.
 	 */
 	async call(tool: string, args: Record<string, unknown>): Promise<McpCallResult> {
 		clearTimeout(this.idle);
@@ -236,7 +250,13 @@ export class ChildServer {
 			try {
 				return await client.callTool(tool, args, this.callTimeoutMs);
 			} catch (err) {
-				throw err instanceof McpServerUnavailableError ? new Error(`The ${this.name} server stopped during ${tool}: ${err.message} Check whether it went through before trying again.`) : err;
+				if (err instanceof McpServerUnavailableError) {
+					throw new McpCallUnansweredError(`The ${this.name} server stopped during ${tool}: ${err.message} Check whether it went through before trying again.`);
+				}
+				if (err instanceof McpTimeoutError) {
+					throw new McpCallUnansweredError(`The ${this.name} server didn't answer ${tool} within ${Math.round(this.callTimeoutMs / 1000)} seconds. It may still have gone through: check before trying again.`);
+				}
+				throw err;
 			}
 		} finally {
 			if (--this.inFlight === 0) {

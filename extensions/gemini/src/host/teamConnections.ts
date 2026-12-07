@@ -121,6 +121,7 @@ export class TeamConnections implements vscode.Disposable {
 			readOnly: agent => this.isReadOnly(agent),
 			phase: agent => this.phaseOf?.(agent),
 			enabledFor: agent => !!agent && this.enabledAgents.has(agent),
+			uploads: new Map(),
 			childUnavailable: (server, reason) => this.log.warn(`The ${server} server didn't start, so the call went to ${server === 'jira' ? 'Jira' : 'GitLab'} directly: ${reason}`),
 			allowShell: () => getApprovalPolicy().allowShell,
 			confluence: () => this.confluence(),

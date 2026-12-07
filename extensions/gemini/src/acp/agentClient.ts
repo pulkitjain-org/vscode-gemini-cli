@@ -341,10 +341,16 @@ export class AgentClient {
 		if (this._state.kind !== 'ready' || this.runtime.state.kind !== 'ready') {
 			throw new Error('The agent is not ready.');
 		}
+		const replaced = this._state;
+		const old = this.connection;
 		this.resumeSessionId = id;
 		const outcome = await this.openSession(true);
 		if (!outcome.opened && outcome.error) {
 			throw new AgentError(outcome.error);
+		}
+		// The session this one took the place of (Compact, Rewind, Pick Up) is no chat's any more: without this the agent keeps it in memory until it exits.
+		if (old && outcome.opened && this._state.kind === 'ready' && this._state.sessionId !== replaced.sessionId) {
+			this.closeSession(old, replaced.agent, replaced.sessionId);
 		}
 		return this._state.kind === 'ready' && this._state.savedSessionId === id;
 	}
@@ -753,7 +759,7 @@ export class AgentClient {
 					return undefined;
 				});
 				const servers = this.mcpServers();
-				const loaded = await this.runtime.loadSession(this.options.cwd, resumeSessionId, undefined, servers);
+				const loaded = await this.runtime.loadSession(this.options.cwd, resumeSessionId, servers);
 				this._openedMcpServers = servers;
 				return { ...loaded, savedSessionId: resumeSessionId, replayUpdates: finding };
 			} catch (err) {

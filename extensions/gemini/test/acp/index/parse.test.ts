@@ -144,6 +144,21 @@ describe('parseFile', () => {
 		expect(parseFile('a.ts', text).chunks.map(c => [c.startLine, c.symbol])).toEqual([[1, 'Outer'], [5, 'Outer.long'], [60, 'Outer.long']]);
 	});
 
+	it('puts every line of a function with wide lines in some chunk', () => {
+		// 70 lines of 300 characters: one piece by its line count, three and a half times a chunk's text.
+		const wide = Array.from({ length: 70 }, (_, i) => `\tconst v${i} = '${'x'.repeat(280)}';`);
+		const text = ['export function wide() {', ...wide, '\treturn lastMarker;', '}'].join('\n');
+		const chunks = parseFile('wide.ts', text).chunks;
+		const covered = chunks.flatMap(c => Array.from({ length: c.endLine - c.startLine + 1 }, (_, i) => c.startLine + i));
+		expect([
+			covered,
+			chunks.every(c => c.text.length <= 6_000 && c.text.split('\n').length === c.endLine - c.startLine + 1),
+			chunks.length > 3,
+			chunks[chunks.length - 1].text.includes('lastMarker'),
+			[...new Set(chunks.map(c => c.symbol))],
+		]).toEqual([Array.from({ length: 73 }, (_, i) => i + 1), true, true, true, ['wide']]);
+	});
+
 	it('indexes a file of an unknown language by lines', () => {
 		const parsed = parseFile('config/app.yaml', 'a: 1\nb: 2\n');
 		expect(parsed).toEqual({ lang: 'yaml', symbols: [], imports: [], chunks: [{ startLine: 1, endLine: 2, symbol: undefined, text: 'a: 1\nb: 2' }] });

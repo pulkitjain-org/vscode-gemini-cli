@@ -1,5 +1,5 @@
 diff --git a/src/vs/workbench/browser/parts/editor/editorTitleControl.ts b/src/vs/workbench/browser/parts/editor/editorTitleControl.ts
-index 0949fa98f40df6638172de0ccc35a7aa0e6b7292..823d6cbd2dccc4ff38b9ddf47abe6efa03a94ddc 100644
+index 0949fa98f40df6638172de0ccc35a7aa0e6b7292..2dff75b5c250186ecf2eec06c19a9dd9c4e01253 100644
 --- a/src/vs/workbench/browser/parts/editor/editorTitleControl.ts
 +++ b/src/vs/workbench/browser/parts/editor/editorTitleControl.ts
 @@ -11,13 +11,14 @@ import { IEditorGroupMenuIds, IEditorGroupsView, IEditorGroupTitleHeight, IEdito
@@ -18,7 +18,7 @@ index 0949fa98f40df6638172de0ccc35a7aa0e6b7292..823d6cbd2dccc4ff38b9ddf47abe6efa
  
  export interface IEditorTitleControlDimensions {
  
-@@ -59,11 +60,32 @@ export class EditorTitleControl extends Themable {
+@@ -59,11 +60,34 @@ export class EditorTitleControl extends Themable {
  
  		this.editorTabsControl = this.createEditorTabsControl();
  		this.headerControl = this.createHeaderControl();
@@ -36,7 +36,9 @@ index 0949fa98f40df6638172de0ccc35a7aa0e6b7292..823d6cbd2dccc4ff38b9ddf47abe6efa
 +		if (geminiHidesTabRow(this.model) === this.hidesTabRow) {
 +			return false;
 +		}
-+		this.recreateControls();
++		// Recreated as for a change of `showTabs`, by upstream's own code for that.
++		const options = this.groupsView.partOptions;
++		this.updateOptions({ ...options, showTabs: options.showTabs === 'none' ? 'multiple' : 'none' }, options);
 +		this.groupView.relayout();
 +		if (this.model.activeEditor) {
 +			this.openEditors(this.model.getEditors(EditorsOrder.SEQUENTIAL));
@@ -52,7 +54,7 @@ index 0949fa98f40df6638172de0ccc35a7aa0e6b7292..823d6cbd2dccc4ff38b9ddf47abe6efa
  			case 'none':
  				tabsControlType = NoEditorTabsControl;
  				break;
-@@ -87,12 +109,18 @@ export class EditorTitleControl extends Themable {
+@@ -87,12 +111,18 @@ export class EditorTitleControl extends Themable {
  	}
  
  	openEditor(editor: EditorInput, options?: IInternalEditorOpenOptions): void {
@@ -71,39 +73,3 @@ index 0949fa98f40df6638172de0ccc35a7aa0e6b7292..823d6cbd2dccc4ff38b9ddf47abe6efa
  		const didChange = this.editorTabsControl.openEditors(editors);
  
  		this.handleOpenedEditors(didChange);
-@@ -175,14 +203,7 @@ export class EditorTitleControl extends Themable {
- 			oldOptions.showTabs !== newOptions.showTabs ||
- 			(newOptions.showTabs !== 'single' && oldOptions.pinnedTabsOnSeparateRow !== newOptions.pinnedTabsOnSeparateRow)
- 		) {
--			// Clear old
--			this.editorTabsControlDisposable.clear();
--			this.headerControlDisposable.clear();
--			clearNode(this.parent);
--
--			// Create new
--			this.editorTabsControl = this.createEditorTabsControl();
--			this.headerControl = this.createHeaderControl();
-+			this.recreateControls(); // GEMINI-FORK: shared with checkGeminiTabRow
- 		}
- 
- 		// Forward into editor tabs control
-@@ -191,6 +212,19 @@ export class EditorTitleControl extends Themable {
- 		}
- 	}
- 
-+	// GEMINI-FORK: updateOptions' own code, moved here so checkGeminiTabRow can share it
-+	private recreateControls(): void {
-+
-+		// Clear old
-+		this.editorTabsControlDisposable.clear();
-+		this.headerControlDisposable.clear();
-+		clearNode(this.parent);
-+
-+		// Create new
-+		this.editorTabsControl = this.createEditorTabsControl();
-+		this.headerControl = this.createHeaderControl();
-+	}
-+
- 	layout(dimensions: IEditorTitleControlDimensions, headerWidth = dimensions.container.width, headerLeft = 0): Dimension {
- 
- 		// Layout tabs control

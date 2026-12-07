@@ -45,6 +45,27 @@ describe('user-visible strings', () => {
 		expect(found).toEqual(pending);
 	});
 
+	it('say "Gemini" once in the status bar: its label is composed in one place, and the tooltip and menu add no prefix of their own', () => {
+		const source = readFileSync(path.join(root, 'src', 'host', 'statusBar.ts'), 'utf8');
+		expect({
+			composed: l10nLiterals(source).filter(literal => /^Gemini: /.test(literal)),
+			rawSource: /\(\$\{project\.source\}\)/.test(source),
+		}).toEqual({ composed: ['Gemini: {0}'], rawSource: false });
+	});
+
+	it('name every command in Title Case, with three dots on the ones that ask for something before they act', () => {
+		const strings = JSON.parse(readFileSync(path.join(root, 'package.nls.json'), 'utf8')) as Record<string, string>;
+		// Short joining words stay lower case, as in "Merge into Your Branch"; every other word starts with a capital or a digit.
+		const joining = new Set(['a', 'an', 'the', 'and', 'or', 'to', 'in', 'on', 'of', 'for', 'from', 'with', 'as', 'at', 'by', 'into']);
+		const sentenceCase = Object.entries(strings)
+			.filter(([key]) => key.startsWith('command.'))
+			.filter(([, title]) => title.replace(/\.\.\.$/, '').split(/\s+/).some((word, i) => /^[a-z]/.test(word) && !(i > 0 && joining.has(word))))
+			.map(([key]) => key);
+		// These open an input box before anything happens.
+		const asks = ['command.setProjectId', 'command.newSkill', 'command.terminal.suggestCommand', 'command.agents.rename', 'command.agents.switchModel', 'command.installCliVersion'];
+		expect({ sentenceCase, noDots: asks.filter(key => !strings[key]?.endsWith('...')) }).toEqual({ sentenceCase: [], noDots: [] });
+	});
+
 	it('write an ellipsis as three dots in package.nls.json', () => {
 		const strings = JSON.parse(readFileSync(path.join(root, 'package.nls.json'), 'utf8')) as Record<string, string>;
 		expect(Object.entries(strings).filter(([, value]) => value.includes(ellipsis))).toEqual([]);

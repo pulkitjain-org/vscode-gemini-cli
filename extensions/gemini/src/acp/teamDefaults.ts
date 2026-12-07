@@ -91,7 +91,8 @@ export async function readTeamDefaults(folder: string): Promise<TeamDefaults> {
 	}
 }
 
-function str(value: unknown): string | undefined {
+/** A string's text without the space around it; undefined for anything else and for an empty one. */
+export function str(value: unknown): string | undefined {
 	return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 

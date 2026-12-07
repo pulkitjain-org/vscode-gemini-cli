@@ -100,6 +100,16 @@ export class SkipRules {
 		return this.forced(relative) ? undefined : pathSkipReason(relative, this.ignore);
 	}
 
+	/**
+	 * Whether nothing under the folder `relative` can be indexed: the ignore
+	 * rules leave the folder out, and no include pattern could bring a file
+	 * of it back.
+	 */
+	folderIgnored(relative: string): boolean {
+		// A name under it, so that the folder itself is matched as a folder.
+		return this.include.empty && this.ignore.ignores(`${relative}/-`);
+	}
+
 	sizeReason(relative: string, size: number): string | undefined {
 		const limit = this.forced(relative) ? hardMaxFileBytes : this.maxFileBytes;
 		return size > limit ? `larger than ${Math.round(limit / 1024)} KB` : undefined;

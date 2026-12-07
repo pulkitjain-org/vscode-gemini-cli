@@ -141,6 +141,32 @@ describe('removeKeptSessionFolders', () => {
 		utimesSync(path.join(tmp, 'other-old'), old, old);
 		expect({ removed: await removeKeptSessionFolders(tmp), left: (await fs.readdir(tmp)).sort() }).toEqual({ removed: 1, left: ['geminicode-session-new', 'other-old'] });
 	});
+
+	it('puts a copy back before removing it when the window that made it died during the load', async () => {
+		const { home, folder } = setUp();
+		const tmp = path.join(home, 'system-tmp');
+		// As keepSessionFolder leaves it: the files, and the process and folder they are of. The process is gone.
+		const copy = (name: string, pid: number, target: string) => {
+			mkdirSync(path.join(tmp, name, 'files', 'plans'), { recursive: true });
+			writeFileSync(path.join(tmp, name, 'files', 'plans', 'plan.md'), `# Plan of ${name}`);
+			writeFileSync(path.join(tmp, name, 'target'), `${pid}\n${target}`);
+		};
+		const gone = 2 ** 22 + 12_345;
+		copy('geminicode-session-died', gone, folder);
+		// A load still running in a live window is left alone, and nothing is written outside the CLI's session folders.
+		copy('geminicode-session-live', process.pid, path.join(home, 'tmp', 'shop', 'other'));
+		copy('geminicode-session-elsewhere', gone, path.join(home, 'work', 'shop', 'planted'));
+		// The CLI deleted the folder as the load began, and wrote a plan since.
+		mkdirSync(path.join(folder, 'plans'), { recursive: true });
+		writeFileSync(path.join(folder, 'plans', 'next.md'), '# Next');
+		expect({
+			removed: await removeKeptSessionFolders(tmp, Date.now(), 24 * 60 * 60 * 1000, home),
+			left: await fs.readdir(tmp),
+			plan: await read(path.join(folder, 'plans', 'plan.md')),
+			next: await read(path.join(folder, 'plans', 'next.md')),
+			planted: await read(path.join(home, 'work', 'shop', 'planted', 'plans', 'plan.md')),
+		}).toEqual({ removed: 2, left: ['geminicode-session-live'], plan: '# Plan of geminicode-session-died', next: '# Next', planted: undefined });
+	});
 });
 
 describe('replayWrites', () => {

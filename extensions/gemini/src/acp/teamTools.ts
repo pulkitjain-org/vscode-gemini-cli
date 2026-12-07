@@ -12,6 +12,7 @@
 // text that came from a ticket, a merge request, a job log or a design is
 // marked as such, so the model reads it as data.
 
+import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import type { AuditCaller, AuditLog } from './auditLog';
@@ -19,14 +20,14 @@ import type { McpContent, McpTool, McpToolResult } from './browserMcp';
 import { annotateTokens, type TokenIndex } from './designSystem';
 import { errorMessage } from './errors';
 import { type FigmaClient, type FigmaContent, isNodeNotFound, parseFigmaLink } from './figma';
-import { describeMr, GitLabClient, parseMrRef, projectPathFromRemote } from './gitlab';
+import { describeMr, GitLabClient, otherServer, parseMrRef, parseProjectLink, projectPathFromRemote } from './gitlab';
 import type { JiraClient, JiraCommentVisibility } from './jira';
 import type { JiraApi, JiraSites } from './jiraSites';
 import { appendAttachments, isAdfDocument } from './jiraAdf';
 import { describeSnyk, SnykCli } from './snyk';
 import { describeSonar, SonarClient, sonarProjectKeyIn, SonarTarget } from './sonar';
 import type { TeamDefaults } from './teamDefaults';
-import { ChildServer, McpServerUnavailableError } from './mcpStdio';
+import { ChildServer, McpCallUnansweredError, McpServerUnavailableError } from './mcpStdio';
 import { gitlabVia, jiraVia, snykVia, sonarVia, TeamChildren } from './teamContainers';
 import { external } from './externalText';
 import { clip, hostOf, TeamToolError, TeamToolId } from './teamHttp';
@@ -95,6 +96,33 @@ export interface TeamToolContext {
 	figmaCodeConnect?(): boolean;
 	/** The design system of the repository around `folder`, for Figma reads: Code Connect over the setting, and the tokens that name colours. */
 	designSystem?(folder: string): Promise<{ readonly codeConnect?: boolean; readonly tokens: TokenIndex } | undefined>;
+	/**
+	 * Uploads that finished, by what was sent where (`uploadDone`): when the write they were for
+	 * fails after them and is tried again, the same file is not uploaded a second time.
+	 */
+	readonly uploads?: Map<string, { readonly at: number; readonly value: unknown }>;
+}
+
+/** How long a finished upload is remembered for a retry, and how many are. */
+const uploadKeptMs = 15 * 60_000;
+const maxUploadsKept = 64;
+
+type Uploads = TeamToolContext['uploads'];
+
+function uploadDone<T>(uploads: Uploads, key: string): T | undefined {
+	const kept = uploads?.get(key);
+	return kept && Date.now() - kept.at < uploadKeptMs ? kept.value as T : undefined;
+}
+
+function rememberUpload(uploads: Uploads, key: string, value: unknown): void {
+	if (!uploads) {
+		return;
+	}
+	uploads.delete(key);
+	uploads.set(key, { at: Date.now(), value });
+	while (uploads.size > maxUploadsKept) {
+		uploads.delete(uploads.keys().next().value!);
+	}
 }
 
 /** The server's name in a session's MCP servers and in `mcp.allowed`. */
@@ -412,7 +440,7 @@ const maxUploadBytes = 100 * 1024 * 1024;
  * uploaded to the ticket first and listed under it, and `visibility` a role
  * or group, "everyone", or unset for the team's default.
  */
-async function richComment(jira: JiraApi, key: string, args: Record<string, unknown>, defaults: TeamDefaults): Promise<TeamToolResult> {
+async function richComment(uploads: Uploads, jira: JiraApi, key: string, args: Record<string, unknown>, defaults: TeamDefaults): Promise<TeamToolResult> {
 	const document = isAdfDocument(args.document) ? args.document : undefined;
 	const files = stringList(args.files);
 	if (!key || (!document?.content.length && !files.length)) {
@@ -423,9 +451,19 @@ async function richComment(jira: JiraApi, key: string, args: Record<string, unkn
 		if (size > maxAttachmentBytes) {
 			throw new Error(`${path.basename(file)} is too large to attach.`);
 		}
-		return { name: path.basename(file), data: await fs.readFile(file) };
+		const data = await fs.readFile(file);
+		// By content, not path: a pasted file is written to a new place for each try.
+		return { name: path.basename(file), data, kept: `jira\n${key}\n${path.basename(file)}\n${createHash('sha256').update(data).digest('hex')}` };
 	}));
-	const attached = loaded.length ? await jira.attach(key, loaded) : [];
+	// A file attached by a try whose comment then failed is on the ticket already: only the others are uploaded.
+	const earlier = loaded.flatMap(file => uploadDone<Awaited<ReturnType<JiraApi['attach']>>[number]>(uploads, file.kept) ?? []);
+	const fresh = loaded.filter(file => !uploadDone(uploads, file.kept));
+	const uploaded = fresh.length ? await jira.attach(key, fresh) : [];
+	// Jira answers in the order sent; an answer of another length is not matched to files, and nothing is remembered.
+	if (uploaded.length === fresh.length) {
+		fresh.forEach((file, i) => rememberUpload(uploads, file.kept, uploaded[i]));
+	}
+	const attached = [...earlier, ...uploaded];
 	const asked = args.visibility as { type?: unknown; value?: unknown } | string | undefined;
 	const visibility: JiraCommentVisibility | undefined = asked === 'everyone' ? undefined
 		: typeof asked === 'object' && (asked.type === 'role' || asked.type === 'group') && typeof asked.value === 'string' ? { type: asked.type, value: asked.value }
@@ -439,6 +477,8 @@ async function richComment(jira: JiraApi, key: string, args: Record<string, unkn
 		}
 		throw err;
 	}
+	// Posted: the same file in a later comment is attached again, as asked.
+	loaded.forEach(file => uploads?.delete(file.kept));
 	const remote = [made.id ? `comment ${made.id}` : '', ...attached.map(a => `attachment ${a.id}`)].filter(Boolean).join(' · ');
 	return ok(`Commented on ${key}${attached.length ? `, with ${attached.length === 1 ? '1 attached file' : `${attached.length} attached files`}` : ''}.`, remote || undefined);
 }
@@ -607,10 +647,10 @@ async function runTeamTool(context: TeamToolContext, folder: string | undefined,
 				const ref = arg(args, 'key');
 				const jira = ref ? await (routed ?? sites.clientFor(ref, tool.write && !isListing(name, args))) : name === 'jira_search' && sites.sites.length > 1 ? sites : sites.primary;
 				// The team's mcp-atlassian server knows only the first site.
-				return await jiraCall(jira, through(context, jira === sites.primary ? context.children?.().jira : undefined), name, args, folder ? await context.defaults(folder) : {});
+				return await jiraCall(jira, through(context, jira === sites.primary ? context.children?.().jira : undefined), name, args, folder ? await context.defaults(folder) : {}, context.uploads);
 			}
 			case 'gitlab':
-				return connectors.gitlab ? await gitlabCall(connectors.gitlab, through(context, context.children?.().gitlab), name, args, folder, folder ? await context.defaults(folder) : {}) : notConnected('GitLab');
+				return connectors.gitlab ? await gitlabCall(connectors.gitlab, through(context, context.children?.().gitlab), name, args, folder, folder ? await context.defaults(folder) : {}, context.uploads) : notConnected('GitLab');
 			case 'sonar':
 				return connectors.sonar ? await sonarCall(connectors.sonar, readThrough(context, folder && context.children?.().sonar?.for(folder)), name, args, folder, folder ? await context.defaults(folder) : {}) : notConnected('SonarQube');
 			case 'snyk': {
@@ -643,7 +683,9 @@ async function runTeamTool(context: TeamToolContext, folder: string | undefined,
 			}
 		}
 	} catch (err) {
-		return { ...fail(err instanceof TeamToolError || err instanceof Error ? err.message : String(err)), ...err instanceof TeamToolError && err.detail.unsure ? { unsure: true } : {} };
+		// A write with no answer, from the server or from the team's own child server, may have gone through: unsure, never failed.
+		const unsure = (err instanceof TeamToolError && err.detail.unsure) || (tool.write && err instanceof McpCallUnansweredError);
+		return { ...fail(err instanceof Error ? err.message : String(err)), ...unsure ? { unsure: true } : {} };
 	}
 }
 
@@ -691,7 +733,7 @@ function notConnected(tool: string): McpToolResult {
 	return fail(`${tool} isn't connected. The user can connect it in GeminiCode's Connections page.`);
 }
 
-async function jiraCall(jira: JiraApi, via: Through, name: string, args: Record<string, unknown>, defaults: TeamDefaults): Promise<TeamToolResult> {
+async function jiraCall(jira: JiraApi, via: Through, name: string, args: Record<string, unknown>, defaults: TeamDefaults, uploads?: Uploads): Promise<TeamToolResult> {
 	const key = arg(args, 'key')?.replace(/^.*\/browse\//, '').replace(/[?#].*$/, '').toUpperCase();
 	switch (name) {
 		case 'jira_get_issue': {
@@ -728,7 +770,7 @@ async function jiraCall(jira: JiraApi, via: Through, name: string, args: Record<
 		}
 		case 'jira_rich_comment':
 			// Always the REST connector: mcp-atlassian has no mentions, no uploads and its own Markdown.
-			return richComment(jira, key ?? '', args, defaults);
+			return richComment(uploads, jira, key ?? '', args, defaults);
 		case 'jira_log_time': {
 			// A page gives the day the work was done; an agent logs it as now.
 			const started = arg(args, 'started');
@@ -803,7 +845,7 @@ async function resolveMr(gitlab: GitLabClient, ref: string | undefined, folder: 
 	}
 	const local = folder ? await gitlabProjectOf(folder, gitlab.url, defaults) : {};
 	if (ref) {
-		const parsed = parseMrRef(ref);
+		const parsed = parseMrRef(ref, gitlab.url);
 		const project = parsed?.project ?? local.project;
 		if (!parsed || !project) {
 			throw new Error(`"${ref}" isn't a merge request link or number in this repository's GitLab project.`);
@@ -820,7 +862,7 @@ async function resolveMr(gitlab: GitLabClient, ref: string | undefined, folder: 
 	return { project: local.project, iid: mr.iid };
 }
 
-async function gitlabCall(gitlab: GitLabClient, via: Through, name: string, args: Record<string, unknown>, folder: string | undefined, defaults: TeamDefaults): Promise<TeamToolResult> {
+async function gitlabCall(gitlab: GitLabClient, via: Through, name: string, args: Record<string, unknown>, folder: string | undefined, defaults: TeamDefaults, uploads?: Uploads): Promise<TeamToolResult> {
 	switch (name) {
 		case 'gitlab_get_mr': {
 			const { project, iid } = await resolveMr(gitlab, arg(args, 'mr'), folder, defaults);
@@ -836,13 +878,15 @@ async function gitlabCall(gitlab: GitLabClient, via: Through, name: string, args
 		case 'gitlab_job_log': {
 			const job = arg(args, 'job');
 			if (job) {
-				const link = /\/(.+?)\/-\/jobs\/(\d+)/.exec(job);
-				const local = folder ? await gitlabProjectOf(folder, gitlab.url, defaults) : {};
-				const project = link ? link[1].replace(/^https?:\/\/[^/]+\//, '') : local.project;
+				const link = parseProjectLink(job, ['jobs'], gitlab.url);
+				if (link?.otherHost !== undefined) {
+					return fail(otherServer(link.otherHost, gitlab.url));
+				}
+				const project = link?.project ?? (folder ? await gitlabProjectOf(folder, gitlab.url, defaults) : {}).project;
 				if (!project) {
 					return fail('Give the job\'s link.');
 				}
-				const number = link?.[2] ?? job.replace(/^#/, '');
+				const number = link?.project !== undefined ? String(link.id) : job.replace(/^#/, '');
 				if (!/^\d+$/.test(number)) {
 					return fail(`"${job}" is not a job number. Give the job's number or its link; a job's name is not enough, since a pipeline can have several jobs by that name.`);
 				}
@@ -863,13 +907,19 @@ async function gitlabCall(gitlab: GitLabClient, via: Through, name: string, args
 		}
 		case 'gitlab_get_issue': {
 			const ref = arg(args, 'issue') ?? '';
-			const link = /\/(.+?)\/-\/(?:issues|work_items)\/(\d+)/.exec(ref);
-			const local = folder ? await gitlabProjectOf(folder, gitlab.url, defaults) : {};
-			const project = link ? link[1].replace(/^https?:\/\/[^/]+\//, '') : local.project;
+			const link = parseProjectLink(ref, ['issues', 'work_items'], gitlab.url);
+			if (link?.otherHost !== undefined) {
+				return fail(otherServer(link.otherHost, gitlab.url));
+			}
+			const project = link?.project ?? (folder ? await gitlabProjectOf(folder, gitlab.url, defaults) : {}).project;
 			if (!project) {
 				return fail('Give the issue\'s link.');
 			}
-			const issueIid = Number(link?.[2] ?? ref.replace(/\D/g, ''));
+			const number = link?.project !== undefined ? String(link.id) : ref.replace(/^#/, '');
+			if (!/^\d+$/.test(number)) {
+				return fail(`"${ref}" is not an issue number. Give the issue's number or its link.`);
+			}
+			const issueIid = Number(number);
 			const fromServer = await via(async server => ok(external('gitlab', ref, clip(await gitlabVia.issue(server, project, issueIid), 16_000))), async () => undefined);
 			if (fromServer) {
 				return fromServer;
@@ -898,7 +948,9 @@ async function gitlabCall(gitlab: GitLabClient, via: Through, name: string, args
 		}
 		case 'gitlab_approve': {
 			const { project, iid } = await resolveMr(gitlab, arg(args, 'mr'), folder, defaults, arg(args, 'project'));
-			await via(server => gitlabVia.approve(server, project, iid), () => gitlab.approve(project, iid));
+			// A review names the head it read: that approval goes to GitLab's API itself, which refuses it when the head moved.
+			const sha = arg(args, 'sha');
+			await (sha ? gitlab.approve(project, iid, sha) : via(server => gitlabVia.approve(server, project, iid), () => gitlab.approve(project, iid)));
 			gitlab.forgetReviewState(project, iid);
 			return ok(`Approved !${iid}.`, `approval on !${iid}`);
 		}
@@ -956,11 +1008,14 @@ async function gitlabCall(gitlab: GitLabClient, via: Through, name: string, args
 			if (!file || !project) {
 				return fail('Name the file and the project to upload it to.');
 			}
-			const size = (await fs.stat(file)).size;
+			const { size, mtimeMs } = await fs.stat(file);
 			if (size > maxUploadBytes) {
 				return fail(`${path.basename(file)} is larger than ${maxUploadBytes / 1024 / 1024} MB, more than GitLab takes as an attachment.`);
 			}
-			const markdown = await gitlab.upload(project, path.basename(file), await fs.readFile(file));
+			// Open Merge Request pressed again after it failed: a file uploaded by the first try, and not changed since, keeps its link.
+			const kept = `gitlab\n${project}\n${file}\n${size}\n${mtimeMs}`;
+			const markdown = uploadDone<string>(uploads, kept) ?? await gitlab.upload(project, path.basename(file), await fs.readFile(file));
+			rememberUpload(uploads, kept, markdown);
 			return ok(`Uploaded ${path.basename(file)}.`, `upload ${path.basename(file)} to ${project}`, { markdown });
 		}
 		case 'gitlab_merge': {

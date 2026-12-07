@@ -6,6 +6,7 @@
 import * as vscode from 'vscode';
 import type { GitLabMr, GitLabMrSummary } from '../acp/gitlab';
 import type { JiraMyTickets } from '../acp/jira';
+import { memoizeAsync } from '../acp/memoize';
 import type { SnykFinding } from '../acp/snyk';
 import { sonarProjectKeyIn, type SonarGate } from '../acp/sonar';
 import { isReleaseBranch, sortReleaseBranches } from '../acp/teamDefaults';
@@ -63,6 +64,8 @@ const storageKey = 'gemini.home.teamData';
 const snykMaxAgeMs = 6 * 60 * 60_000;
 /** One source may take this long before the page stops waiting on it. */
 const sourceTimeoutMs = 15_000;
+/** How long a merge request's count of open threads answers while GitLab reports no change to it. Resolving a thread may leave that time as it was, so not for long. */
+const threadCountMs = 10 * 60_000;
 
 /**
  * The team tools' data Home's dashboard shows: the user's tickets, merge
@@ -79,6 +82,8 @@ export class TeamData implements vscode.Disposable {
 	private snapshotValue: { [K in Source]?: Fetched<unknown> };
 	private running: Promise<void> | undefined;
 	private lastRefresh = 0;
+	/** The open threads of a merge request as it was at its last change, for `threadCountMs`; unset to read every one again. */
+	private openThreads: ((key: string) => Promise<number>) | undefined;
 
 	constructor(private readonly state: vscode.Memento, private readonly connections: TeamConnections) {
 		const saved: Record<string, Fetched<unknown> | undefined> = { ...state.get<Record<string, Fetched<unknown>>>(storageKey) };
@@ -122,13 +127,21 @@ export class TeamData implements vscode.Disposable {
 	 * share one refresh.
 	 */
 	refresh(folder: string | undefined, qualityBranch?: string): Promise<void> {
+		// Asked for by the user, or after a post: nothing is answered from an earlier reading.
+		if (!this.running) {
+			this.openThreads = undefined;
+		}
+		return this.start(folder, qualityBranch);
+	}
+
+	private start(folder: string | undefined, qualityBranch?: string): Promise<void> {
 		this.running ??= this.run(folder, qualityBranch).finally(() => this.running = undefined);
 		return this.running;
 	}
 
 	/** Refreshes unless one ran in the last `ms`. */
 	refreshIfOlder(ms: number, folder: string | undefined, qualityBranch?: string): Promise<void> {
-		return Date.now() - this.lastRefresh > ms ? this.refresh(folder, qualityBranch) : this.running ?? Promise.resolve();
+		return Date.now() - this.lastRefresh > ms ? this.start(folder, qualityBranch) : this.running ?? Promise.resolve();
 	}
 
 	private async run(folder: string | undefined, qualityBranch?: string): Promise<void> {
@@ -158,7 +171,12 @@ export class TeamData implements vscode.Disposable {
 					const mr = await gitlab.mr(summary.projectId, summary.iid);
 					// GitLab's own flag is only set in a project that makes threads block a merge, so the
 					// threads are counted wherever a merge request has comments at all.
-					const open = !mr.draft && (mr.unresolved || mr.notes) ? await gitlab.discussions(mr.project, mr.iid).then(all => all.filter(d => !d.resolved && d.resolvable).length, () => undefined) : undefined;
+					// Every thread of a merge request is several pages: one that has not changed since it was counted is not read again on the timed refreshes.
+					const count = this.openThreads ??= memoizeAsync(key => {
+						const [project, iid] = JSON.parse(key) as [string, number];
+						return gitlab.discussions(project, iid).then(all => all.filter(d => !d.resolved && d.resolvable).length);
+					}, { ttlMs: threadCountMs, maxEntries: 50 });
+					const open = !mr.draft && (mr.unresolved || mr.notes) ? await count(JSON.stringify([mr.project, mr.iid, mr.updatedAt])).catch(() => undefined) : undefined;
 					return open ? { ...mr, unresolved: true, unresolvedThreads: open } : mr;
 				}));
 			}) : this.clear('mine', true),
@@ -174,7 +192,8 @@ export class TeamData implements vscode.Disposable {
 				const branch = qualityBranch && branches.includes(qualityBranch) ? qualityBranch : branches[branches.length - 1] ?? (defaults as { gitlab?: { defaultTarget?: string } }).gitlab?.defaultTarget ?? local.branch ?? 'main';
 				return this.fetch('quality', async () => {
 					const [gate, issues] = await Promise.all([sonar.gate({ project, branch }), sonar.issues({ project, branch }, 100)]);
-					return { branch, gate, newIssues: issues.length, major: issues.filter(i => /BLOCKER|CRITICAL|MAJOR|HIGH/i.test(i.severity)).length, url: `${sonar.url}/dashboard?id=${encodeURIComponent(project)}&branch=${encodeURIComponent(branch)}` };
+					// Sonar's own count: the list is a page of at most 100.
+					return { branch, gate, newIssues: issues.total ?? issues.length, major: issues.filter(i => /BLOCKER|CRITICAL|MAJOR|HIGH/i.test(i.severity)).length, url: `${sonar.url}/dashboard?id=${encodeURIComponent(project)}&branch=${encodeURIComponent(branch)}` };
 				});
 			}));
 		} else {

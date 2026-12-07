@@ -41,14 +41,14 @@ Tools and assets:
 - [branding/](branding/README.md): icon sources.
 - [patches/](patches/) and [upstream.json](upstream.json): the fork's edits to upstream files, as a patch series over the pinned upstream tag.
 - [scripts/](scripts/):
-  - `ci-checks.sh` runs Gemini CI's checks locally for what a branch changes ([Developing](#developing)).
+  - `ci-checks.sh` runs Gemini CI's checks locally for what a branch changes ([Developing](#developing)). `ci-files.sh` holds the file lists and path patterns it and `gemini-ci.yml` both read.
   - `upstream-series.sh` lists, regenerates, applies and checks the patch series.
   - `commit-policy.sh` holds the commit and branch rules, which the git hooks and Gemini CI's Policy job both run.
   - `third-party-notices.mts` writes the Gemini extension's licence notices, for the release build.
   - `list-fork-touches.sh` lists every `GEMINI-FORK` marker in upstream files and, given an upstream ref, every upstream file that differs from it.
   - `notarize.sh` sends a signed build to Apple's notary service, for the release workflow.
   - `make-icons.sh` builds the app icon from `branding/`: the layered macOS 26 icon catalog, the classic `.icns`, the `.dmg` background and the workbench's `code-icon.svg`. `render-svg.swift` is its renderer.
-  - `git-hooks/` holds the commit and push hooks; install them once per clone with `git-hooks/install.sh`, which keeps any hook it replaces as `<hook>.backup-<time>`.
+  - `git-hooks/` holds the commit and push hooks; install them once per clone with `git-hooks/install.sh`, which keeps any hook it replaces as `<hook>.backup-<time>`. What it installs are shims that run these files from the checkout in use.
 
 The repository's top-level README and AGENTS files point here, and its SECURITY.md is the fork's own. CONTRIBUTING.md and the `.github` agent instructions are upstream's and stay unchanged, so upstream merges stay clean.
 
@@ -84,35 +84,52 @@ GEMINI_FULL_CHECKS=1 gemini/scripts/ci-checks.sh   # full: adds both bundles, th
 
 Both check the files your branch's commits change against `origin/main` (pass another base as the first argument), as those files are in the working tree, so commit or stash other edits first. `GEMINI_SKIP_CHECKS=1` skips them in the pre-push hook, for a push that only needs CI's result.
 
-While working, run the extension's checks:
+The hook checks the commit being pushed. When that is not the commit checked out (`git push origin other-branch`), the script checks it in a scratch worktree with this checkout's installed packages linked in, which takes a full checkout longer; by hand, pass the commit as the second argument. The files it lints and hygiene-checks, and the paths that decide whether the site is built or the full compile is needed, are the lists CI uses: both read `gemini/scripts/ci-files.sh`. The hooks `install.sh` puts in the clone are shims that run `gemini/scripts/git-hooks/` of the checkout in use, so a change to a hook needs no second install; install once more if your clone still has the copies an older `install.sh` made.
+
+The patch series check compares the working tree with the pinned upstream tag, which is how it sees an upstream file edited without a patch. A clone without the tag gets a note and the rest of the check; CI fetches the tag and fails without it. To have it locally: `git fetch --no-tags --depth 1 https://github.com/microsoft/vscode.git refs/tags/<tag>:refs/tags/<tag>`.
+
+While working on the extension, one command keeps what the app loads built, and one starts a test instance of the installed app on it:
 
 ```sh
 cd extensions/gemini
-pnpm run check    # both bundles, the unit tests (budgets included) and the three type checks
+pnpm run dev          # keep running: rebuilds out/ (what a development host loads) and media/ (the webviews) as files change
+pnpm run dev:app      # a second, throwaway instance of /Applications/GeminiCode.app running this checkout; reload its window after a rebuild
 ```
 
-`pnpm run check` runs `node esbuild.mts`, `node esbuild.webview.mts`, `vitest run`, then `tsc --noEmit` on `tsconfig.json`, `webview-src/tsconfig.json` and `tsconfig.test.json`. Then, from the repository root, lint the files you changed with `pnpm run oxlint <files>`.
+A development host loads `out/`, one file per module, while the app ships `dist/`, the bundles, with their chunks loaded on first use. A change to what is in which chunk, or to how a chunk is loaded, shows only in `dist/`: run both with `--dist` (`pnpm run dev -- --dist`, `pnpm run dev:app -- --dist`) to run the bundles `pnpm run check` builds. `dev:app` takes the folder to open as its argument and uses a profile of its own, removed when the instance quits; agents in it run for real, so give it a throwaway folder (the `geminicode-real-app` skill in `.agents/skills/` has the rest).
+
+Then run the extension's checks:
+
+```sh
+pnpm run check:quick   # while editing: the four type checks, and the tests of the files changed against origin/main
+pnpm run check         # before a push: both bundles, the unit tests (budgets included) and the four type checks
+```
+
+`pnpm run check` (`scripts/check.mts`) builds with `node esbuild.mts` and `node esbuild.webview.mts`, then runs `vitest run`; beside them, from the start, it runs `tsc --noEmit` on `tsconfig.json`, `webview-src/tsconfig.json`, `tsconfig.test.json` and `tsconfig.scripts.json` (the bundlers, `scripts/`, the site's scripts and `gemini/scripts/*.mts`). The first failure ends the run, so a type error shows in seconds. `check:quick` builds nothing and leaves the budgets out, so it is not a stand-in for `check`. The tests are two projects that run one after the other: `unit`, and `perf` (`test/perf/`), whose time budgets run a file at a time once the unit tests have finished. Then, from the repository root, lint the files you changed with `pnpm run oxlint <files>`.
 
 Most tests run against a scripted fake ACP agent. The real-CLI tests (`test/acp/real*.test.ts`: the `initialize` handshake, the tool policy, sessions, Rewind and the contract in `src/acp/cli/`) run against the CLI `GEMINI_CLI_PATH` names: its `gemini` executable, its `bundle/gemini.js`, or `bundled` for the copy `pnpm run bundle-cli` puts in `cli/<version>/`. Locally they are skipped without it; in CI they run against the bundled copy, and fail when it is missing.
 
 If you changed an upstream file, also run `gemini/scripts/upstream-series.sh regenerate` and commit `gemini/patches/` ([Touching upstream files](#touching-upstream-files)), and run the fork's tests in upstream code after `pnpm run compile`:
 
 ```sh
-./scripts/test.sh --run src/vs/platform/browserView/test/electron-main/geminiAgentFiles.test.ts \
-  --run src/vs/workbench/services/extensionManagement/test/browser/extensionEnablementService.test.ts
+gemini/scripts/upstream-series.sh tests    # the tests the fork adds or edits under src/, which CI runs
+./scripts/test.sh --run src/vs/platform/browserView/test/electron-main/geminiAgentFiles.test.ts
 ```
 
-`node esbuild.mts` and `node esbuild.webview.mts` in `extensions/gemini` rebuild `dist/` and `media/`. The size budgets in `test/perf/budgets.test.ts` read those files, so rebuild before trusting them. If the chat view warns that its script is out of date, the webview bundle in `media/` is older than the extension: run `pnpm run gulp compile-extension-media`, or keep `pnpm run watch` running, then reload the window.
+CI's list is that command's output, read from `gemini/patches/`, so a new test of the fork's in upstream code runs in CI once the series is regenerated, with no list to add it to.
+
+`node esbuild.mts` and `node esbuild.webview.mts` in `extensions/gemini` rebuild `dist/` and `media/`. The size budgets in `test/perf/budgets.test.ts` read those files, so rebuild before trusting them. If the chat view warns that its script is out of date, the webview bundle in `media/` is older than the extension: keep `pnpm run dev` running in `extensions/gemini` (or the root's `pnpm run watch`), or run `pnpm run gulp compile-extension-media`, then reload the window.
 
 ## CI
 
 [`gemini-ci.yml`](../.github/workflows/gemini-ci.yml) runs on pull requests and pushes to `main`, and can be run by hand. Its jobs:
 
 - **Policy**, on pull requests: the branch starts with `task/`, `feature/` or `bugfix/`, and every commit from the base branch to the pull request's head is authored and committed as the repository owner and names no AI tool (`scripts/commit-policy.sh`, as the git hooks run it). A pull request that moves the upstream tag leaves out upstream's own history up to that tag. A merge commit made with GitHub's **Update branch** button is GitHub's, so merge `main` into a branch locally instead.
-- **Checks**: the Gemini workflow files parse, and the fork's files pass lint and hygiene, including its own files beside upstream's (listed in `gemini/patches/ADDED`). The patch series matches `HEAD`, with every edited upstream code file marked. The fork's test of its build script edit runs. The extension, its tests and the webview type-check, and both bundles build. The bundled CLI is downloaded and checked as a release build does it (checksum, patch, ripgrep and the contract in `src/acp/cli/`), and the third-party notices are written. When the site or what it is built from changed, the download page builds from a sample release and passes its SEO, axe and Lighthouse checks. Then the unit tests run, the real-CLI tests among them against the bundled CLI. The job also prints knip's list of unused exports and files, as a report that never fails.
+- **Checks**: the Gemini workflow files parse, and the fork's files pass lint and hygiene, including its own files beside upstream's (listed in `gemini/patches/ADDED`). The patch series matches `HEAD`, with every edited upstream code file marked; the job fetches the pinned upstream tag for it, since only the tag shows an upstream file edited with no patch. The fork's test of its build script edit runs. The extension, its tests, the webview and the build and release scripts type-check, and both bundles build. The bundled CLI is downloaded and checked as a release build does it (checksum, patch, ripgrep and the contract in `src/acp/cli/`), and the third-party notices are written. When the site or what it is built from changed, the download page builds from a sample release and passes its SEO, axe and Lighthouse checks. Then the unit tests run, the real-CLI tests among them against the bundled CLI. `knip.json` must match the bundlers' entries (`scripts/knip-config.mts`); the job then prints knip's list of unused exports and files, as a report that never fails.
+- **Unit tests (macOS)**, on pushes to `main` and manual runs: both bundles and the unit tests on a macOS runner, the one platform the app ships for, without the real-CLI tests (`GEMINI_NO_REAL_CLI=1`). Pull requests skip it: a macOS runner costs ten times a Linux one.
 - **Real CLI (bundled, latest, preview)**: only the real-CLI, contract and patch tests, against the version the app bundles and npm's `latest` and `preview`. A failure on `preview` shows on the run without failing it.
 - **Snyk on the fork's code**, when the repository has a `SNYK_TOKEN` secret; without it the job passes with a note.
-- **Compile & hygiene**: the whole fork compiles, upstream's hygiene check passes, and the fork's tests in upstream code (the agents' browser file policy and the extension's enablement) run in Electron under `xvfb-run`. A pull request that only changes `extensions/gemini/`, `gemini/`, the Gemini workflows or top-level Markdown files skips this job, because Checks covers those files; a skipped job counts as passing. It restores pnpm's store from a cache keyed on the lockfiles, so an install downloads only what changed.
+- **Compile & hygiene**: the whole fork compiles, upstream's hygiene check passes, and the fork's tests in upstream code (every test it adds or edits under `src/`, as `upstream-series.sh tests` lists them) run in Electron under `xvfb-run`. A pull request that only changes `extensions/gemini/`, `gemini/`, the Gemini workflows or top-level Markdown files skips this job, because Checks covers those files; a skipped job counts as passing. It restores pnpm's store from a cache keyed on the lockfiles, so an install downloads only what changed.
 
 Every job installs with pnpm, from a store cached on the lockfiles. A newer push to a pull request cancels its older run; every push to `main` keeps its run, since a release is cut only from a commit Gemini CI passed on.
 
@@ -129,7 +146,8 @@ Keep fork code in `extensions/gemini/`. Edit an upstream file only to register t
 ```sh
 gemini/scripts/upstream-series.sh files        # the upstream files the fork modifies, and the files it adds beside them
 gemini/scripts/upstream-series.sh regenerate   # rewrite gemini/patches/ from the working tree against the pinned tag
-gemini/scripts/upstream-series.sh check        # what CI runs: every patch still matches HEAD, every upstream code file it edits has a GEMINI-FORK marker, and none of upstream's workflows is back
+gemini/scripts/upstream-series.sh check        # what CI runs: every patch still matches HEAD, no upstream file is edited without a patch (needs the pinned tag), every upstream code file the series edits has a GEMINI-FORK marker, and none of upstream's workflows is back
+gemini/scripts/upstream-series.sh tests        # the fork's tests in upstream code, for upstream's runner
 gemini/scripts/upstream-series.sh prune        # remove upstream's workflows and Dependabot config, after merging an upstream tag by hand
 gemini/scripts/upstream-series.sh rehearse     # the weekly move's own steps, tried on the pinned tag in a scratch worktree: the result must be HEAD
 ```
@@ -138,7 +156,7 @@ After editing an upstream file, run `regenerate` and commit `gemini/patches/` wi
 
 ## Upstream releases
 
-The fork is built on one upstream release tag, pinned in `gemini/upstream.json` (`1.147.0`). Its edits to upstream files are the patch series in `gemini/patches/`, one patch per file, binaries included; everything else the fork owns lives in `extensions/gemini/`, `gemini/`, the `gemini-*.yml` workflows and the files listed in `gemini/patches/ADDED`, which apply to any base.
+The fork is built on one upstream release tag, pinned in `gemini/upstream.json`. Its edits to upstream files are the patch series in `gemini/patches/`, one patch per file, binaries included; everything else the fork owns lives in `extensions/gemini/`, `gemini/`, the `gemini-*.yml` workflows and the files listed in `gemini/patches/ADDED`, which apply to any base.
 
 [`gemini-upstream.yml`](../.github/workflows/gemini-upstream.yml) runs once a week and by hand. It fetches upstream's tags and takes the newest release above the pin. It checks that tag out, applies the series with a three-way merge, copies the fork's own files over from `main`, moves the pin and regenerates the series against the new tag. It also bumps the bundled Gemini CLI to the newest release, with its checksum from npm. It commits as the repository's git user and opens one pull request from `task/upstream-<tag>`, or `task/gemini-cli-<version>` for a CLI-only bump.
 

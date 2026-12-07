@@ -14,7 +14,7 @@
 // platform/windows/electron-main/geminiContextMenu.ts.
 
 import { getZoomFactor } from '../../../../base/browser/browser.js';
-import { mainWindow } from '../../../../base/browser/window.js';
+import { getActiveWindow } from '../../../../base/browser/dom.js';
 import { IAction, Separator, toAction } from '../../../../base/common/actions.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { ipcRenderer } from '../../../../base/parts/sandbox/electron-browser/globals.js';
@@ -67,7 +67,8 @@ class GeminiContextMenus extends Disposable implements IWorkbenchContribution {
 			}
 			return action;
 		});
-		const zoom = getZoomFactor(mainWindow);
+		// Drawn in the window that has the focus, which the right-click gave it: this one or one of its floating windows.
+		const zoom = getZoomFactor(getActiveWindow());
 		this.contextMenuService.showContextMenu({
 			getAnchor: () => ({ x: request.x / zoom, y: request.y / zoom }),
 			getActions: () => actions,

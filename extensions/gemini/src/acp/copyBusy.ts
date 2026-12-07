@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { isInside } from './fileAccess';
 import { samePath } from './fsUtil';
 import { isRunning } from './mcpDiagnostics';
 import { git } from './worktrees';
@@ -39,8 +40,7 @@ export async function clearBusy(folder: string, home: string = os.homedir(), pid
 
 /** Whether `inner` is `outer` or inside it. */
 function within(inner: string, outer: string): boolean {
-	const relative = path.relative(outer, inner);
-	return samePath(inner, outer) || (!!relative && !relative.startsWith('..') && !path.isAbsolute(relative));
+	return samePath(inner, outer) || isInside(outer, inner);
 }
 
 /**

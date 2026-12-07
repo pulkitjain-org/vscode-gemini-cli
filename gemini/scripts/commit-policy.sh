@@ -50,7 +50,13 @@ check_message() {
 
 check_commits() {
 	bad=0
-	for commit in $(git rev-list "$@"); do
+	# A range git cannot read (a branch with no upstream, a base that was never fetched) is a
+	# failure, not an empty list: nothing was checked.
+	if ! commits=$(git rev-list "$@"); then
+		echo "Could not list the commits to check (git rev-list $*), so none was. For a branch with no upstream yet, check origin/main..HEAD instead."
+		return 1
+	fi
+	for commit in $commits; do
 		subject=$(git log -1 --format='%h %s' "$commit")
 		for address in $(git log -1 --format='%ae %ce' "$commit"); do
 			if [ "$address" != "$owner" ]; then

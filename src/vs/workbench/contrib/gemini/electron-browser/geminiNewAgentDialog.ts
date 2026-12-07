@@ -12,8 +12,10 @@
 // manager hides the page under it as it does for other dialogs. Its lists are
 // the workbench's select boxes, drawn in the theme unless `window.menuStyle`
 // asks for the system's menus: an HTML <select> would open the system's.
+// While it is open the workbench's shortcuts are held, as in the workbench's own
+// dialogs: only the clipboard, undo and select-all commands reach it.
 
-import { $, addDisposableListener, append, EventType } from '../../../../base/browser/dom.js';
+import { $, addDisposableListener, append, EventHelper, EventType } from '../../../../base/browser/dom.js';
 import { StandardKeyboardEvent } from '../../../../base/browser/keyboardEvent.js';
 import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
 import { ISelectOptionItem, SelectBox } from '../../../../base/browser/ui/selectBox/selectBox.js';
@@ -25,8 +27,24 @@ import { IContextViewService } from '../../../../platform/contextview/browser/co
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
+import { ResultKind } from '../../../../platform/keybinding/common/keybindingResolver.js';
 import { hasNativeContextMenu } from '../../../../platform/window/common/window.js';
 import './geminiNewAgentDialog.css';
+
+/** The commands a key may still run while the popup is open: those of the workbench's own dialogs (browser/parts/dialogs/dialog.ts), and undo for the task box. */
+const dialogCommands: ReadonlySet<string> = new Set([
+	'undo',
+	'redo',
+	'workbench.action.quit',
+	'workbench.action.reloadWindow',
+	'copy',
+	'cut',
+	'editor.action.selectAll',
+	'editor.action.clipboardCopyAction',
+	'editor.action.clipboardCutAction',
+	'editor.action.clipboardPasteAction',
+]);
 
 /** What the extension offers. */
 export interface NewAgentDialogInput {
@@ -56,6 +74,14 @@ CommandsRegistry.registerCommand('_gemini.newAgentDialog', (accessor, input: New
 	const layoutService = accessor.get(ILayoutService);
 	const fileDialogService = accessor.get(IFileDialogService);
 	const contextViewService = accessor.get(IContextViewService);
+	const keybindingService = accessor.get(IKeybindingService);
+	// A key that would run a workbench command (close the editor, Quick Open) behind the popup goes nowhere.
+	const holdShortcut = (event: StandardKeyboardEvent) => {
+		const resolved = keybindingService.softDispatch(event, layoutService.activeContainer);
+		if (resolved.kind === ResultKind.KbFound && resolved.commandId && !dialogCommands.has(resolved.commandId)) {
+			EventHelper.stop(event, true);
+		}
+	};
 	const useCustomDrawn = !hasNativeContextMenu(accessor.get(IConfigurationService));
 	// A list in a box of its own, so the popup can reach its element; one layer up, so it opens over the popup.
 	const selectBox = (options: ISelectOptionItem[], selected: number, ariaLabel: string): Select => {
@@ -64,7 +90,7 @@ CommandsRegistry.registerCommand('_gemini.newAgentDialog', (accessor, input: New
 		box.render(element);
 		return { box, element, control: element.firstElementChild as HTMLElement };
 	};
-	return showNewAgentDialog(layoutService.activeContainer, input, selectBox, () => fileDialogService.showOpenDialog({
+	return showNewAgentDialog(layoutService.activeContainer, input, selectBox, holdShortcut, () => fileDialogService.showOpenDialog({
 		canSelectFolders: true, canSelectFiles: false, canSelectMany: false,
 		title: localize('gemini.newAgent.chooseFolderTitle', "Where the Agent Works"),
 		openLabel: localize('gemini.newAgent.chooseFolderOpen', "Choose"),
@@ -81,7 +107,7 @@ interface Select {
 
 let open: Promise<NewAgentDialogResult | undefined> | undefined;
 
-function showNewAgentDialog(container: HTMLElement, input: NewAgentDialogInput, selectBox: (options: ISelectOptionItem[], selected: number, ariaLabel: string) => Select, chooseFolder: () => Promise<string | undefined>): Promise<NewAgentDialogResult | undefined> {
+function showNewAgentDialog(container: HTMLElement, input: NewAgentDialogInput, selectBox: (options: ISelectOptionItem[], selected: number, ariaLabel: string) => Select, holdShortcut: (event: StandardKeyboardEvent) => void, chooseFolder: () => Promise<string | undefined>): Promise<NewAgentDialogResult | undefined> {
 	// One at a time: a second request waits on the open one.
 	if (open) {
 		return open;
@@ -162,7 +188,7 @@ function showNewAgentDialog(container: HTMLElement, input: NewAgentDialogInput, 
 		const footer = append(dialog, $('.footer'));
 		append(footer, $('span.note', undefined, localize('gemini.newAgent.note', "It can read the page and click and type on it, as you.")));
 		const cancel = append(footer, $('button.secondary', { type: 'button' }, localize('gemini.newAgent.cancel', "Cancel")));
-		const start = append(footer, $('button.primary', { type: 'button' }, localize('gemini.newAgent.start', "Start agent")));
+		const start = append(footer, $('button.primary', { type: 'button' }, localize('gemini.newAgent.start', "Start Agent")));
 
 		const update = () => {
 			const inGit = git.get(folderValue() ?? '') ?? true;
@@ -253,6 +279,8 @@ function showNewAgentDialog(container: HTMLElement, input: NewAgentDialogInput, 
 				const next = event.shiftKey ? (index <= 0 ? focusable.length - 1 : index - 1) : (index + 1) % focusable.length;
 				e.preventDefault();
 				focusable[next]?.focus();
+			} else {
+				holdShortcut(event);
 			}
 		}));
 		update();

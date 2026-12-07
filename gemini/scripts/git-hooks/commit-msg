@@ -2,7 +2,8 @@
 # Keeps AI attribution out of commit messages, and commits under the
 # repository owner's identity (AGENTS.md, "Commits, branches and pull requests").
 # The rules themselves are in gemini/scripts/commit-policy.sh, which Gemini CI
-# runs too. Installed by gemini/scripts/git-hooks/install.sh.
+# runs too. The clone's hook is a shim that runs this file
+# (gemini/scripts/git-hooks/install.sh).
 
 owner='er.pulkit@gmail.com'
 message="$1"

@@ -20,7 +20,10 @@ describe('tryState', () => {
 			triedIn(tried('/work/shop'), ['/work/shop-two', '/other']),
 			triedIn(tried('/work/shop'), []),
 			triedIn({}, ['/work/shop']),
-		]).toEqual([true, true, true, false, false, false]);
+			// A folder whose name starts with two dots is inside its parent.
+			triedIn(tried('/work/shop'), ['/work/shop/..build']),
+			triedIn(tried('/work/shop/..build'), ['/work/shop']),
+		]).toEqual([true, true, true, false, false, false, true, true]);
 	});
 
 	it('takes back to the base, to what was kept, or to either with the edits the user sent', () => {

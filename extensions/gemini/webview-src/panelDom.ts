@@ -68,8 +68,11 @@ function identity(node: HTMLElement): string {
  * Runs `draw`, which draws `root` again, and puts focus back where it was:
  * on the same element if it is still there, else on the one drawn in its
  * place (the same `identity`, the same one of its kind), with a text field's
- * caret, selection and scroll, so the user types on uninterrupted. Nothing
- * else ever gets focus, so a key meant for one button never reaches another.
+ * caret, selection and scroll, so the user types on uninterrupted. When it
+ * is gone for good and carried a `data-focus-group` (a hunk's Keep, a point's
+ * Remove), focus goes to the group's next member, else the one before, so a
+ * list can be worked through from the keyboard. Nothing else ever gets focus,
+ * so a key meant for one button never reaches another.
  */
 export function keepFocus(root: HTMLElement, draw: () => void): void {
 	const active = document.activeElement;
@@ -82,16 +85,36 @@ export function keepFocus(root: HTMLElement, draw: () => void): void {
 	const nth = twins().indexOf(active);
 	const field = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ? active : undefined;
 	const caret = field && [field.selectionStart, field.selectionEnd, field.selectionDirection, field.scrollTop] as const;
+	const group = active.dataset.focusGroup;
+	const members = group ? [...root.querySelectorAll<HTMLElement>('[data-focus-group]')].filter(node => node.dataset.focusGroup === group) : [];
+	const at = members.indexOf(active);
+	// The group's other members by their keys, nearest after first, then nearest before.
+	const others = [...members.slice(at + 1), ...members.slice(0, Math.max(at, 0)).reverse()].map(node => node.dataset.focusKey);
 	draw();
 	if (document.activeElement === active && active.isConnected) {
 		return;
 	}
-	const next = active.isConnected ? active : twins()[nth];
+	const next = active.isConnected ? active : twins()[nth] ?? neighbour(root, group, others);
 	next?.focus({ preventScroll: true });
 	if (caret && caret[0] !== null && (next instanceof HTMLInputElement || next instanceof HTMLTextAreaElement) && next.selectionStart !== null) {
 		next.setSelectionRange(caret[0], caret[1], caret[2] ?? undefined);
 		next.scrollTop = caret[3];
 	}
+}
+
+/** The first of `keys` that a member of `group` under `root` still carries. */
+function neighbour(root: HTMLElement, group: string | undefined, keys: readonly (string | undefined)[]): HTMLElement | undefined {
+	if (!group) {
+		return undefined;
+	}
+	const drawn = [...root.querySelectorAll<HTMLElement>('[data-focus-group]')].filter(node => node.dataset.focusGroup === group);
+	for (const key of keys) {
+		const found = key === undefined ? undefined : drawn.find(node => node.dataset.focusKey === key);
+		if (found) {
+			return found;
+		}
+	}
+	return undefined;
 }
 
 /** The localized strings the extension put on the script tag. */

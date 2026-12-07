@@ -85,6 +85,25 @@ describe('the debug bar', () => {
 		});
 	});
 
+	it('keeps keyboard focus on a button when the bar is drawn again, and moves it to the next point when the focused point is removed', () => {
+		const open = renderDebug(view({ folded: false }), deps(), 0)!;
+		const focusOn = (label: string, nth = 0) => ([...open.querySelectorAll('button')].filter(node => node.textContent === label)[nth] as unknown as { focus(): void }).focus();
+		const focused = () => `${document.activeElement?.textContent} ${(document.activeElement as unknown as HTMLElement | null)?.dataset.focusKey}`;
+		focusOn('evidence');
+		renderDebug(view({ folded: false, summary: 'one more event' }), deps(), 1);
+		const kept = focused();
+		focusOn('remove', 0);
+		renderDebug(view({ folded: false, points: view().points.slice(1) }), deps(), 2);
+		const row = open.querySelector('.debug-point') as HTMLElement;
+		expect({ kept, moved: focused(), shared: [...open.querySelectorAll('.debug-line button')].map(node => node.className), row: [...row.children].map(node => node.className), kind: row.querySelector('.debug-where')!.getAttribute('aria-description') }).toEqual({
+			kept: 'evidence evidence:',
+			moved: 'remove removePoint:p2',
+			shared: ['debug-summary', 'secondary', 'secondary', 'secondary'],
+			row: ['debug-id', 'debug-where', 'debug-hits', 'link-button', 'debug-hypothesis'],
+			kind: 'breakpoint',
+		});
+	});
+
 	it('reads the count out at most every five seconds', () => {
 		renderDebug(view(), deps(), 10_000);
 		renderDebug(view({ summary: 'later' }), deps(), 12_000);

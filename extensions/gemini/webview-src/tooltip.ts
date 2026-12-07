@@ -73,7 +73,8 @@ function undescribe(): void {
 
 function showTip(target: HTMLElement): void {
 	const tip = target.dataset.tip;
-	if (!tip || !target.isConnected) {
+	// Its menu may have opened while the tip waited.
+	if (!tip || !target.isConnected || target.getAttribute('aria-expanded') === 'true') {
 		return;
 	}
 	const tooltip = tipElement();
@@ -115,7 +116,8 @@ function scheduleTip(target: HTMLElement | undefined): void {
 		return;
 	}
 	hideTip();
-	if (target) {
+	// A button whose menu is open says nothing more: its tip would come back on top of the menu it just opened.
+	if (target && target.getAttribute('aria-expanded') !== 'true') {
 		shownFor = target;
 		describe(target);
 		tipTimer = setTimeout(() => showTip(target), tipDelayMs);

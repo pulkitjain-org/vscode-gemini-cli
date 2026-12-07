@@ -32,6 +32,7 @@ import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import { chatsDirName, cliHome, projectsFileName, projectTempDirName, sessionFilePrefix } from './cli/formats';
 import type { AgentErrorInfo } from './errors';
+import { isRecord } from './fsUtil';
 
 export { cliHome };
 
@@ -39,7 +40,7 @@ export interface CliSession {
 	readonly id: string;
 	/** The CLI's summary of the session, else its first prompt's first line. */
 	readonly title: string;
-	/** The first prompt, to check that the agent opened the right session. */
+	/** The first prompt. */
 	readonly firstPrompt: string;
 	/** Prompts the user sent. */
 	readonly messages: number;
@@ -400,7 +401,7 @@ function contentDigest(type: unknown, content: unknown): Pick<MessageDigest, 'pr
 /** A message's digest. */
 function digestOf(message: MessageRecord): MessageDigest {
 	const record = message as MessageRecord & { readonly toolCalls?: unknown; readonly thoughts?: unknown; readonly tokens?: unknown; readonly model?: unknown };
-	const tokens = message.type === 'gemini' && isObject(record.tokens) ? record.tokens : undefined;
+	const tokens = message.type === 'gemini' && isRecord(record.tokens) ? record.tokens : undefined;
 	const count = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
 	const input = count(tokens?.input);
 	const cached = count(tokens?.cached);
@@ -526,7 +527,7 @@ class SessionRecords<T> {
 	}
 
 	private add(value: unknown): void {
-		if (!isObject(value)) {
+		if (!isRecord(value)) {
 			return;
 		}
 		if (typeof value.$rewindTo === 'string') {
@@ -541,11 +542,11 @@ class SessionRecords<T> {
 			if (!found) {
 				this.byId.clear();
 			}
-		} else if (isObject(value.$patch)) {
+		} else if (isRecord(value.$patch)) {
 			this.patch(value.$patch);
 		} else if (isMessage(value)) {
 			this.byId.set(value.id, this.keeper.message(value));
-		} else if (isObject(value.$set)) {
+		} else if (isRecord(value.$set)) {
 			if (Array.isArray(value.$set.messages)) {
 				this.setMessages(value.$set.messages);
 			}
@@ -571,9 +572,9 @@ class SessionRecords<T> {
 	 */
 	private patch(patch: Record<string, unknown>): void {
 		for (const update of [patch, ...(Array.isArray(patch.updates) ? patch.updates : [])]) {
-			const id = isObject(update) && typeof update.id === 'string' ? update.id : undefined;
+			const id = isRecord(update) && typeof update.id === 'string' ? update.id : undefined;
 			const kept = id !== undefined ? this.byId.get(id) : undefined;
-			if (id !== undefined && kept !== undefined && isObject(update) && update.content !== undefined) {
+			if (id !== undefined && kept !== undefined && isRecord(update) && update.content !== undefined) {
 				// Kept values are shared with earlier parses of the file, so replace rather than change one.
 				this.byId.set(id, this.keeper.patched(kept, update.content));
 			}
@@ -611,7 +612,7 @@ function parseRecords<T>(text: string, wholeJson: boolean, keeper: RecordKeeper<
 		}
 	}
 	const records = new SessionRecords(keeper);
-	if (isObject(whole)) {
+	if (isRecord(whole)) {
 		records.meta = keeper.meta(whole);
 		records.setMessages(whole.messages);
 	} else {
@@ -633,7 +634,7 @@ function parseSessionRecords(text: string, wholeJson: boolean): { meta: Record<s
  * replay is over, so this is how GeminiCode knows when it is.
  */
 export function replayUpdateCount(messages: readonly unknown[]): number {
-	return messages.reduce<number>((sum, message) => sum + (isObject(message) ? replayCount(digestOf({ ...message, id: '' })) : 0), 0);
+	return messages.reduce<number>((sum, message) => sum + (isRecord(message) ? replayCount(digestOf({ ...message, id: '' })) : 0), 0);
 }
 
 /** How many updates the CLI sends when it replays one message (see {@link replayUpdateCount}). */
@@ -653,7 +654,7 @@ function hasReplayText(content: unknown): boolean {
 	}
 	const parts = Array.isArray(content) ? content : [content];
 	return parts.some(part => typeof part === 'string' ? !!part.trim()
-		: isObject(part) && (markerParts.some(key => part[key] !== undefined) || (typeof part.text === 'string' && !!part.text.trim())));
+		: isRecord(part) && (markerParts.some(key => part[key] !== undefined) || (typeof part.text === 'string' && !!part.text.trim())));
 }
 
 /** The session's token counts from its replies' `tokens` (`input`, `cached`, ...), as gemini-cli 0.62 to 0.64 save them. */
@@ -851,17 +852,13 @@ export function textOf(content: unknown): string {
 		return content;
 	}
 	if (Array.isArray(content)) {
-		return content.map(part => isObject(part) && typeof part.text === 'string' ? part.text : '').join('');
+		return content.map(part => isRecord(part) && typeof part.text === 'string' ? part.text : '').join('');
 	}
-	return isObject(content) && typeof content.text === 'string' ? content.text : '';
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
+	return isRecord(content) && typeof content.text === 'string' ? content.text : '';
 }
 
 function isMessage(value: unknown): value is MessageRecord {
-	return isObject(value) && typeof value.id === 'string';
+	return isRecord(value) && typeof value.id === 'string';
 }
 
 async function isFolder(folder: string): Promise<boolean> {

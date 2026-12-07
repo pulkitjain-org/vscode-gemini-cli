@@ -7,7 +7,8 @@ import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { isAgentFolder, branchesInAgentCopies, branchExists, commitAll, createWorktree, createWorktreeFrom, currentBranch, folderInRepository, forgetApprovedTests, forgetMissingWorktree, folderSize, freeFolder, git, inBatches, mainRepository, mergeBranch, mergeRefusal, pathExists, removeWorktree, repositoryRoot, restoreWorktree, uncommittedCount, unfinishedOperation, worktreesHome, worktreeStatus } from '../../src/acp/worktrees';
+import { isAgentFolder, branchesInAgentCopies, branchExists, commitAll, createWorktree, createWorktreeFrom, currentBranch, folderInRepository, forgetApprovedTests, forgetMissingWorktree, folderSize, freeFolder, git, inBatches, mainRepository, mergeBranch, mergeRefusal, pathExists, removeWorktree, repositoryRoot, restoreWorktree, sharedWorktreesHome, uncommittedCount, unfinishedOperation, worktreesHome, worktreeStatus } from '../../src/acp/worktrees';
+import { templateRepo } from '../helpers';
 
 let root: string;
 let repo: string;
@@ -17,14 +18,19 @@ beforeAll(() => {
 	Object.assign(process.env, { GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.com' });
 });
 
+// The repository every test starts from, made once and copied for each.
+const shop = templateRepo(async folder => {
+	await fs.mkdir(path.join(folder, 'src'), { recursive: true });
+	await git(folder, ['init', '--quiet', '--initial-branch=main']);
+	await fs.writeFile(path.join(folder, 'src', 'cart.ts'), 'export const total = 1;\n');
+	await commitAll(folder, 'Initial');
+});
+
 beforeEach(async () => {
 	root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'worktrees-')));
 	repo = path.join(root, 'shop');
 	home = path.join(root, 'home');
-	await fs.mkdir(path.join(repo, 'src'), { recursive: true });
-	await git(repo, ['init', '--quiet', '--initial-branch=main']);
-	await fs.writeFile(path.join(repo, 'src', 'cart.ts'), 'export const total = 1;\n');
-	await commitAll(repo, 'Initial');
+	await shop(repo);
 });
 
 afterEach(() => fs.rm(root, { recursive: true, force: true }));
@@ -46,7 +52,10 @@ describe('worktrees', () => {
 		expect(await repositoryRoot(root)).toBeUndefined();
 		const worktree = await createWorktree(repo, 'gemini/fix-total', 'src', home);
 		expect(worktree).toEqual({ folder: path.join(worktreesHome(repo, home), 'fix-total'), cwd: path.join(worktreesHome(repo, home), 'fix-total', 'src'), branch: 'gemini/fix-total', base: 'main' });
-		expect(worktreesHome(repo, home)).toBe(path.join(home, '.geminicode', 'worktrees', 'shop'));
+		// The folder is trusted with its repository, so it carries the repository's path: another "shop" elsewhere gets its own.
+		const elsewhere = path.join(path.dirname(repo), 'elsewhere', 'shop');
+		expect([path.dirname(worktreesHome(repo, home)), /^shop-[0-9a-f]{8}$/.test(path.basename(worktreesHome(repo, home))), worktreesHome(repo, home) === worktreesHome(elsewhere, home), worktreesHome(repo, home) === worktreesHome(`${repo}${path.sep}`, home), sharedWorktreesHome(repo, home) === sharedWorktreesHome(elsewhere, home), sharedWorktreesHome(repo, home)])
+			.toEqual([path.join(home, '.geminicode', 'worktrees'), true, false, true, true, path.join(home, '.geminicode', 'worktrees', 'shop')]);
 		expect(await fs.readFile(path.join(worktree.cwd, 'cart.ts'), 'utf8')).toBe('export const total = 1;\n');
 		expect(await currentBranch(worktree.folder)).toBe('gemini/fix-total');
 		expect(await currentBranch(repo)).toBe('main');
@@ -210,6 +219,13 @@ describe('forking a worktree', () => {
 		expect(await git(repo, ['stash', 'list'])).toBe('');
 		// The child's branch starts where the parent's is, so merging it back brings only its own work.
 		expect((await git(child.folder, ['rev-parse', 'HEAD'])).trim()).toBe((await git(parent.folder, ['rev-parse', 'HEAD'])).trim());
+	});
+
+	it('forks a folder whose tracked file was touched without being changed', async () => {
+		const later = new Date(Date.now() + 60_000);
+		await fs.utimes(path.join(repo, 'src', 'cart.ts'), later, later);
+		const child = await createWorktreeFrom(repo, 'gemini/touched', '', home);
+		expect(await git(child.folder, ['status', '--porcelain'])).toBe('');
 	});
 
 	it('forks a clean workspace folder too, and refuses one in the middle of a merge, leaving nothing behind', async () => {

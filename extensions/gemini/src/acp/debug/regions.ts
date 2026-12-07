@@ -39,15 +39,35 @@ export function withoutRouteToken(text: string): string {
 	return text.replace(/\/debug\/[0-9a-f]{32}/g, '/debug/');
 }
 
-/** `text` without any whitespace, or the route's token: what was inserted is compared without either. */
+/**
+ * `text` without any whitespace, or the route's token: what was inserted is
+ * compared without either. Nor does the kind of quote count, or a comma
+ * before a closing bracket: a formatter that runs later (the user's Format
+ * Document, a commit hook) changes both and nothing of what the line does.
+ */
 function normalizeRegion(text: string): string {
-	return withoutRouteToken(text).replace(/\s+/g, '');
+	return withoutRouteToken(text).replace(/\s+/g, '').replace(/['`]/g, '"').replace(/,(?=[)\]}])/g, '');
 }
 
 /** The record of a region just inserted before `line` (one-based). */
 export function recordRegion(file: string, nonce: string, point: string, lines: readonly string[], line: number): RegionRecord {
 	const text = lines.join('\n');
 	return { file, point, nonce, text, normalized: normalizeRegion(text), line };
+}
+
+/**
+ * The record of a region as it stands in `content` just after the save that
+ * followed its insertion: a save can run the user's formatter, and what the
+ * formatter left is the text to recognise at Clean up. The record is
+ * returned as it is when the region's markers are not found.
+ */
+export function recordAsSaved(record: RegionRecord, content: string): RegionRecord {
+	const found = findRegion(content, record.nonce, record.point);
+	if (!found) {
+		return record;
+	}
+	const text = found.text.replace(/\r\n/g, '\n');
+	return text === record.text ? record : { ...record, text, normalized: normalizeRegion(text) };
 }
 
 function markerPattern(kind: string, nonce: string, point: string): RegExp {
@@ -101,7 +121,8 @@ export function compareRegion(content: string, record: RegionRecord): { readonly
 	if (!found) {
 		return { state: 'missing' };
 	}
-	return { state: normalizeRegion(found.text) === record.normalized ? 'same' : 'changed', found };
+	// From the record's text, not its stored normal form: a record written by an earlier version normalised less.
+	return { state: normalizeRegion(found.text) === normalizeRegion(record.text) ? 'same' : 'changed', found };
 }
 
 export interface RemoveResult {

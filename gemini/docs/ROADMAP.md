@@ -2,7 +2,7 @@
 
 This page lists the work that is still open, now and later, and the known risks. What is built is described in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-GeminiCode ships as a Mac app for Apple silicon with the Gemini CLI bundled. Builds come from GitHub Releases and the download page, and the app shows a notice when a newer release is out ([RELEASING.md](RELEASING.md)).
+GeminiCode ships as a Mac app for Apple silicon with the Gemini CLI bundled. Builds are signed with a Developer ID and notarized, come from GitHub Releases and the download page, and the app shows a notice when a newer release is out ([RELEASING.md](RELEASING.md)).
 
 ## Open now
 
@@ -119,11 +119,17 @@ At each upstream move, check whether `src/vs/sessions` has gained an extension A
 
 Upstream's 1.142 to 1.144 releases put a thinking level and the context window in the model picker for Copilot's agents. GeminiCode could offer them once the CLI offers `session/set_config_option`, which 0.67.0 does not.
 
+## Decided against
+
+### Updating itself
+
+The app tells the user when a newer release is out and links to it; it does not download or install one. That is a decision, not a gap: a team's Macs take the release they choose to, and an updater would add a feed, a second signing path and a way for a bad release to reach every seat unasked. Do not add one without the owner asking for it.
+
 ## Risks
 
 | Risk | Notes |
 | --- | --- |
 | Error-string coupling: error classification breaks silently when the CLI rewords a message. | Fixture tests, and showing an unknown message as it is. |
 | No sandbox: safety depends on the approval mode and the tool policy. | The UI must always make the current mode obvious. |
-| Upstream moves: a monthly upstream move needs a named owner. | Keeping work in the extension, marking every upstream edit, and CI's check of the patch series. |
+| Upstream moves: the weekly workflow opens the pull request, and a move whose patches do not apply needs a named owner to finish it. | Keeping work in the extension, marking every upstream edit, and CI's check of the patch series. |
 | Build resources: a packaged Mac build takes 40 to 60 minutes on GitHub's hosted Apple silicon runner (`macos-15`), which is free only while the repository is public. | A private repository, or Windows and Linux builds, would need paid or larger runners (about 16 GB of RAM). |

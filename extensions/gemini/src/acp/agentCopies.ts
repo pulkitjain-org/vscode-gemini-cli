@@ -9,8 +9,8 @@
 // told so (their first hand edit in a copy), and when a new agent is offered
 // a copy of its own (another is at work in the folder).
 
-import * as path from 'node:path';
 import type { AgentRecord } from './agents';
+import { isInside } from './fileAccess';
 import { isReviewCheckout } from './worktrees';
 
 /** The agent a copy belongs to, and the branch the copy has checked out. */
@@ -25,8 +25,8 @@ type CopyAgent = Pick<AgentRecord, 'id' | 'title' | 'worktree' | 'repos'>;
 /** The agent whose copy holds `file`, with the branch of that copy; for a thread in several repositories, the branch of the repository the file is in. */
 export function copyOwner(file: string, agents: readonly CopyAgent[]): CopyOwner | undefined {
 	for (const agent of agents) {
-		const repo = agent.repos?.find(each => inside(each.folder, file));
-		const branch = repo?.branch ?? (agent.worktree && inside(agent.worktree.folder, file) ? agent.worktree.branch : undefined);
+		const repo = agent.repos?.find(each => isInside(each.folder, file));
+		const branch = repo?.branch ?? (agent.worktree && isInside(agent.worktree.folder, file) ? agent.worktree.branch : undefined);
 		if (branch) {
 			return { id: agent.id, title: agent.title, branch };
 		}
@@ -73,7 +73,3 @@ export function idleCopy(agent: Pick<AgentRecord, 'worktree' | 'changes' | 'reso
 	return now - Math.max(agent.updatedAt, agent.keptIdleAt ?? 0) >= days * 86_400_000;
 }
 
-function inside(folder: string, file: string): boolean {
-	const relative = path.relative(folder, file);
-	return !relative.startsWith('..') && !path.isAbsolute(relative);
-}

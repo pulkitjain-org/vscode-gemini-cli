@@ -20,8 +20,9 @@ function bundledCliPath(): string | undefined {
 
 /**
  * `GEMINI_CLI_PATH` (the CLI's executable or its `bundle/gemini.js`; `bundled` for the bundled copy);
- * in CI, the bundled copy by default. Locally they are opt-in: with the real CLI a full run takes
- * about 100 s instead of about 17 s.
+ * in CI, the bundled copy by default. Locally they are opt-in: the real CLI adds a minute or more
+ * to a run that takes well under one. `GEMINI_NO_REAL_CLI=1` leaves them out of a run altogether
+ * (vitest.config.mts).
  */
 export const realCliPath: string | undefined = process.env.GEMINI_CLI_PATH === 'bundled'
 	? bundledCliPath()

@@ -30,6 +30,16 @@ export interface IndexStatus {
 	readonly readOnly: boolean;
 }
 
+/**
+ * Whether the whole folder was compared again between two states of its
+ * index (a first build, a reconcile), which is when its outline can have
+ * changed much. A reconcile stamps a new `updatedAt`; a saved file applied
+ * on its own leaves it alone.
+ */
+export function reconciledBetween(before: IndexState | undefined, now: IndexState): boolean {
+	return now.kind === 'ready' && (before?.kind !== 'ready' || before.updatedAt !== now.updatedAt);
+}
+
 /** An answer to a query, and whether it came from live search because the index isn't built yet. */
 export interface Answer<T> {
 	readonly result: T;

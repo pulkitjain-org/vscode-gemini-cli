@@ -35,8 +35,8 @@ class TestSession {
 	}
 
 	/** Whether the session lets a load from the page `webContentsId` (none for a worker or the browser itself) through. */
-	load(url: string, webContentsId?: number, resourceType: string = 'subFrame'): Promise<boolean> {
-		return new Promise(resolve => this.beforeRequest!({ url, webContentsId, resourceType } as Electron.OnBeforeRequestListenerDetails, response => resolve(!response.cancel)));
+	load(url: string, webContentsId?: number, resourceType: string = 'subFrame', id?: number): Promise<boolean> {
+		return new Promise(resolve => this.beforeRequest!({ url, webContentsId, resourceType, id } as Electron.OnBeforeRequestListenerDetails, response => resolve(!response.cancel)));
 	}
 
 	/** The response headers the page `webContentsId` gets for `url`, or undefined when they are left alone. */
@@ -53,13 +53,23 @@ class TestView {
 	private readonly _onDidClose = new Emitter<void>();
 	readonly onDidClose = this._onDidClose.event;
 	readonly host = { windowId: 7 };
-	readonly webContents: { readonly id: number; getURL(): string };
+	readonly webContents: { readonly id: number; getURL(): string; readonly opener: { readonly url: string } | null };
 	readonly session: { readonly electronSession: Electron.Session };
 	/** Where the page is. */
 	url = 'file:///w/index.html';
+	/** Where the page that opened this one is, for a popup. */
+	openerUrl: string | undefined;
 
 	constructor(id: number, session: TestSession, public owner: IBrowserViewOwner) {
-		this.webContents = { id, getURL: () => this.url };
+		const openerUrl = () => this.openerUrl;
+		this.webContents = {
+			id,
+			getURL: () => this.url,
+			get opener() {
+				const url = openerUrl();
+				return url === undefined ? null : { url };
+			},
+		};
 		this.session = { electronSession: session.asSession() };
 	}
 
@@ -118,7 +128,7 @@ suite('GeminiAgentFiles', () => {
 			otherAgentSecret: await session.load('file:///w/.env', 3),
 			asked,
 		}, {
-			filter: { urls: ['file://*/*', 'http://*/*', 'https://*/*'] },
+			filter: { urls: ['file://*/*', 'http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
 			agentPage: true,
 			agentSecret: false,
 			userSecret: true,
@@ -184,9 +194,116 @@ suite('GeminiAgentFiles', () => {
 			fileToLocal: true,
 			devToIntranet: false,
 			remoteToIntranet: true,
-			freshToIntranet: true,
+			freshToIntranet: false,
 			usersToIntranet: true,
-			asked: ['7 a1 https://intranet.example/x?secret', '7 a1 https://shop.example/', '7 a1 https://intranet.example/'],
+			asked: ['7 a1 https://intranet.example/x?secret', '7 a1 https://shop.example/', '7 a1 https://intranet.example/', '7 a1 https://intranet.example/'],
+		});
+		closeAll();
+	});
+
+	test('counts only a page loaded from a remote site as that site\'s: blank pages, popups and blob pages are asked about', async () => {
+		const { asked, session, page, closeAll } = setup();
+		const at = (id: number, url: string, openerUrl?: string) => {
+			const view = page(id, agent);
+			view.url = url;
+			view.openerUrl = openerUrl;
+		};
+		at(1, '');
+		at(2, 'about:blank');
+		at(3, 'about:blank', 'file:///w/index.html');
+		at(4, '', 'http://localhost:5173/');
+		at(5, 'about:blank', 'https://shop.example/cart');
+		at(6, 'blob:null/0f0e');
+		at(7, 'blob:http://localhost:5173/0f0e');
+		at(8, 'blob:https://shop.example/0f0e');
+		at(9, 'data:text/html,hello');
+		assert.deepStrictEqual({
+			blank: await session.load('https://intranet.example/1', 1, 'mainFrame'),
+			aboutBlank: await session.load('https://intranet.example/2', 2, 'xhr'),
+			popupOfFile: await session.load('https://intranet.example/3', 3, 'mainFrame'),
+			popupOfDevServer: await session.load('https://intranet.example/4', 4, 'mainFrame'),
+			popupOfSite: await session.load('https://intranet.example/5', 5, 'mainFrame'),
+			blobOfFile: await session.load('https://intranet.example/6', 6, 'xhr'),
+			blobOfDevServer: await session.load('https://intranet.example/7', 7, 'mainFrame'),
+			blobOfSite: await session.load('https://intranet.example/8', 8, 'xhr'),
+			data: await session.load('https://intranet.example/9', 9, 'xhr'),
+			blankToAllowed: await session.load('https://shop.example/', 1, 'mainFrame'),
+			blankToLocal: await session.load('http://localhost:3000/', 1, 'mainFrame'),
+			asked,
+		}, {
+			blank: false,
+			aboutBlank: false,
+			popupOfFile: false,
+			popupOfDevServer: false,
+			popupOfSite: true,
+			blobOfFile: false,
+			blobOfDevServer: false,
+			blobOfSite: true,
+			data: false,
+			blankToAllowed: true,
+			blankToLocal: true,
+			asked: [1, 2, 3, 4, 6, 7, 9].map(n => `7 a1 https://intranet.example/${n}`).concat('7 a1 https://shop.example/'),
+		});
+		closeAll();
+	});
+
+	test('follows the redirects of a blank page\'s first load once it was let through, and asks about each of a local page\'s', async () => {
+		const { asked, session, page, closeAll } = setup();
+		const fresh = page(1, agent);
+		fresh.url = '';
+		const local = page(2, agent);
+		local.url = 'file:///w/index.html';
+		assert.deepStrictEqual({
+			first: await session.load('http://shop.example/', 1, 'mainFrame', 41),
+			redirected: await session.load('https://intranet.example/login', 1, 'mainFrame', 41),
+			refused: await session.load('https://intranet.example/', 1, 'mainFrame', 42),
+			afterRefusal: await session.load('https://intranet.example/next', 1, 'mainFrame', 42),
+			otherRequest: await session.load('https://intranet.example/other', 1, 'mainFrame', 43),
+			subresource: await session.load('https://intranet.example/api', 1, 'xhr', 41),
+			localFirst: await session.load('http://shop.example/', 2, 'mainFrame', 44),
+			localRedirected: await session.load('https://intranet.example/login', 2, 'mainFrame', 44),
+			asked: asked.length,
+		}, {
+			first: true,
+			redirected: true,
+			refused: false,
+			afterRefusal: false,
+			otherRequest: false,
+			subresource: false,
+			localFirst: true,
+			localRedirected: false,
+			asked: 7,
+		});
+		closeAll();
+	});
+
+	test('holds a local page\'s WebSockets to other sites, asking by the site\'s http address', async () => {
+		const { asked, session, page, closeAll } = setup();
+		const local = page(1, agent);
+		local.url = 'http://localhost:5173/';
+		const remote = page(2, agent);
+		remote.url = 'https://shop.example/cart';
+		page(3, user);
+		assert.deepStrictEqual({
+			toIntranet: await session.load('wss://intranet.example/socket', 1, 'webSocket'),
+			toShop: await session.load('wss://shop.example/socket', 1, 'webSocket'),
+			plain: await session.load('ws://shop.example/socket', 1, 'webSocket'),
+			toLocal: await session.load('ws://localhost:5173/hmr', 1, 'webSocket'),
+			remoteToIntranet: await session.load('wss://intranet.example/socket', 2, 'webSocket'),
+			usersToIntranet: await session.load('wss://intranet.example/socket', 3, 'webSocket'),
+			workerToIntranet: await session.load('wss://intranet.example/socket'),
+			workerToLocal: await session.load('ws://127.0.0.1:9000/'),
+			asked,
+		}, {
+			toIntranet: false,
+			toShop: true,
+			plain: true,
+			toLocal: true,
+			remoteToIntranet: true,
+			usersToIntranet: true,
+			workerToIntranet: false,
+			workerToLocal: true,
+			asked: ['7 a1 https://intranet.example/socket', '7 a1 https://shop.example/socket', '7 a1 http://shop.example/socket'],
 		});
 		closeAll();
 	});
@@ -259,7 +376,7 @@ suite('GeminiAgentFiles', () => {
 		files.setNetworkFilter(session.asSession(), null);
 		assert.deepStrictEqual({ filtered, unfiltered: session.filter, asked }, {
 			filtered: { filter: undefined, blocked: false, allowed: true, secret: false },
-			unfiltered: { urls: ['file://*/*', 'http://*/*', 'https://*/*'] },
+			unfiltered: { urls: ['file://*/*', 'http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
 			asked: ['7 a1 https://blocked.example/', '7 a1 https://allowed.example/', '7 a1 file:///w/.env'],
 		});
 		closeAll();

@@ -19,6 +19,17 @@ export const maxBatchPaths = 301;
  */
 export const maxWatchedPaths = 5_000;
 
+/**
+ * How long to wait before passing a batch on, `now` being the time of its
+ * latest event: `quietMs` after that event, but never more than `maxWaitMs`
+ * after the batch's first. A program that writes a file more often than
+ * `quietMs` (a dev server's log) would otherwise hold every other change
+ * back for as long as it runs.
+ */
+export function flushDelay(firstAt: number, now: number, quietMs: number, maxWaitMs: number): number {
+	return Math.max(0, Math.min(quietMs, firstAt + maxWaitMs - now));
+}
+
 export class ChangeBatch {
 
 	private readonly paths = new Set<string>();

@@ -9,7 +9,15 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ignoredPaths } from '../../../src/acp/gitIgnore';
-import { ChangeBatch, maxBatchPaths, maxWatchedPaths } from '../../../src/acp/index/changeBatch';
+import { ChangeBatch, flushDelay, maxBatchPaths, maxWatchedPaths } from '../../../src/acp/index/changeBatch';
+
+describe('flushDelay', () => {
+	it('waits out a pause after the last event, but never past the limit after the first', () => {
+		// A log written every 400 ms from time 0: each event would put a one-second wait off again.
+		const delays = [0, 400, 800, 1_200, 1_600, 2_000, 2_400, 2_800, 3_200].map(now => flushDelay(0, now, 1_000, 3_000));
+		expect(delays).toEqual([1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 600, 200, 0]);
+	});
+});
 
 describe('ChangeBatch', () => {
 	it('passes on a few changed paths, and asks for a reconcile past what the indexer applies one by one', () => {

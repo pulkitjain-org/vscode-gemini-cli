@@ -75,6 +75,44 @@ describe('the day\'s tokens on this Mac', () => {
 		await write('shop', 'session-1.jsonl', [reply('g1', at(9), { input: 1_000, output: 10 }), reply('g2', at(10), { input: 2_000, output: 20 })], new Date(now.getTime() + 1_000));
 		expect([first.input, kept.input, (await reader.read(now)).input]).toEqual([1_000, 1_000, 3_000]);
 	});
+
+	it('reads only what the CLI appended to a file, counting a reply rewritten in the new lines once', async () => {
+		const reader = new DailyTokenReader(home);
+		const first = `${reply('g1', at(9), { input: 1_000, output: 10 })}\n`;
+		const file = await write('shop', 'session-1.jsonl', [first.trimEnd(), '']);
+		const before = await reader.read(now);
+		// The earlier bytes are overwritten in place with the same length: were they read again, g1 would not count.
+		const appended = `${reply('g1', at(9), { input: 1_000, output: 40 })}\n${reply('g2', at(10), { input: 2_000, output: 20 })}\n${reply('g3', at(11), { input: 4_000, output: 5 }).slice(0, -9)}`;
+		await fs.writeFile(file, 'x'.repeat(first.length - 1) + '\n' + appended);
+		await fs.utimes(file, new Date(now.getTime() + 1_000), new Date(now.getTime() + 1_000));
+		const grown = await reader.read(now);
+		// The last line was cut off mid-write: it counts once it is whole.
+		await fs.appendFile(file, `${reply('g3', at(11), { input: 4_000, output: 5 }).slice(-9)}\n`);
+		await fs.utimes(file, new Date(now.getTime() + 2_000), new Date(now.getTime() + 2_000));
+		expect([before, grown, await reader.read(now)]).toEqual([
+			{ requests: 1, input: 1_000, cached: 0, output: 10 },
+			{ requests: 2, input: 3_000, cached: 0, output: 60 },
+			{ requests: 3, input: 7_000, cached: 0, output: 65 },
+		]);
+	});
+
+	it('reads the folder GEMINI_CLI_HOME names, as the CLI writes there', async () => {
+		const file = path.join(home, '.gemini', 'tmp', 'shop', 'chats', 'session-1.jsonl');
+		await fs.mkdir(path.dirname(file), { recursive: true });
+		await fs.writeFile(file, reply('g1', at(9), { input: 1_000, output: 10 }));
+		await fs.utimes(file, now, now);
+		const was = process.env.GEMINI_CLI_HOME;
+		process.env.GEMINI_CLI_HOME = home;
+		try {
+			expect((await new DailyTokenReader().read(now)).input).toBe(1_000);
+		} finally {
+			if (was === undefined) {
+				delete process.env.GEMINI_CLI_HOME;
+			} else {
+				process.env.GEMINI_CLI_HOME = was;
+			}
+		}
+	});
 });
 
 describe('a count as a person reads it', () => {

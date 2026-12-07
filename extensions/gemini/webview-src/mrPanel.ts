@@ -23,6 +23,17 @@ const mergeChoices = new Map<'squash' | 'removeSourceBranch' | 'moveTicket', boo
 export function renderTeam(view: ChangesTeamView, post: (message: FromChangesTeam) => void): HTMLElement {
 	const section = el('section', 'team-changes');
 	const mr = view.mr;
+	if (view.notice) {
+		// The last read failed: say so above what was read before, with the way to read again.
+		const banner = el('div', 'banner warn');
+		banner.setAttribute('role', 'status');
+		const text = el('span', 'banner-text', view.notice.text);
+		if (view.notice.detail) {
+			setTip(text, view.notice.detail);
+		}
+		banner.append(icon('warning'), text, button('secondary small', view.notice.refresh, () => post({ type: 'team', action: 'retry' }), 'refresh'));
+		section.append(banner);
+	}
 	if (!mr) {
 		if (view.openMr || view.runChecks) {
 			const actions = el('div', 'team-actions');
@@ -40,7 +51,7 @@ export function renderTeam(view: ChangesTeamView, post: (message: FromChangesTea
 	}
 
 	// The merge request: what GitLab, SonarQube, Snyk and Jira say about it.
-	const card = el('div', 'mr-card');
+	const card = el('div', mr.stale ? 'mr-card stale' : 'mr-card');
 	const head = el('div', 'mr-head');
 	head.append(toolLogo('gitlab', 16), el('strong', 'mr-title', mr.heading), el('span', 'mr-target mono', mr.target));
 	card.append(head);
@@ -99,7 +110,8 @@ export function renderTeam(view: ChangesTeamView, post: (message: FromChangesTea
 		}
 		line.append(label);
 		if (row.pill) {
-			line.append(el('span', `pill ${row.pill.tone}`, row.pill.text));
+			// A pill read before a failed read keeps its words and loses its colour.
+			line.append(el('span', `pill ${mr.stale ? 'muted' : row.pill.tone}`, row.pill.text));
 		}
 		block.append(line, ...extras(row));
 		card.append(block);
@@ -193,7 +205,8 @@ function renderMerge(card: HTMLElement, merge: NonNullable<NonNullable<ChangesTe
 	const syncRequest = () => {
 		const lines = [`PUT ${merge.request.path}  sha=${merge.request.sha}  squash=${squash.checked}  should_remove_source_branch=${removeSourceBranch.checked}`];
 		if (merge.moveTicket && moveTicket?.checked) {
-			lines.push(`then POST /issue/${merge.moveTicket.key}/transitions (Done)`);
+			// The requests as they are sent, one per line in order: no words of the app's own, so nothing here needs translating.
+			lines.push(`POST /issue/${merge.moveTicket.key}/transitions`);
 		}
 		request.textContent = lines.join('\n');
 	};

@@ -401,6 +401,7 @@ export class ChatController implements vscode.Disposable {
 	setHidden(hidden: boolean): void {
 		// Hidden, the view renders nothing anyone sees: a burst of updates goes every half second, and the whole state follows when it shows.
 		this.items.setInterval(hidden ? hiddenBatchMs : visibleBatchMs);
+		this.git.setHidden(hidden);
 		if (this.viewReady) {
 			this.post({ type: 'visibility', hidden });
 		}

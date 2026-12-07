@@ -393,10 +393,11 @@ describe('AgentRuntime', () => {
 	it('forgets the folder of a session it failed to reopen', async () => {
 		start({ storedSessions: ['earlier'] });
 		await ready(runtime!);
-		await runtime!.loadSession('/work/a', 'earlier');
+		const { connection } = await runtime!.loadSession('/work/a', 'earlier');
 		expect(runtime!.folderOf('earlier')).toBe('/work/a');
-		// The replay starts with another prompt than the one the chat shows: not the session asked for.
-		await expect(runtime!.loadSession('/work/a', 'earlier', 'who are you')).rejects.toThrow(/different session/);
+		// The agent no longer has it, as when its file went meanwhile.
+		connection.loadSession = async () => { throw new Error('The session was not found.'); };
+		await expect(runtime!.loadSession('/work/a', 'earlier')).rejects.toThrow();
 		expect(runtime!.folderOf('earlier')).toBeUndefined();
 	});
 
@@ -525,5 +526,44 @@ describe('AgentRuntime', () => {
 		const opened = waitFor<AgentClientState>(client.onDidChangeState, s => s.kind === 'ready');
 		client.open();
 		expect(await opened).toMatchObject({ sessionId: 'fake-session-1' });
+	});
+
+	it('reports a CLI that is not there as an error, though the protocol code loads after the process failed', async () => {
+		sidecar = new AgentSidecar({ command: () => ({ command: path.join(tmpdir(), 'no-such-gemini-cli'), args: [], env: process.env, shell: false }), cwd: undefined, restartDelaysMs: [] });
+		runtime = new AgentRuntime(sidecar, {
+			connectionModule: async () => {
+				await new Promise(resolve => setTimeout(resolve, 150));
+				return import('../../src/acp/agentConnection');
+			},
+		});
+		const states: string[] = [];
+		runtime.onDidChangeState(s => states.push(s.kind));
+		sidecar.start();
+		await new Promise(resolve => setTimeout(resolve, 400));
+		expect({ last: states.at(-1), now: runtime.state.kind, sidecar: sidecar.state.kind }).toEqual({ last: 'error', now: 'error', sidecar: 'failed' });
+	});
+
+	it('keeps the slash commands of a session prepared ahead for as long as it waits, and drops a replaced one\'s', async () => {
+		const availableCommands = [{ name: 'memory', description: 'Manage memory' }];
+		start({ availableCommands }, { earlyUpdatesTtlMs: 40 });
+		await ready(runtime!);
+		runtime!.prepareSession('/work/a');
+		// Long past the limit, with another session's updates arriving meanwhile, which is when the old ones were dropped.
+		await new Promise(resolve => setTimeout(resolve, 120));
+		const b = await session('/work/b');
+		await new Promise(resolve => setTimeout(resolve, 120));
+		const a = await session('/work/a');
+		await new Promise(resolve => setTimeout(resolve, 50));
+		expect({ took: a.state.kind === 'ready' && a.state.sessionId, a: a.client.commands.map(c => c.name), b: b.client.commands.map(c => c.name) })
+			.toEqual({ took: 'fake-session-1', a: ['memory'], b: ['memory'] });
+	});
+
+	it('closes the session a saved one takes the place of', async () => {
+		start({ storedSessions: ['earlier'], initialize: { agentCapabilities: { loadSession: true, sessionCapabilities: { close: {} } } }, turns: [[{ step: 'closed' }]] });
+		const a = await session('/work/a', { findSavedSession: async () => undefined });
+		expect(await a.client.loadSession('earlier')).toBe(true);
+		await new Promise(resolve => setTimeout(resolve, 100));
+		await a.client.prompt('which');
+		expect(a.texts.at(-1)).toBe('closed:fake-session-1');
 	});
 });

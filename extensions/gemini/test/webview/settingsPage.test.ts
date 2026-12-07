@@ -63,6 +63,16 @@ const visibleRows = () => [...main().querySelectorAll('.row.setting')].filter(no
 const search = () => main().querySelector('.settings-search') as HTMLInputElement;
 
 describe('the Settings page', () => {
+	it('draws the lists under what agents load again only when something in them changed, not for a changed setting', () => {
+		const first = main().querySelector('.settings-loads')!.children[1];
+		sendToPage({ type: 'view', view: view(sections.map(section => section.id === 'browser' ? { ...section, settings: [row('gemini.browser.enabled', { value: false, default: true, modified: true })] } : section)) });
+		const afterSetting = main().querySelector('.settings-loads')!.children[1];
+		sendToPage({ type: 'view', view: { ...view(), developer: true } });
+		const afterLists = main().querySelector('.settings-loads')!.children[1];
+		sendToPage({ type: 'view', view: view() });
+		expect({ kept: afterSetting === first, redrawn: afterLists !== first }).toEqual({ kept: true, redrawn: true });
+	});
+
 	it('lists every section in the side index and on the page, then Loads and the other Agent Setup pages', () => {
 		const links = [...main().querySelectorAll('.settings-index .index-link')].map(link => ({ text: link.textContent, section: (link as HTMLElement).dataset.section, tab: (link as HTMLElement).dataset.tab }));
 		expect({

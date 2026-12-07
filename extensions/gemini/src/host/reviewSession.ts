@@ -133,6 +133,8 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 	private files: readonly GitLabDiffFile[] = [];
 	private readonly hunks = new Map<string, Hunk[]>();
 	private discussions: readonly GitLabDiscussion[] = [];
+	/** Why the merge request's threads could not be read, when the last read of them failed: the page says so, never that there are none. */
+	private threadsError: string | undefined;
 	private side: ReviewView['side'] = [];
 	private approvedByMe = false;
 	private done: string | undefined;
@@ -210,16 +212,16 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		}
 		const gitlab = this.deps.gitlab();
 		const { project, iid } = this.saved;
-		const [mr, files, discussions] = await Promise.all([gitlab.mr(project, iid), gitlab.diffs(project, iid), gitlab.discussions(project, iid).catch(() => [])]);
+		const [mr, files] = await Promise.all([gitlab.mr(project, iid), gitlab.diffs(project, iid), this.readThreads()]);
 		this.mr = mr;
 		this.approvedByMe = !!mr.approvals?.approvedByMe;
-		this.discussions = discussions;
 		this.ticketKey = reviewTicket(mr, (await this.deps.tools.defaults(this.saved.repository)).jira?.projects);
 		const head = mr.diffRefs?.headSha;
 		if (!this.saved.refs && mr.diffRefs) {
 			this.saved = { ...this.saved, refs: mr.diffRefs };
 			this.setFiles(files);
 			await this.ensureCommits();
+			await this.fillLargeDiffs();
 		} else if (head && this.saved.refs && head !== this.saved.refs.headSha) {
 			// Keep showing the version the draft was written on until the user refreshes.
 			this.moved = { head, text: await this.movedText(head) };
@@ -227,6 +229,7 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		} else {
 			this.setFiles(files);
 			await this.ensureCommits();
+			await this.fillLargeDiffs();
 		}
 		this.render();
 		void this.deps.side(mr, this.ticketKey, this.saved.repository).then(side => {
@@ -359,7 +362,11 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		this.render();
 		await this.place();
 		const controller = this.deps.agents.controllerOf(agentId);
-		const threads = this.discussions.filter(d => !d.resolved).map(d => ({ id: d.id, author: d.notes[0].author, body: d.notes.map(n => n.body).join('\n'), path: d.notes[0].path, line: d.notes[0].line }));
+		// Threads that could not be read when the page opened are read once more; the reviewer is told when they still can't be, so it never takes "none" for an answer.
+		if (this.threadsError) {
+			await this.readThreads();
+		}
+		const threads = this.threadsError ? 'unread' as const : this.discussions.filter(d => !d.resolved).map(d => ({ id: d.id, author: d.notes[0].author, body: d.notes.map(n => n.body).join('\n'), path: d.notes[0].path, line: d.notes[0].line }));
 		const read = await issue;
 		const ticket = this.ticketKey ? { key: this.ticketKey, ...read ? { text: `${read.summary}\n\n${read.description}`.trim() } : {} } : undefined;
 		// In its untrusted checkout the reviewer has no index tools either: what the index knows around the changed files comes with the prompt.
@@ -398,11 +405,15 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		const reply = controller ? replyTo(controller) ?? '' : '';
 		const findings = parseReviewFindings(reply);
 		const head = this.head;
-		const anchorFiles = [...new Set((findings ?? []).flatMap(f => f.file && (f.line || this.local) ? [f.file] : []))];
+		const anchorFiles = [...new Set((findings ?? []).flatMap(f => f.file ? [f.file] : []))];
 		const lines = new Map(await Promise.all(anchorFiles.map(async file => [file, await this.deps.diffs.lines(this.saved.repository, head, file)] as const)));
 		const rev = this.saved.rev + 1;
-		// A second reader's findings are checked against the file as git has it: the code each one quotes must be there.
-		const fileLines = this.local ? (file: string) => lines.get(file) : undefined;
+		// Findings are checked against the file as git has it: the code each one quotes must be there, and puts the finding on its line.
+		// A merge request's file that reads as empty is one whose commit the clone does not have: it checks nothing.
+		const fileLines = (file: string) => {
+			const have = lines.get(file);
+			return this.local || have?.some(line => line) ? have : undefined;
+		};
 		const left = this.local ? notReviewed(reply) : [];
 		this.change(draft => findings ? mergeFindings(draft, findings, `f${rev}`, (file, line) => lines.get(file)?.[line - 1], fileLines) : draft, {
 			rev, state: findings ? 'ready' : 'unparsed', summary: reviewSummary(reply), notReviewed: left,
@@ -689,6 +700,7 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 			comments: comments.map(c => this.suggestNotes.has(c.id) ? { ...c, suggestNote: this.suggestNotes.get(c.id) } : c),
 			threads,
 			resolvedThreads: this.discussions.filter(d => d.resolved && d.resolvable && !replies.has(d.id)).length,
+			...this.threadsError && !this.local ? { threadsError: vscode.l10n.t("Couldn't read this merge request's threads: {0}", this.threadsError) } : {},
 			rev: this.viewRev,
 			side: this.side,
 			files: this.files.map(f => {
@@ -846,6 +858,11 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 				return this.local ? this.flow?.busy(vscode.l10n.t("Sending the findings..."), () => this.send()) : undefined;
 			case 'dismiss':
 				return this.local ? this.dismiss() : undefined;
+			case 'retryThreads':
+				return this.local ? undefined : this.flow?.busy(vscode.l10n.t("Reading the threads again..."), async () => {
+					await this.readThreads();
+					this.render();
+				});
 			case 'retrySide':
 				return this.local ? undefined : this.flow?.busy(vscode.l10n.t("Reading GitLab again..."), () => this.readSide());
 			case 'removeReviewer':
@@ -886,9 +903,9 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 	private async refresh(): Promise<void> {
 		const gitlab = this.deps.gitlab();
 		const { project, iid, repository } = this.saved;
-		const [mr, files, discussions] = await Promise.all([gitlab.mr(project, iid), gitlab.diffs(project, iid), gitlab.discussions(project, iid).catch(() => [])]);
+		const from = this.head;
+		const [mr, files] = await Promise.all([gitlab.mr(project, iid), gitlab.diffs(project, iid), this.readThreads()]);
 		this.mr = mr;
-		this.discussions = discussions;
 		this.approvedByMe = !!mr.approvals?.approvedByMe;
 		if (!mr.diffRefs) {
 			this.moved = undefined;
@@ -897,11 +914,28 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		this.saved = { ...this.saved, refs: mr.diffRefs };
 		this.setFiles(files);
 		await this.ensureCommits();
+		await this.fillLargeDiffs();
 		const head = mr.diffRefs.headSha;
 		const commented = [...new Set(this.draft.comments.flatMap(c => c.file ? [c.file] : []))];
 		const lines = new Map(await Promise.all(commented.map(async file => [file, await this.deps.diffs.lines(repository, head, file)] as const)));
+		// Git's own diff between the two heads says where each commented line went; without it (the old head is gone after a force push) only a line that can't be mistaken moves.
+		const changes = new Map(await Promise.all(commented.map(async file => [file, await this.deps.diffs.changes(repository, from, head, file)] as const)));
 		this.moved = undefined;
-		this.change(draft => moveDraft(draft, file => lines.get(file)));
+		this.change(draft => moveDraft(draft, file => lines.get(file), file => changes.get(file)));
+	}
+
+	/**
+	 * Reads the merge request's threads. A read that fails keeps the threads read before and
+	 * records why, so the page shows the failure with Retry in place of "no threads".
+	 */
+	private async readThreads(): Promise<void> {
+		const { project, iid } = this.saved;
+		try {
+			this.discussions = await this.deps.gitlab().discussions(project, iid);
+			this.threadsError = undefined;
+		} catch (err) {
+			this.threadsError = errorMessage(err);
+		}
 	}
 
 	/** The agent whose changes a second reader reviewed, while it is still there: the findings go to it. */
@@ -924,9 +958,10 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		this.mr = this.mr && { ...this.mr, diffRefs: this.saved.refs };
 		const commented = [...new Set(this.draft.comments.flatMap(c => c.file ? [c.file] : []))];
 		const lines = new Map(await Promise.all(commented.map(async file => [file, await this.deps.diffs.lines(this.saved.repository, head, file)] as const)));
+		const changes = new Map(await Promise.all(commented.map(async file => [file, await this.deps.diffs.changes(this.saved.repository, refs.headSha, head, file)] as const)));
 		this.moved = undefined;
 		this.side = this.localSide();
-		this.change(draft => moveDraft(draft, file => lines.get(file)));
+		this.change(draft => moveDraft(draft, file => lines.get(file), file => changes.get(file)));
 	}
 
 	/**
@@ -1026,9 +1061,9 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 			}
 		}
 		if (mode === 'request') {
-			await this.deps.tools.write('gitlab_request_changes', { ...mr, text: comments === 1 ? vscode.l10n.t("Requesting changes: see the comment above.") : vscode.l10n.t("Requesting changes: see the {0} comments above.", comments) }, repository);
+			await this.deps.tools.write('gitlab_request_changes', { ...mr, text: comments === 1 ? vscode.l10n.t("Requesting changes: see the comment above.") : comments ? vscode.l10n.t("Requesting changes: see the {0} comments above.", comments) : vscode.l10n.t("Requesting changes: see my comments on this merge request.") }, repository);
 		} else if (mode === 'approve') {
-			await this.deps.tools.write('gitlab_approve', mr, repository);
+			await this.deps.tools.write('gitlab_approve', { ...mr, ...this.head ? { sha: this.head } : {} }, repository);
 			this.approvedByMe = true;
 		}
 		const total = comments + replies;
@@ -1036,7 +1071,7 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		if (this.author) {
 			// The author goes on with the threads that are left: the page and what is still drafted stay.
 			this.done = one ? vscode.l10n.t("Posted 1 reply to !{0}.", iid) : vscode.l10n.t("Posted {0} replies to !{1}.", total, iid);
-			this.discussions = await gitlab.discussions(project, iid).catch(() => this.discussions);
+			await this.readThreads();
 			this.deps.changed();
 			this.deps.posted();
 			return this.render();
@@ -1051,7 +1086,7 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		this.posted = true;
 		await this.persisting;
 		await this.deps.tools.reviews.remove(project, iid);
-		this.discussions = await gitlab.discussions(project, iid).catch(() => this.discussions);
+		await this.readThreads();
 		this.deps.changed();
 		this.deps.posted();
 		this.render();
@@ -1121,6 +1156,25 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		for (const f of files) {
 			this.hunks.set(f.newPath, parseHunks(f.diff));
 		}
+	}
+
+	/**
+	 * A file whose diff GitLab left out as too large gets it from the clone, once the commits are
+	 * there: without its hunks no line of it could be commented on, in the editor or when posting.
+	 */
+	private async fillLargeDiffs(): Promise<void> {
+		const refs = this.saved.refs;
+		if (!refs || !this.files.some(f => f.tooLarge)) {
+			return;
+		}
+		this.setFiles(await Promise.all(this.files.map(async f => {
+			if (!f.tooLarge) {
+				return f;
+			}
+			const text = await git(this.saved.repository, ['diff', '-M', '--unified=3', refs.baseSha, refs.headSha, '--', ...new Set([f.oldPath, f.newPath])]).catch(() => '');
+			const at = text.indexOf('\n@@ ');
+			return at < 0 ? f : { ...f, diff: text.slice(at + 1) };
+		})));
 	}
 
 	/** The diff of the version the draft was written on, read from the clone in one git diff, when the merge request moved past it. */

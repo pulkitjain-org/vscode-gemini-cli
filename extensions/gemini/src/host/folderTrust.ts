@@ -21,8 +21,9 @@ import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { errorMessage } from '../acp/errors';
+import { isInside } from '../acp/fileAccess';
 import { ensureOwnTrustRules, folderTrustApplies, folderTrustState, ownTrustRules, readTrustRules, removeTrustRules, setFolderTrust, trustedFoldersPath, type TrustLevel, type TrustRule } from '../acp/trustedFolders';
-import { repositoryRoot, worktreesHome } from '../acp/worktrees';
+import { repositoryRoot, sharedWorktreesHome, worktreesHome } from '../acp/worktrees';
 import { tildify } from './displayText';
 import { showError } from './errorNotice';
 
@@ -146,7 +147,7 @@ export class FolderTrust implements vscode.Disposable {
 		const one: vscode.MessageItem = { title: vscode.l10n.t("Trust This Folder") };
 		const all: vscode.MessageItem = { title: vscode.l10n.t("Trust Everything in {0}", tildify(parent)) };
 		const notNow: vscode.MessageItem = { title: vscode.l10n.t("Not Now"), isCloseAffordance: true };
-		const inWindow = vscode.workspace.isTrusted && (vscode.workspace.workspaceFolders ?? []).some(each => each.uri.scheme === 'file' && isInside(folder, each.uri.fsPath));
+		const inWindow = vscode.workspace.isTrusted && (vscode.workspace.workspaceFolders ?? []).some(each => each.uri.scheme === 'file' && isInside(each.uri.fsPath, folder));
 		const detail = [
 			vscode.l10n.t("Trusting it lets the Gemini CLI load this repository's own Gemini settings, hooks and MCP servers, which can run programs on this Mac. Agents on their own branch, projects and Auto Edit need it."),
 			...inWindow ? [vscode.l10n.t("You trusted this folder in VS Code.")] : [],
@@ -175,7 +176,9 @@ export class FolderTrust implements vscode.Disposable {
 	 */
 	async set(folder: string, level: TrustLevel | undefined, subject = path.basename(folder) || folder): Promise<void> {
 		const file = this.file;
-		const worktrees = worktreesHome(folder);
+		// The worktrees folder is named after the repository's real path, as Git gives it when a worktree is made.
+		const real = await realPath(folder);
+		const worktrees = worktreesHome(real);
 		const derived = level !== 'DO_NOT_TRUST' && level ? 'TRUST_FOLDER' : undefined;
 		await setFolderTrust(file, folder, level);
 		await this.wrote(folder, level);
@@ -184,6 +187,12 @@ export class FolderTrust implements vscode.Disposable {
 		if (isRepository && (derived || rules.some(rule => path.resolve(rule.path) === worktrees))) {
 			await setFolderTrust(file, worktrees, derived);
 			await this.wrote(worktrees, derived);
+		}
+		// The folder repositories of this name shared before: its rule can't say whose it was, so it only ever goes.
+		const shared = sharedWorktreesHome(real);
+		if (isRepository && !derived && rules.some(rule => path.resolve(rule.path) === shared)) {
+			await setFolderTrust(file, shared, undefined);
+			await this.wrote(shared, undefined);
 		}
 		await this.state?.update(notNowKey, this.notNow().filter(each => each !== path.resolve(folder)));
 		this.host.log(level ? `Set ${folder} to ${level} in ${file}` : `Removed ${folder} from ${file}`);
@@ -327,11 +336,6 @@ function realPath(folder: string): Promise<string> {
 	return fs.realpath(folder).catch(() => path.resolve(folder));
 }
 
-/** Whether `folder` is `parent` or inside it. */
-function isInside(folder: string, parent: string): boolean {
-	const relative = path.relative(parent, folder);
-	return !relative.startsWith('..') && !path.isAbsolute(relative);
-}
 
 /** Whether `parent` holds a Git repository other than `repository`, looking at its first few hundred entries. */
 async function hasOtherRepositories(parent: string, repository: string): Promise<boolean> {

@@ -10,7 +10,6 @@
 // shows the count.
 
 import * as vscode from 'vscode';
-import { aliasedSetting } from '../acp/settingAlias';
 import { configSection } from './configuration';
 
 const showToastCommand = '_gemini.showToast';
@@ -68,10 +67,7 @@ export class AgentNotifier implements vscode.Disposable {
 
 type Level = 'all' | 'needsYou' | 'off';
 
-/** `gemini.notifications`, or its old boolean `gemini.notifications.enabled` (true is all, false is off) where only that is set. */
+/** `gemini.notifications`. */
 function level(): Level {
-	const config = vscode.workspace.getConfiguration(configSection);
-	const old = config.inspect<boolean>('notifications.enabled');
-	const asLevel = (value: boolean | undefined): Level | undefined => value === undefined ? undefined : value ? 'all' : 'off';
-	return aliasedSetting<Level>(config.inspect<Level>('notifications'), old && { workspaceFolderValue: asLevel(old.workspaceFolderValue), workspaceValue: asLevel(old.workspaceValue), globalValue: asLevel(old.globalValue) }, 'all');
+	return vscode.workspace.getConfiguration(configSection).get<Level>('notifications', 'all');
 }

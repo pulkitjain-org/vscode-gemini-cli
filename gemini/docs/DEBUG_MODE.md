@@ -60,7 +60,7 @@ Non-goals:
 | --- | --- |
 | The chat's **+** menu | **Debug with Gemini**, in every chat but a project coordinator's. |
 | An agent's menu in the Agents view | **Debug with Gemini** (`gemini.debug.start`). |
-| A failed or errored test in the Testing view | **Ask Gemini why** (`gemini.debug.askWhy`) on the test's context menu: the test's name and file become the bug report, and the agent is told to use the test as the reproduction. |
+| A failed or errored test in the Testing view | **Ask Gemini Why** (`gemini.debug.askWhy`) on the test's context menu: the test's name and file become the bug report, and the agent is told to use the test as the reproduction. |
 
 The commands are `gemini.debug.start`, `gemini.debug.askWhy`, `gemini.debug.stop` and `gemini.debug.showEvidence`, hidden from the Command Palette. **Debug with Gemini** asks for the bug in an input box ("Describe the bug: what you did, what you expected, what happened."), opens the agent and sends the report as its next message.
 
@@ -142,6 +142,7 @@ A point that can't be placed says why, in the tool result:
 
 - the file is outside the agent's folder, or the agent's file policy refuses it (a secret or git-ignored file);
 - for a marked line: the line is blank, the file has unsaved changes, or it is generated, minified, or a format with no comments (JSON, lockfiles);
+- for a marked line: the line does not start a statement of its own (`refusesRegionBefore`, `templates.ts`). It is the only statement of an `if`, `else` or loop without braces, where the region would become that body and the statement would always run; or it continues the line above, which ends in an operator, a comma or an open bracket, or itself starts with one; or it is an `else`, `catch` or `except` branch, or what a decorator applies to. Logpoints and breakpoints go on any line;
 - the session already has a point on that line, or another agent's point is there;
 - the user already has a breakpoint on that line (it is left alone, and the agent is told its hits are the user's);
 - a limit is reached: 20 debugger points, 12 marked lines, 8 files and 8 expressions per point.
@@ -349,11 +350,11 @@ The tracker: `registerDebugAdapterTrackerFactory('*', ...)` is registered when t
 
 Stops: a `stopped` event with `hitBreakpointIds`:
 
-- Ids are mapped back to points through `getDebugProtocolBreakpoint`. A stop at none of the agent's points (the user's breakpoint, an exception the user's filters catch, a pause the user pressed) is the user's: nothing is continued, and `debug_evidence` tells the agent the program is paused by the user.
+- Ids are mapped back to points through `getDebugProtocolBreakpoint`. A stop at none of the agent's points (the user's breakpoint, an exception the user's filters catch, a pause the user pressed) is the user's: nothing is continued, and `debug_evidence` tells the agent the program is paused by the user. That lasts until the program runs again: the adapter's `continued` event, its answer to Continue or a step (an adapter need not send the event after those), the session's end or a new run.
 - A stop at an agent's point takes a snapshot: `stackTrace` (3 frames), `scopes` of the top frame, `variables` of the locals (30 entries, two levels down, 20 children per level, 200 characters per value), each request with a 1.5-second timeout and the whole snapshot with 3 seconds. Then `continue` for that thread, unless the point holds.
 - A held stop continues by itself after 30 seconds, when the agent's turn ends, or at Clean up, whichever comes first. A program never stays paused because a model stopped answering.
 - While a point holds, `debug_inspect` evaluates with the `hover` context for plain paths, which some adapters evaluate without side effects (js-debug does), and `repl` for an approved expression.
-- After 50 snapshots of one point in a run, further hits continue at once and count as drops in the evidence. A hit in a loop would otherwise pause the program up to 3 seconds at a time.
+- The 50th snapshot of one point in a run says it is the last, and the point's breakpoint is turned off (a disabled copy takes its place, since a breakpoint cannot be changed) until the next run starts: left on, each pass of a loop would still stop the program to be continued. A hit already on its way continues at once and counts as a drop in the evidence.
 
 Focus: a stop makes the workbench reveal the stopped line, and `debug.openDebug` may open the Run and Debug view. With snapshot and continue the stop is short, but the reveal still moves the user's editor. This is an open spike (below); the fallback is a `GEMINI-FORK` edit that skips the reveal for sessions with the marker, a registration-point change of the kind the design rules allow when the API can't do the job.
 
@@ -402,7 +403,7 @@ Checks before inserting:
 
 Nothing parses the file with the line inserted, so a line inside a multi-line expression, an object literal or a JSX tree breaks the program until it is removed.
 
-Inserting: through a `WorkspaceEdit`, then a save, as the agent's own writes are, so the editor's undo and the disk agree. A save may run the user's format-on-save. The record keeps the exact inserted text and a normalised form (whitespace removed), so a region a formatter rewrapped still counts as unchanged.
+Inserting: through a `WorkspaceEdit`, then a save, as the agent's own writes are, so the editor's undo and the disk agree. A save may run the user's format-on-save. The extension API has no save that skips the formatter, so the region is read back after the save and recorded as the formatter left it (`recordAsSaved`). The comparison at Clean up leaves out whitespace, the kind of quote and a comma before a closing bracket, so a region a formatter reshapes later still counts as unchanged.
 
 Removing: `regions.ts` finds each region by its start and end markers with the nonce and point id, wherever it moved in the file.
 
@@ -512,7 +513,7 @@ Debug mode runs code in the user's program by design. The rules below keep each 
 | Another local process or web page posts fake evidence. | A 128-bit token per route, the Host check against DNS rebinding, loopback only, closed at Clean up. Fake evidence would still only be data, never instructions. |
 | The token is in a source file while the marked line exists. | It is scoped to one agent's route and dies at Clean up. The sweep finds leftovers by nonce. Nothing blocks a commit while regions exist. The leftover posts to a closed port and fails quietly. |
 | Debug code reaches production. | The regions' markers make them easy to find (`GEMINI-DEBUG`), and Clean up's summary lists anything left. |
-| A held stop blocks a server, or a lot of breakpoint hits slows the program. | Snapshot and continue by default, a 30-second cap on holds, continue at turn end and at Clean up, snapshots off after 50 hits of one point in a run. |
+| A held stop blocks a server, or a lot of breakpoint hits slows the program. | Snapshot and continue by default, a 30-second cap on holds, continue at turn end and at Clean up, the point itself off after 50 snapshots in a run. |
 | The agent's points act in the user's own debug sessions. | The environment guard in conditions for programs Debug mode launched; the attach dialog says the agent's points apply to the user's sessions too. |
 | Reading files the agent may not read. | A picked log file is a grant of one file to Debug mode's tail, never to the agent's file tools, and only lines written after the pick. |
 | Attaching to someone else's program. | 127.0.0.1 only; the first attach to each port or process asks. |

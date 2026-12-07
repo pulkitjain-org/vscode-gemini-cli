@@ -4,7 +4,10 @@
 # and the site once, with the Gemini CLI the app bundles; Real CLI runs only
 # the tests that depend on the CLI against the bundled, latest and preview
 # releases. Compile & hygiene compiles the whole fork and runs the fork's tests
-# in upstream code. Packaged builds come from gemini-release.yml.
+# in upstream code. Unit tests (macOS) runs the unit tests on the one platform
+# the app ships for, on pushes to main. Packaged builds come from gemini-release.yml.
+# The lists of files the checks read are in gemini/scripts/ci-files.sh, which
+# gemini/scripts/ci-checks.sh (the pre-push hook) reads too.
 # The full compile is skipped on pull requests that only touch GeminiCode's own
 # files (Checks covers those), and pnpm's store is restored from a cache keyed
 # on the lockfiles, so most pull requests finish in a few minutes.
@@ -33,11 +36,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      contents: read
       pull-requests: read
     outputs:
       upstream: ${{ steps.diff.outputs.upstream }}
       site: ${{ steps.diff.outputs.site }}
     steps:
+      - name: Checkout the lists of paths
+        # Only gemini/scripts: ci-files.sh holds the patterns below, which the pre-push hook's checks use too.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: gemini/scripts
+          sparse-checkout-cone-mode: true
+
       - name: Check whether upstream files changed
         id: diff
         env:
@@ -53,14 +64,14 @@ jobs:
           files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')
           echo "$files"
           # GeminiCode's own files; anything else may affect the full compile.
-          other=$(echo "$files" | grep -Ev '^(extensions/gemini/|gemini/|\.github/workflows/gemini-|[^/]*\.md$)' || true)
+          other=$(echo "$files" | grep -Ev "$(bash gemini/scripts/ci-files.sh pattern fork)" || true)
           if [ -n "$other" ]; then
             echo "upstream=true" >> "$GITHUB_OUTPUT"
           else
             echo "upstream=false" >> "$GITHUB_OUTPUT"
           fi
           # The download page, its SEO, accessibility and Lighthouse checks: only when the site or what it is built from changed.
-          if echo "$files" | grep -qE '^(gemini/site/|gemini/docs/|extensions/gemini/package\.json$|\.github/workflows/gemini-ci\.yml$)'; then
+          if echo "$files" | grep -qE "$(bash gemini/scripts/ci-files.sh pattern site)"; then
             echo "site=true" >> "$GITHUB_OUTPUT"
           else
             echo "site=false" >> "$GITHUB_OUTPUT"
@@ -137,13 +148,26 @@ jobs:
       - name: Lint fork files
         # The fork's own files beside upstream's (gemini/patches/ADDED) too, which the full compile does not lint.
         # oxlint with the rules of eslint.config.js (build/oxlint.ts); a warning fails it too.
-        run: node build/oxlint.ts extensions/gemini gemini/site build/hygiene.ts build/filters.ts build/npm/dirs.ts build/gulpfile.extensions.ts build/lib/extensions.ts $(grep '\.ts$' gemini/patches/ADDED)
+        run: |
+          targets=$(bash gemini/scripts/ci-files.sh lint)
+          node build/oxlint.ts $targets
 
       - name: Hygiene (fork files)
-        run: node build/hygiene.ts product.json .eslint-ignore build/lib/extensions.ts $(git ls-files extensions/gemini gemini .github/workflows/gemini-*.yml) $(cat gemini/patches/ADDED)
+        run: |
+          targets=$(bash gemini/scripts/ci-files.sh hygiene)
+          node build/hygiene.ts $targets
+
+      - name: Fetch the pinned upstream tag
+        # The checkout is one commit with no tags. Without the tag, the next step can only see that each patch
+        # still matches; a first edit to an upstream file, which no patch names yet, needs the tag to be seen.
+        # One commit of upstream is enough: the comparison reads trees, not history.
+        run: |
+          tag=$(node -p "require('./gemini/upstream.json').tag")
+          git fetch --no-tags --depth 1 https://github.com/microsoft/vscode.git "refs/tags/$tag:refs/tags/$tag"
 
       - name: Patch series matches HEAD
         # The fork's edits to upstream files, as patches over the pinned tag; an edit made without regenerating them, or an upstream code file edited without a GEMINI-FORK marker, fails here.
+        # In CI the script fails when the tag is missing, so the comparison cannot be skipped unseen.
         run: gemini/scripts/upstream-series.sh check
 
       - name: The fork's tests of its build script edits
@@ -172,11 +196,14 @@ jobs:
           node gemini/site/check-a11y.mts "$RUNNER_TEMP/site"
           node gemini/site/check-lighthouse.mts "$RUNNER_TEMP/site"
 
-      - name: Type check the extension, tests and webview
+      - name: Type check the extension, tests, webview and scripts
+        # The scripts: the bundlers, extensions/gemini/scripts (the CLI bundler a release runs among them),
+        # the site's build and checks, and the third-party notices (tsconfig.scripts.json).
         run: |
           pnpm -C extensions/gemini exec tsc -p tsconfig.json --noEmit
           pnpm -C extensions/gemini run typecheck-tests
           pnpm -C extensions/gemini exec tsc -p webview-src/tsconfig.json
+          pnpm -C extensions/gemini run typecheck-scripts
 
       - name: Bundle extension and webview
         run: |
@@ -201,14 +228,61 @@ jobs:
         # The real-CLI tests default to the bundled copy (test/realCli.ts), and fail rather than skip without one in CI.
         run: pnpm -C extensions/gemini test
 
+      - name: knip.json matches the bundlers' entries
+        # knip-config.mts writes knip.json from the entry maps of esbuild.mts and esbuild.webview.mts; a chunk
+        # added to a build without running it leaves the report below blind to that chunk, and fails here.
+        run: |
+          node extensions/gemini/scripts/knip-config.mts
+          git diff --exit-code extensions/gemini/knip.json || { echo "::error::knip.json is out of step with the bundlers' entries: run node extensions/gemini/scripts/knip-config.mts and commit it"; exit 1; }
+
       - name: Unused exports and files (report only)
         # knip lists exports nothing imports and files nothing reaches; it does not fail the job.
         continue-on-error: true
         working-directory: extensions/gemini
+        run: npx --yes knip@6.41.0 --no-exit-code --reporter compact --include files,exports,types
+
+  unit-macos:
+    name: Unit tests (macOS)
+    # The app ships for macOS only, and the slowest tests are the ones where it differs from the Linux runner:
+    # git, paths (/var is a link, names differ only by case) and file watching. On pushes to main and manual
+    # runs, not on pull requests: a macOS runner costs ten times a Linux one, and Checks runs the same tests there.
+    if: github.event_name != 'pull_request'
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        # The version the root package.json pins (packageManager); before Node.js, whose setup caches pnpm's store.
+        uses: ./.github/actions/setup-pnpm
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            extensions/gemini/pnpm-lock.yaml
+
+      - name: Install the bundlers' shared tooling and the extension's dependencies
+        # The bundles are built first, as for Checks: the size budgets and the chunk checks read them.
         run: |
-          node extensions/gemini/scripts/knip-config.mts
-          git diff --exit-code extensions/gemini/knip.json || { echo "::error::knip.json is out of step with the bundlers' entries: run node extensions/gemini/scripts/knip-config.mts and commit it"; exit 1; }
-          npx --yes knip@6.41.0 --no-exit-code --reporter compact --include files,exports,types
+          pnpm install --frozen-lockfile --ignore-scripts --filter . --filter vscode-extensions
+          pnpm -C extensions/gemini install --frozen-lockfile
+
+      - name: Bundle extension and webview
+        run: |
+          node extensions/gemini/esbuild.mts
+          node extensions/gemini/esbuild.webview.mts
+
+      - name: Unit tests
+        # Without the real-CLI tests, which Checks and Real CLI run: they need the bundled CLI, and fail without one in CI.
+        working-directory: extensions/gemini
+        env:
+          GEMINI_NO_REAL_CLI: '1'
+        run: pnpm exec vitest run
 
   real-cli:
     name: Real CLI (${{ matrix.gemini-cli }})
@@ -376,12 +450,16 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: The fork's tests in upstream code
-        # The agents' browser file policy (AGENTS.md, "The agents' browser") and the Gemini extension's enablement.
+        # The agents' browser file policy (AGENTS.md, "The agents' browser"), the Markdown comment store and the Gemini extension's enablement.
         # scripts/test.sh runs Electron's unit test runner; each --run loads one compiled test file from out/.
         timeout-minutes: 15
         env:
           VSCODE_SKIP_PRELAUNCH: '1'
         run: |
-          xvfb-run -a ./scripts/test.sh \
-            --run src/vs/platform/browserView/test/electron-main/geminiAgentFiles.test.ts \
-            --run src/vs/workbench/services/extensionManagement/test/browser/extensionEnablementService.test.ts
+          # Every test the fork adds or edits under src/, read from gemini/patches: a new one needs no line here.
+          tests=$(gemini/scripts/upstream-series.sh tests)
+          test -n "$tests" || { echo "::error::gemini/scripts/upstream-series.sh tests listed no test"; exit 1; }
+          echo "$tests"
+          runs=()
+          for test in $tests; do runs+=(--run "$test"); done
+          xvfb-run -a ./scripts/test.sh "${runs[@]}"

@@ -39,6 +39,29 @@ let shared: { readonly menu: Menu; rows: readonly { readonly name: string; reado
 /** The Try chevron's menu, one for every card. */
 let tryMenu: TryChoiceMenu | undefined;
 
+/** How long each working thread has run, by the element that shows it: the card is only drawn again when the thread changes, and its time must not stand still meanwhile. */
+const running = new Map<HTMLElement, () => string>();
+let clock: ReturnType<typeof setInterval> | undefined;
+/** Minutes are what the time shows, so twice a minute keeps it right. */
+const clockMs = 30_000;
+
+function keepTime(node: HTMLElement, text: () => string): void {
+	running.set(node, text);
+	clock ??= setInterval(() => {
+		for (const [shown, now] of running) {
+			if (shown.isConnected) {
+				shown.textContent = now();
+			} else {
+				running.delete(shown);
+			}
+		}
+		if (!running.size) {
+			clearInterval(clock);
+			clock = undefined;
+		}
+	}, clockMs);
+}
+
 /** Draws `item` into `card`, replacing what it held. */
 export function renderThreadCard(item: ThreadCard, d: ThreadCardDeps, card: HTMLElement): void {
 	const p = d.strings;
@@ -68,9 +91,13 @@ export function renderThreadCard(item: ThreadCard, d: ThreadCardDeps, card: HTML
 	if (!repos.length && item.changes?.files) {
 		meta.append(d.counts(item.changes.added, item.changes.removed));
 	}
-	const extra = [item.track ? d.format(p.track, item.track) : undefined, d.formatDuration(Date.now() - item.startedAt)].filter(Boolean).join(' · ');
-	meta.append(d.el('span', 'thread-meta-end', extra));
+	const extra = () => [item.track ? d.format(p.track, item.track) : undefined, d.formatDuration(Date.now() - item.startedAt)].filter(Boolean).join(' · ');
+	const end = d.el('span', 'thread-meta-end', extra());
+	meta.append(end);
 	card.append(meta);
+	if (item.state === 'working') {
+		keepTime(end, extra);
+	}
 
 	const tryFlow = item.tryChoice !== 'merge';
 	const hasWork = !!item.tried || !!item.changes?.files || repos.some(repo => repo.files);

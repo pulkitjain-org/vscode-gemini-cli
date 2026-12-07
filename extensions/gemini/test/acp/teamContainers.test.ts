@@ -232,6 +232,51 @@ describe('the team\'s servers as children', () => {
 		});
 	});
 
+	it('leaves a write the child server did not answer in time as unsure, never failed, and does not send it another way', async () => {
+		const jira = await fakeJira();
+		const { server, calls } = await child('jira', { tools: { jira_add_comment: { json: { id: '1' }, delayMs: 2000 } } }, { callTimeoutMs: 200 });
+		const ctx = await context({ jira: server, jiraSite: jira.url });
+		const result = await teamWrite(ctx, { caller: 'ui', folder: '/work/acme-checkout' }, 'jira_comment', { key: 'ACME-412', text: 'Checked.' });
+		const audit = await ctx.audit!.read();
+		expect({ result, sent: (await calls()).length, direct: jira.requests, phases: audit.map(entry => entry.phase), unfinished: (await ctx.audit!.unfinished()).length }).toEqual({
+			result: { ok: false, unsure: true, text: 'The jira server didn\'t answer jira_add_comment within 0 seconds. It may still have gone through: check before trying again.' },
+			// The intent stays open, with neither a result nor a failure, so Home lists it for the user to check.
+			sent: 1, direct: [], phases: ['intent'], unfinished: 1,
+		});
+	});
+
+	it('does not attach a file again when the comment it was for failed and is sent once more', async () => {
+		const requests: string[] = [];
+		let commentStatus = 500;
+		const server = http.createServer((req, res) => {
+			req.resume();
+			req.on('end', () => {
+				requests.push(`${req.method} ${req.url}`);
+				const attachments = req.url?.endsWith('/attachments');
+				res.writeHead(attachments ? 200 : commentStatus, { 'Content-Type': 'application/json' });
+				res.end(JSON.stringify(attachments ? [{ id: 10001, filename: 'cart.log', content: 'https://jira.example/a/10001' }] : { id: '5151' }));
+			});
+		});
+		await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+		servers.push(server);
+		const folder = await tempDir();
+		const file = path.join(folder, 'cart.log');
+		await fs.writeFile(file, 'total: 12.30');
+		const ctx = { ...await context({ jiraSite: `http://127.0.0.1:${(server.address() as AddressInfo).port}` }), uploads: new Map() };
+		const args = { key: 'ACME-412', markdown: 'See the log', files: [file], document: markdownToAdf('See the log', []) };
+		const first = await teamWrite(ctx, { caller: 'ui', folder }, 'jira_rich_comment', args);
+		commentStatus = 201;
+		const again = await teamWrite(ctx, { caller: 'ui', folder }, 'jira_rich_comment', args);
+		// Posted: the same file in a new comment is attached again.
+		const later = await teamWrite(ctx, { caller: 'ui', folder }, 'jira_rich_comment', args);
+		expect({ first: first.ok, again, later: later.ok, requests: requests.map(r => r.replace('/rest/api/3/issue/ACME-412/', '')) }).toEqual({
+			first: false,
+			again: { ok: true, text: 'Commented on ACME-412, with 1 attached file.', remote: 'comment 5151 · attachment 10001' },
+			later: true,
+			requests: ['POST attachments', 'POST comment', 'POST comment', 'POST attachments', 'POST comment'],
+		});
+	});
+
 	it('goes through the in-process connector when the container can\'t start, and says so', async () => {
 		const jira = await fakeJira();
 		const { server } = await child('jira', { exitCode: 125, tools: {} });

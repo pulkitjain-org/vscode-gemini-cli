@@ -774,10 +774,18 @@ function drawLoads(view: SettingsPageView): void {
 	}
 }
 
+/** What the lists under "What your agents load" were last drawn from. */
+let drawnLoads = '';
+
 function render(view: SettingsPageView): void {
 	frame ??= buildFrame();
 	patchSettings(view.settings);
-	drawLoads(view);
+	// A changed setting sends the whole view again: the lists are drawn again only when something in them changed.
+	const from = JSON.stringify({ ...view, settings: undefined });
+	if (from !== drawnLoads) {
+		drawnLoads = from;
+		drawLoads(view);
+	}
 }
 
 start(message => {

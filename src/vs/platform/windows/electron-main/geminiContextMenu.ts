@@ -23,6 +23,8 @@ export interface IGeminiContextMenuEntry extends IGeminiContextMenuItem {
 
 interface IPendingMenu {
 	readonly win: electron.BrowserWindow;
+	/** The workbench that draws the menu: the window's own, or for a floating window the one that opened it. */
+	readonly workbench: electron.WebContents;
 	readonly target: electron.WebContents;
 	readonly x: number;
 	readonly y: number;
@@ -36,7 +38,7 @@ let listening = false;
 
 function onClosed(event: electron.IpcMainEvent, id: unknown, picked: unknown): void {
 	const menu = typeof id === 'number' ? pending.get(id) : undefined;
-	if (!menu || menu.win.isDestroyed() || menu.win.webContents !== event.sender) {
+	if (!menu || menu.win.isDestroyed() || menu.workbench !== event.sender) {
 		return;
 	}
 	pending.delete(id as number);
@@ -117,9 +119,11 @@ export function geminiContextMenuEntries(menu: electron.Menu, webContents: elect
  * Shows `entries` at `x`, `y` (window coordinates, device-independent pixels)
  * in `win`'s workbench, for a right-click in `target`: the window's own
  * webContents or a page shown in it. `onClose` runs when the menu closes,
- * before the picked entry runs.
+ * before the picked entry runs. `workbench` is the workbench that draws `win`
+ * when that is not `win`'s own: a floating window is drawn by the window that
+ * opened it, which shows the menu in whichever of its windows has the focus.
  */
-export function showGeminiContextMenu(win: electron.BrowserWindow, target: electron.WebContents, x: number, y: number, entries: readonly IGeminiContextMenuEntry[], onClose?: () => void): void {
+export function showGeminiContextMenu(win: electron.BrowserWindow, target: electron.WebContents, x: number, y: number, entries: readonly IGeminiContextMenuEntry[], onClose?: () => void, workbench: electron.WebContents = win.webContents): void {
 	if (!listening) {
 		listening = true;
 		validatedIpcMain.on(GeminiContextMenuClosedChannel, onClosed);
@@ -136,7 +140,12 @@ export function showGeminiContextMenu(win: electron.BrowserWindow, target: elect
 	const id = ++lastId;
 	x = Math.round(x);
 	y = Math.round(y);
-	pending.set(id, { win, target, x, y, entries, onClose });
+	pending.set(id, { win, workbench, target, x, y, entries, onClose });
 	const items = entries.map(({ label, enabled, separator, commandId }): IGeminiContextMenuItem => ({ label, enabled, separator, commandId }));
-	win.webContents.send(GeminiShowContextMenuChannel, { id, x, y, items });
+	if (workbench.isDestroyed()) {
+		pending.delete(id);
+		onClose?.();
+		return;
+	}
+	workbench.send(GeminiShowContextMenuChannel, { id, x, y, items });
 }

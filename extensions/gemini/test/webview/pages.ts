@@ -167,8 +167,9 @@ export async function showPlanReviewPage(): Promise<void> {
 
 /** Home's page, as `AgentHome` draws it; start `webview-src/home` after it. */
 export async function showHomePage(): Promise<void> {
-	const home = await hostExport<{ prototype: { html(webview: unknown, media: string): string } }>('src/host/agentHome.ts', 'AgentHome');
-	showPage(home.prototype.html(fakeWebview, 'media'));
+	// The page's HTML is built by a static method, so Home can show before its instance has what the rest needs.
+	const home = await hostExport<{ html?(webview: unknown, media: string): string; prototype: { html?(webview: unknown, media: string): string } }>('src/host/agentHome.ts', 'AgentHome');
+	showPage((home.html ?? home.prototype.html)!.call(home, fakeWebview, 'media'));
 }
 
 /** Agents layout's Changes panel, as `ChangesPanel` draws it; start `webview-src/changes` after it. */

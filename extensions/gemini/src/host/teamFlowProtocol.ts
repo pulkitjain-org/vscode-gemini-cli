@@ -177,6 +177,8 @@ export interface ReviewView {
 	/** Open threads, and those Gemini or the user replied to. */
 	readonly threads: readonly ReviewThreadView[];
 	readonly resolvedThreads: number;
+	/** The threads could not be read, as a sentence: shown with Retry where the threads go, above any read before. */
+	readonly threadsError?: string;
 	/** Bumped when the host replaces the draft, so the page takes its text over what the user typed. */
 	readonly rev: number;
 	/** `retry`: the row couldn't be read, so it counts as pending until Retry reads it again. */
@@ -350,6 +352,16 @@ export interface TeamFlowStrings {
 	/** `{0}` files shown of `{1}`. */
 	readonly moreFiles: string;
 	readonly retry: string;
+	/** A tick box's name: "Include {0}", with the finding's title or place. */
+	readonly includeNamed: string;
+	/** A drafted reply's tick box: "Include the reply to {0}", with the thread's first author. */
+	readonly includeReplyTo: string;
+	/** The names of a finding's comment and suggestion fields, for screen readers. */
+	readonly commentField: string;
+	readonly suggestionField: string;
+	/** Unfolds and folds a long comment. */
+	readonly showMore: string;
+	readonly showLess: string;
 	readonly removeReviewer: string;
 	readonly keepReviewer: string;
 	readonly files: string;
@@ -389,8 +401,12 @@ export interface TeamFlowStrings {
 export interface ChangesTeamView {
 	readonly openMr?: string;
 	readonly runChecks?: string;
+	/** The last read of GitLab failed: a banner saying so, with `detail`, the error, as its tooltip and `refresh`, the button that reads again. */
+	readonly notice?: { readonly text: string; readonly detail: string; readonly refresh: string };
 	readonly mr?: {
 		readonly iid: number;
+		/** What is shown was read before a read that failed: its pills and checks lose their colour. */
+		readonly stale?: boolean;
 		/** "!321 Gift message at checkout" */
 		readonly heading: string;
 		/** "→ release/2026.11" */
@@ -417,7 +433,7 @@ export interface ChangesTeamView {
 		/** The merge checks GitLab reports, read live, the options, the request it will make, and the Merge button, on only when every check holds. */
 		readonly merge?: {
 			readonly heading: string;
-			/** "read live 12 s ago" */
+			/** "read live 12 s ago"; empty while stale. */
 			readonly readAt: string;
 			/**
 			 * pending: waiting on GitLab, such as a pipeline still running. `retry`, the button's label, when

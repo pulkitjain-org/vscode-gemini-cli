@@ -133,7 +133,12 @@ export interface TrackerSink {
 	exited(exitCode: number | undefined): void;
 	/** The debug session ended (the adapter's `terminated`). */
 	terminated(): void;
+	/** The program runs again after a stop: the adapter said so, or answered a request that resumes it. */
+	resumed?(): void;
 }
+
+/** The requests whose answer means the program runs again. */
+const resumingRequests = new Set(['continue', 'next', 'stepIn', 'stepOut', 'stepBack', 'reverseContinue', 'restartFrame', 'goto']);
 
 export interface StoppedEvent {
 	readonly reason: string;
@@ -146,8 +151,9 @@ export interface StoppedEvent {
 /**
  * What the tracker does with each message of one tracked debug session:
  * almost nothing. A message that is not an event is skipped by its first
- * property read; plain output goes to the capped tail without parsing; only
- * a line with `@@gc:` is handed on.
+ * property read, but for the answer to a request that resumes the program;
+ * plain output goes to the capped tail without parsing; only a line with
+ * `@@gc:` is handed on.
  */
 export class SessionTracker {
 
@@ -158,11 +164,23 @@ export class SessionTracker {
 	constructor(private readonly sink: TrackerSink) { }
 
 	onMessage(message: unknown): void {
-		if ((message as { readonly type?: unknown } | undefined)?.type !== 'event') {
+		const type = (message as { readonly type?: unknown } | undefined)?.type;
+		if (type === 'response') {
+			// An adapter need not send `continued` after a request that resumes: the answer to Continue or a step says it.
+			const { command, success } = message as { readonly command?: unknown; readonly success?: unknown };
+			if (typeof command === 'string' && resumingRequests.has(command) && success !== false) {
+				this.sink.resumed?.();
+			}
+			return;
+		}
+		if (type !== 'event') {
 			return;
 		}
 		const { event, body } = message as { readonly event?: unknown; readonly body?: unknown };
 		switch (event) {
+			case 'continued':
+				this.sink.resumed?.();
+				return;
 			case 'output':
 				this.output(body);
 				return;
@@ -412,9 +430,10 @@ export class Holds {
 export type StopOutcome =
 	/** At none of the agent's points: the user's stop; nothing is continued. */
 	| { readonly kind: 'user' }
-	| { readonly kind: 'snapshot'; readonly point: string; readonly text: string }
-	| { readonly kind: 'held'; readonly point: string; readonly stop: string; readonly text: string }
-	/** Over the snapshot cap: counted and continued. */
+	/** `last`: the point's last snapshot of this run, after which it should stop the program no more. */
+	| { readonly kind: 'snapshot'; readonly point: string; readonly text: string; readonly last?: true }
+	| { readonly kind: 'held'; readonly point: string; readonly stop: string; readonly text: string; readonly last?: true }
+	/** Over the snapshot cap (a hit already on its way when the point was turned off): counted and continued. */
 	| { readonly kind: 'counted'; readonly point: string };
 
 export interface StopContext {
@@ -459,15 +478,17 @@ export async function handleStop(stop: StoppedEvent, context: StopContext): Prom
 		resume();
 		return { kind: 'counted', point: point.id };
 	}
+	// Read before the snapshot's awaits, during which the count can move.
+	const last = context.snapshots(point.id) + 1 >= bridgeLimits.snapshotsPerRun;
 	const snapshot = await takeSnapshot(context.request, threadId, context.now, context.timers);
-	const text = formatSnapshot(snapshot);
+	const text = last ? `${formatSnapshot(snapshot)}\n(Snapshot ${bridgeLimits.snapshotsPerRun} of this point in this run, the most kept: the point is off until the next run, so the program is not stopped on every pass.)` : formatSnapshot(snapshot);
 	if (point.hold) {
 		const id = context.stopId();
 		context.holds.hold(id, point.id, threadId, resume);
-		return { kind: 'held', point: point.id, stop: id, text };
+		return { kind: 'held', point: point.id, stop: id, text, ...last ? { last } : {} };
 	}
 	resume();
-	return { kind: 'snapshot', point: point.id, text };
+	return { kind: 'snapshot', point: point.id, text, ...last ? { last } : {} };
 }
 
 /** What a held stop's `debug_inspect` evaluates: `hover` for plain paths, `repl` for an approved expression. */

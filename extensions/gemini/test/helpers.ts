@@ -5,9 +5,10 @@
 
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
-import { afterEach } from 'vitest';
+import { afterAll, afterEach, beforeAll } from 'vitest';
 import type { AgentCommand } from '../src/acp/agentProcess';
 import type { FakeAgentScript } from './fake-agent/fakeAgent';
 
@@ -76,4 +77,32 @@ export function tempRepo(files: Readonly<Record<string, string>> = { 'README.md'
 	gitIn(root, 'add', '-A');
 	gitIn(root, 'commit', '-q', '-m', 'Initial');
 	return { root, run: (...args) => gitIn(root, ...args) };
+}
+
+/**
+ * A repository `make` builds once for the test file (its files and first commits), and a function that copies
+ * it to where a test wants one. A copy costs one recursive copy and one git process where making the
+ * repository costs a git process per step, and the tests that make one per test are the slowest there are.
+ * Call it at the top of a test file; the template is made before the file's first test and removed after its last.
+ */
+export function templateRepo(make: (folder: string) => Promise<void>): (folder: string) => Promise<void> {
+	let template: string | undefined;
+	beforeAll(async () => {
+		template = await mkdtemp(path.join(tmpdir(), 'template-'));
+		await make(template);
+	});
+	afterAll(async () => {
+		if (template) {
+			await rm(template, { recursive: true, force: true });
+		}
+	});
+	return async folder => {
+		if (!template) {
+			throw new Error('The template is made before the file\'s first test: copy it in a test or a beforeEach.');
+		}
+		await cp(template, folder, { recursive: true });
+		// The copied files are new to the index, which holds the template's times: read them again, so the
+		// copy starts as the repository git made did, with nothing that looks changed.
+		gitIn(folder, 'update-index', '-q', '--refresh');
+	};
 }

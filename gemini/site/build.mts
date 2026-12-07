@@ -513,6 +513,16 @@ const clipDates: Readonly<Record<string, string>> = {
 	'showcase-work': '2026-11-06',
 };
 
+/** A feature page's link preview image, named for its slug; a page added without one fails the build here. */
+function ogImageOf(slug: string): keyof typeof ogImages {
+	const name = `${slug}.jpg`;
+	if (!Object.hasOwn(ogImages, name)) {
+		throw new Error(`No link preview image ${name} in ogImages`);
+	}
+	return name as keyof typeof ogImages;
+}
+
+
 /** A clip's length in whole seconds, from its MP4's movie header (the mvhd box). */
 function clipSeconds(file: string): number | undefined {
 	const data = fs.readFileSync(file);
@@ -1407,7 +1417,7 @@ function writeFeatures(outDir: string, latest: LatestRelease, repo: string, medi
 		fs.writeFileSync(path.join(dir, `${page.slug}.html`), layout(`${page.name} · GeminiCode`, renderFeature(page, '../', media, icon('arrow-right')), c, 'feature', '../', {
 			path: at,
 			description: page.description,
-			image: `${page.slug}.jpg`,
+			image: ogImageOf(page.slug),
 			schema: [
 				{ '@type': 'WebPage', name: `${page.name} · GeminiCode`, description: page.description, url: `${c.siteUrl}${at}`, isPartOf: website(c) },
 				breadcrumbs(c, [[page.name, at]]),

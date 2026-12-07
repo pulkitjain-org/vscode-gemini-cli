@@ -21,6 +21,14 @@ const states = new Map<string, RunState>();
 /** Each shell block's text and language. */
 const blocks = new WeakMap<HTMLElement, { readonly text: string; readonly language: string }>();
 
+/**
+ * Forgets how every command ended, as the page is given a whole chat to show: the results are kept by
+ * a block's text, and the next chat's `npm test` is not the one that passed in the last.
+ */
+export function clearRunStates(): void {
+	states.clear();
+}
+
 /** Whether the chat's agent has a folder to open a terminal in. */
 export function hasTerminal(): boolean {
 	return view.places.length > 0;
@@ -85,9 +93,12 @@ function createMenu(): Menu {
 		anchor: el('button'),
 		label: strings.run.more,
 		tip: setTip,
+		// Under its chevron, or over it near the bottom of the view, as the thread cards' menus are.
 		onOpen: () => {
 			const box = menuBlock!.anchor.getBoundingClientRect();
-			element.style.top = `${box.bottom + 4}px`;
+			const below = innerHeight - box.bottom > 200;
+			element.style.top = below ? `${box.bottom + 4}px` : 'auto';
+			element.style.bottom = below ? 'auto' : `${innerHeight - box.top + 4}px`;
 			element.style.right = `${Math.max(8, innerWidth - box.right)}px`;
 		},
 		sections: () => {

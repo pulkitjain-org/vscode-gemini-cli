@@ -24,6 +24,8 @@ import * as path from 'node:path';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
 const axeSource = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+/** The page's window once axe's script is added to it. */
+interface AxeWindow { readonly axe: { run(context: unknown, options: unknown): Promise<unknown> } }
 const rules = { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'] } };
 
 const [site, ...named] = process.argv.slice(2);
@@ -36,7 +38,7 @@ const folder = (name: string) => existsSync(path.join(site, name)) ? readdirSync
 const moved = (page: string) => readFileSync(path.join(site, page), 'utf8').includes('http-equiv="refresh"');
 const pages = named.length ? named : ['index.html', 'notes.html', '404.html', ...folder('notes'), ...folder('features'), ...folder('docs')].filter(page => existsSync(path.join(site, page)) && !moved(page));
 
-const candidates = [process.env.CHROMIUM, process.env.CHROME_PATH, '/opt/pw-browsers/chromium', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].filter(Boolean);
+const candidates = [process.env.CHROMIUM, process.env.CHROME_PATH, '/opt/pw-browsers/chromium', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].filter((candidate): candidate is string => !!candidate);
 const executablePath = candidates.find(p => existsSync(p));
 const browser = await chromium.launch({ executablePath, args: ['--no-sandbox'] });
 let bad = 0;
@@ -51,14 +53,14 @@ for (const page of pages) {
 	const tab = await browser.newPage();
 	await tab.goto(`file://${path.resolve(site, page)}`);
 	await tab.addScriptTag({ content: axeSource });
-	report(page, await tab.evaluate(options => window.axe.run(document, options), rules));
+	report(page, await tab.evaluate((options: unknown) => (window as unknown as AxeWindow).axe.run(document, options), rules));
 	// The viewer's buttons and its dialog, open on the page's first screenshot.
 	await tab.addScriptTag({ content: readFileSync(path.join(site, 'page.js'), 'utf8'), type: 'module' });
 	if (await tab.locator('.zoom').count()) {
 		await tab.locator('.zoom').first().click({ force: true });
 		await tab.waitForSelector('dialog.viewer[open]');
 		await tab.waitForTimeout(300);
-		report(`${page}, viewer open`, await tab.evaluate(options => window.axe.run({ include: [['.zoom'], ['dialog.viewer']] }, options), rules));
+		report(`${page}, viewer open`, await tab.evaluate((options: unknown) => (window as unknown as AxeWindow).axe.run({ include: [['.zoom'], ['dialog.viewer']] }, options), rules));
 	}
 	await tab.close();
 }

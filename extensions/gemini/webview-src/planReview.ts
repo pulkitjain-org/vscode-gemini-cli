@@ -162,8 +162,8 @@ function pill(tone: string, text: string): HTMLElement {
 function banner(v: PlanView): HTMLElement[] {
 	const nodes: HTMLElement[] = [];
 	if (error) {
-		const node = el('div', 'plan-banner error');
-		node.append(el('span', 'plan-banner-text', error));
+		const node = el('div', 'banner plan-banner error');
+		node.append(el('span', 'banner-text', error));
 		if (errorText !== undefined) {
 			const kept = errorText;
 			const area = el('textarea', 'plan-kept');
@@ -175,13 +175,13 @@ function banner(v: PlanView): HTMLElement[] {
 		nodes.push(node);
 	}
 	if (v.revising) {
-		const node = el('div', 'plan-banner');
+		const node = el('div', 'banner plan-banner');
 		node.append(el('span', 'plan-spin'), el('span', undefined, strings.revising));
 		nodes.push(node);
 	} else if (v.comments.some(comment => comment.sentAt)) {
-		const node = el('div', 'plan-banner ok');
+		const node = el('div', 'banner plan-banner ok');
 		const text = v.changed.length === 1 ? strings.revisedOne : v.changed.length ? format(strings.revisedMany, v.changed.length) : strings.revisedNone;
-		node.append(icon('check'), el('span', 'plan-banner-text', text),
+		node.append(icon('check'), el('span', 'banner-text', text),
 			button('secondary', strings.showChanges, () => post({ type: 'showChanges' })),
 			button('secondary', strings.clearSent, () => post({ type: 'clearSent' })));
 		nodes.push(node);

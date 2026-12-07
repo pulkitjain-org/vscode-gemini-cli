@@ -5,12 +5,13 @@
 # resources) are not patches: they apply to any base and are copied as they are.
 #
 #   gemini/scripts/upstream-series.sh regenerate         # rewrite gemini/patches from the working tree against the pinned tag
-#   gemini/scripts/upstream-series.sh check              # fail if a patch no longer matches the working tree, or an edit has no marker (no tag needed)
+#   gemini/scripts/upstream-series.sh check              # fail if a patch no longer matches the working tree, an upstream file is edited with no patch (needs the tag; required in CI), or an edit has no marker
 #   gemini/scripts/upstream-series.sh markers            # only the marker check: every upstream code file the series edits names GEMINI-FORK
 #   gemini/scripts/upstream-series.sh apply <tag>        # in a checkout of <tag>: apply the series and copy the fork's files from <from>
 #   gemini/scripts/upstream-series.sh rehearse           # the move's own steps, tried on the pinned tag in a scratch worktree: the result must be HEAD
 #   gemini/scripts/upstream-series.sh prune              # remove upstream's GitHub automation (after merging a tag by hand)
 #   gemini/scripts/upstream-series.sh files              # list the upstream files the fork modifies
+#   gemini/scripts/upstream-series.sh tests              # list the fork's tests in upstream code (src/**/*.test.ts it adds or edits), for upstream's runner
 #
 # `apply` takes the branch to copy fork-only files from in FROM (default: main).
 # A checkout of a bare upstream tag has no gemini/ folder, so this script is not
@@ -128,8 +129,18 @@ case "${1:-}" in
 				status=1
 			fi
 		done
-		# A modified upstream file with no patch is also stale, when the tag is here to tell.
-		if git rev-parse --verify --quiet "refs/tags/$pin^{commit}" >/dev/null; then
+		# A modified upstream file with no patch is also stale. Only the tag can tell: the patches
+		# above say nothing of a file none of them names. A clone without the tag skips this with a
+		# note; CI (or GEMINI_REQUIRE_TAG=1) fails instead, since there a skipped comparison would
+		# pass a first edit to an upstream file, and the next upstream move would drop it.
+		if ! git rev-parse --verify --quiet "refs/tags/$pin^{commit}" >/dev/null; then
+			if [[ -n "${CI:-}" || "${GEMINI_REQUIRE_TAG:-}" == 1 ]]; then
+				echo "Tag $pin is not here, so an upstream file edited without a patch cannot be seen. Fetch it: git fetch --no-tags --depth 1 https://github.com/microsoft/vscode.git refs/tags/$pin:refs/tags/$pin" >&2
+				status=1
+			else
+				echo "Tag $pin is not here: not checked for upstream files edited without a patch. Fetch it: git fetch --no-tags --depth 1 https://github.com/microsoft/vscode.git refs/tags/$pin:refs/tags/$pin" >&2
+			fi
+		else
 			tmp=$(mktemp -d)
 			write_series "$pin" "$tmp/patches"
 			if ! diff -rq "$tmp/patches" "$patches" >/dev/null; then
@@ -155,6 +166,10 @@ case "${1:-}" in
 		;;
 	prune)
 		prune_automation
+		;;
+	tests)
+		# Added tests from the list of added files, edited ones from the patches: no tag needed.
+		{ cat "$patches/ADDED"; series_files; } | grep -E '^src/.*\.test\.ts$' | sort -u
 		;;
 	markers)
 		check_markers
@@ -225,7 +240,7 @@ case "${1:-}" in
 		echo "The move's steps on $pin give HEAD."
 		;;
 	*)
-		sed -n '2,24p' "$0"
+		sed -n '2,25p' "$0"
 		exit 2
 		;;
 esac

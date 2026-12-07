@@ -34,12 +34,18 @@ export async function sessionFolder(cwd: string, id: string, home = cliHome()): 
 
 /** What copies of sessions' folders are named, in the system's temporary folder. */
 const keptPrefix = 'geminicode-session-';
+/** In a copy: the session's files, and the folder they came from. */
+const keptFiles = 'files';
+/** Two lines: the process that made the copy, and the folder it is of. */
+const keptTarget = 'target';
 
 /**
  * Copies session `id`'s folder aside, to put back with the function this
  * resolves with once `session/load` has answered: it adds the files the load
  * removed and leaves alone any the CLI wrote since. A file that can't be
- * copied doesn't cost the rest.
+ * copied doesn't cost the rest. The copy names the folder it came from, so
+ * one the extension host died before putting back still can be
+ * (`removeKeptSessionFolders`).
  */
 export async function keepSessionFolder(cwd: string, id: string, home = cliHome()): Promise<() => Promise<void>> {
 	const folder = await sessionFolder(cwd, id, home).catch(() => undefined);
@@ -48,9 +54,10 @@ export async function keepSessionFolder(cwd: string, id: string, home = cliHome(
 		return async () => undefined;
 	}
 	const kept = await fs.mkdtemp(path.join(os.tmpdir(), keptPrefix));
-	await copyWhatCan(folder, kept);
+	await copyWhatCan(folder, path.join(kept, keptFiles));
+	await fs.writeFile(path.join(kept, keptTarget), `${process.pid}\n${folder}`);
 	return async () => {
-		await fs.cp(kept, folder, { recursive: true, force: false }).catch(() => undefined);
+		await fs.cp(path.join(kept, keptFiles), folder, { recursive: true, force: false }).catch(() => undefined);
 		await fs.rm(kept, { recursive: true, force: true }).catch(() => undefined);
 	};
 }
@@ -67,19 +74,46 @@ async function copyWhatCan(from: string, to: string): Promise<void> {
 }
 
 /**
- * Removes copies `keepSessionFolder` left in `tmp` more than `maxAgeMs` ago,
- * as when the extension host died during a load; resolves with how many went.
+ * Deals with the copies `keepSessionFolder` left in `tmp` when the extension
+ * host died during a load: those whose process is gone, and any older than
+ * `maxAgeMs` (a load takes seconds). Each is put back where it came from
+ * first (only the files missing there, and only into a session's folder
+ * under `home`), then removed. Resolves with how many went.
  */
-export async function removeKeptSessionFolders(tmp = os.tmpdir(), now = Date.now(), maxAgeMs = 24 * 60 * 60 * 1000): Promise<number> {
+export async function removeKeptSessionFolders(tmp = os.tmpdir(), now = Date.now(), maxAgeMs = 24 * 60 * 60 * 1000, home = cliHome()): Promise<number> {
 	const names = (await fs.readdir(tmp).catch(() => [] as string[])).filter(name => name.startsWith(keptPrefix));
+	const sessions = path.join(home, 'tmp') + path.sep;
+	const uid = process.getuid?.();
 	let removed = 0;
 	for (const name of names) {
 		const folder = path.join(tmp, name);
-		const stat = await fs.stat(folder).catch(() => undefined);
-		if (stat?.isDirectory() && now - stat.mtimeMs > maxAgeMs) {
-			await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
-			removed++;
+		const stat = await fs.lstat(folder).catch(() => undefined);
+		if (!stat?.isDirectory()) {
+			continue;
 		}
+		// Only a copy this user made is put back: the temporary folder may be shared.
+		const [pid, target] = uid === undefined || stat.uid === uid ? (await fs.readFile(path.join(folder, keptTarget), 'utf8').catch(() => '')).split('\n') : [];
+		if (now - stat.mtimeMs <= maxAgeMs && !(target && processGone(Number(pid)))) {
+			continue;
+		}
+		if (target && path.resolve(target) === target && target.startsWith(sessions) && await fs.stat(path.dirname(target)).then(parent => parent.isDirectory(), () => false)) {
+			await fs.cp(path.join(folder, keptFiles), target, { recursive: true, force: false }).catch(() => undefined);
+		}
+		await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+		removed++;
 	}
 	return removed;
+}
+
+/** Whether no process has `pid` any more; false when that can't be told. */
+function processGone(pid: number): boolean {
+	if (!Number.isInteger(pid) || pid <= 0) {
+		return false;
+	}
+	try {
+		process.kill(pid, 0);
+		return false;
+	} catch (err) {
+		return (err as NodeJS.ErrnoException).code === 'ESRCH';
+	}
 }

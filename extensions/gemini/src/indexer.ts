@@ -12,8 +12,21 @@ import { DocsLibrary } from './acp/docs/docsLibrary';
 import { Indexer } from './acp/index/indexer';
 import type { HostMessage, IndexerMessage, IndexerMethods } from './acp/index/indexerProtocol';
 
+/**
+ * Sends to the extension host, when it is still there. The channel closes
+ * when the host goes away, and a status or an answer sent after that would
+ * throw in whatever job reported it, ending the process before its indexes
+ * are closed.
+ */
 function send(message: IndexerMessage): void {
-	process.send?.(message);
+	if (!process.connected) {
+		return;
+	}
+	try {
+		process.send?.(message, undefined, undefined, () => { /* The host left while this was on its way. */ });
+	} catch {
+		// The channel closed between the check and the send.
+	}
 }
 
 try {
@@ -90,4 +103,5 @@ function stop(): void {
 process.on('disconnect', stop);
 process.on('SIGTERM', stop);
 
-setTimeout(() => void indexer.collectUnused(), 60_000).unref();
+// Cleaning up old indexes is best effort: a folder that cannot be read or removed is left for the next start.
+setTimeout(() => void indexer.collectUnused().catch(err => send({ kind: 'event', event: 'log', message: `Could not remove unused indexes: ${err instanceof Error ? err.message : String(err)}` })), 60_000).unref();

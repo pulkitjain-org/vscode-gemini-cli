@@ -13,7 +13,7 @@ import type { CodeDiagnostic, EditorBackend } from '../acp/editorTools';
 import { isInside, secretPathReason } from '../acp/fileAccess';
 import { appRipgrep } from '../acp/index/ripgrepPath';
 import { IndexClient } from '../acp/index/indexClient';
-import type { IndexerMethod, IndexerParams, IndexerResult, IndexSettings, IndexStatus } from '../acp/index/indexerProtocol';
+import { reconciledBetween, type IndexerMethod, type IndexerParams, type IndexerResult, type IndexSettings, type IndexStatus } from '../acp/index/indexerProtocol';
 import { AttachedDocs, IndexMcpServer, indexHint } from '../acp/indexMcp';
 import { hasIndex } from '../acp/index/indexPaths';
 import { configSection, indexBuildOn } from './configuration';
@@ -63,6 +63,8 @@ export class WorkspaceIndex implements vscode.Disposable {
 	private editor: EditorBackend | undefined;
 	/** Folders asked for in this window, so a restarted process picks them up again. */
 	private readonly folders = new Map<string, { readonly seedFrom?: string }>();
+	/** Folders opened for a spare session only: their first build waits for an agent to take the session. */
+	private readonly unclaimed = new Set<string>();
 	private readonly statuses = new Map<string, IndexStatus>();
 	private readonly orientations = new Map<string, { readonly text: string; readonly at: number }>();
 	private readonly disposables: vscode.Disposable[] = [];
@@ -149,18 +151,33 @@ export class WorkspaceIndex implements vscode.Disposable {
 		return config ? [config] : [];
 	}
 
-	/** The `mcpServers` for a spare session in `folder`, which no agent has yet. */
+	/**
+	 * The `mcpServers` for a spare session in `folder`, which no agent has
+	 * yet. The folder's index is opened when it has one, and never built: a
+	 * spare is opened with the window, and opening a large repository to read
+	 * it is no agent starting there. `bindSession` asks for the build.
+	 */
 	spareServers(folder: string): acp.McpServer[] {
 		if (!this.available) {
 			return [];
 		}
-		this.prepare(folder);
+		if (this.folders.has(folder) && !this.unclaimed.has(folder)) {
+			// An agent works here already: its index is kept as that agent's start left it.
+			this.prepare(folder);
+		} else {
+			this.unclaimed.add(folder);
+			this.prepare(folder, undefined, false);
+		}
 		const config = this.server!.configForSlot(folder);
 		return config ? [config] : [];
 	}
 
 	/** Gives `agent` the index slot of a spare session it took. */
 	bindSession(agent: string, folder: string, servers: readonly acp.McpServer[]): void {
+		if (this.unclaimed.has(folder)) {
+			// An agent started in a folder only a spare session had opened: now its index is built.
+			this.prepare(folder, this.folders.get(folder)?.seedFrom);
+		}
 		for (const server of servers) {
 			const url = (server as { readonly url?: unknown }).url;
 			if (typeof url === 'string') {
@@ -178,14 +195,17 @@ export class WorkspaceIndex implements vscode.Disposable {
 		return this.available && !!this.server?.listening;
 	}
 
-	/** Opens `folder`'s index and builds it when that is due. */
-	prepare(folder: string, seedFrom?: string): void {
+	/** Opens `folder`'s index and builds it when that is due; `forAgent` is false when no agent works there yet. */
+	prepare(folder: string, seedFrom?: string, forAgent = true): void {
 		if (!this.client) {
 			return;
 		}
 		const known = this.folders.has(folder);
 		this.folders.set(folder, { seedFrom: seedFrom && seedFrom !== folder ? seedFrom : undefined });
-		const build = indexBuildOn() !== 'manual';
+		if (forAgent) {
+			this.unclaimed.delete(folder);
+		}
+		const build = forAgent && indexBuildOn() !== 'manual';
 		if (seedFrom && seedFrom !== folder && build && !known) {
 			this.client.notify('seed', { from: seedFrom, to: folder, settings: indexSettings(folder) });
 		} else {
@@ -216,6 +236,7 @@ export class WorkspaceIndex implements vscode.Disposable {
 
 	async remove(folder: string): Promise<void> {
 		this.folders.delete(folder);
+		this.unclaimed.delete(folder);
 		this.watchers.unwatch(folder);
 		this.orientations.delete(folder);
 		await this.client?.request('remove', { root: folder });
@@ -282,11 +303,14 @@ export class WorkspaceIndex implements vscode.Disposable {
 		}
 	}
 
-	/** An agent edited files in `folder`; only folders outside the window need telling, watchers see the rest. */
+	/**
+	 * An agent edited files in `folder`. Told for folders in the window too,
+	 * where a watcher sees the same edit a moment later: the agent's next
+	 * search must find what it just wrote, and the indexer skips a file whose
+	 * size and time it already has.
+	 */
 	agentEdited(folder: string, paths: readonly string[]): void {
-		if (!IndexWatchers.inWindow(folder)) {
-			this.changed(folder, paths);
-		}
+		this.changed(folder, paths);
 	}
 
 	/**
@@ -373,9 +397,11 @@ export class WorkspaceIndex implements vscode.Disposable {
 			log: message => this.options.log.info(message),
 		});
 		client.onDidChangeStatus(status => {
+			const before = this.statuses.get(status.root)?.state;
 			this.statuses.set(status.root, status);
 			if (status.state.kind === 'ready') {
-				void this.refreshOrientation(status.root, true);
+				// Fetched again after the whole folder was compared; after a saved file only once it is old, since the outline reads every file's row.
+				void this.refreshOrientation(status.root, reconciledBetween(before, status.state));
 			}
 			if (status.state.kind === 'none') {
 				this.watchers.unwatch(status.root);

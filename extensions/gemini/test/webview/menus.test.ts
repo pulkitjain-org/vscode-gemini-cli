@@ -70,6 +70,56 @@ describe('a menu with a search field', () => {
 	});
 });
 
+describe('an open menu', () => {
+	function open(position = 'fixed'): { menu: { dispose(): void }; anchor: HTMLElement; element: HTMLElement; scroller: HTMLElement } {
+		const scroller = document.createElement('div');
+		const anchor = document.createElement('button');
+		scroller.append(anchor);
+		const element = document.createElement('div');
+		element.hidden = true;
+		element.style.position = position;
+		document.body.append(scroller, element);
+		const menu = new Menu({ element, anchor, label: 'More', sections: () => [{ rows: [{ name: 'Insert', run: () => undefined }] }], empty: () => '' });
+		anchor.click();
+		return { menu, anchor, element, scroller };
+	}
+
+	it('closes when the window loses focus or is resized', () => {
+		const closed: boolean[] = [];
+		for (const type of ['blur', 'resize']) {
+			const { menu, element } = open();
+			page.dispatchEvent(new page.Event(type));
+			closed.push(element.hidden);
+			menu.dispose();
+		}
+		expect(closed).toEqual([true, true]);
+	});
+
+	it('closes when its button scrolls away under it, but not for a scroll elsewhere or when it moves with the page', () => {
+		const fixed = open();
+		const elsewhere = document.createElement('div');
+		document.body.append(elsewhere);
+		elsewhere.dispatchEvent(new page.Event('scroll'));
+		const afterElsewhere = fixed.element.hidden;
+		fixed.scroller.dispatchEvent(new page.Event('scroll'));
+		const afterOwn = fixed.element.hidden;
+		fixed.menu.dispose();
+		const inFlow = open('absolute');
+		inFlow.scroller.dispatchEvent(new page.Event('scroll'));
+		const moving = inFlow.element.hidden;
+		inFlow.menu.dispose();
+		expect({ afterElsewhere, afterOwn, moving }).toEqual({ afterElsewhere: false, afterOwn: true, moving: false });
+	});
+
+	it('closes when its button is drawn again, and gives focus to the composer rather than to nothing', async () => {
+		const { menu, anchor, element } = open();
+		anchor.remove();
+		await new Promise(resolve => setTimeout(resolve));
+		expect({ closed: element.hidden, focus: document.activeElement?.id }).toEqual({ closed: true, focus: 'input' });
+		menu.dispose();
+	});
+});
+
 describe('a themed tooltip', () => {
 	it('describes its control while it is up, unless it only repeats the control\'s name', () => {
 		const described = document.createElement('button');
@@ -88,7 +138,35 @@ describe('a themed tooltip', () => {
 	});
 });
 
+describe('a themed tooltip on a menu\'s button', () => {
+	it('stays away while the button\'s menu is open', () => {
+		const more = document.createElement('button');
+		more.textContent = 'More';
+		document.body.append(more);
+		setTip(more, 'Other ways to run this');
+		more.setAttribute('aria-expanded', 'true');
+		more.dispatchEvent(new page.PointerEvent('pointermove', { bubbles: true }));
+		const open = more.getAttribute('aria-describedby');
+		more.setAttribute('aria-expanded', 'false');
+		more.dispatchEvent(new page.PointerEvent('pointermove', { bubbles: true }));
+		expect({ open, closed: !!more.getAttribute('aria-describedby') }).toEqual({ open: null, closed: true });
+		more.remove();
+	});
+});
+
 describe('the Run chevrons', () => {
+	it('do not carry how a command ended into the next chat the page shows', () => {
+		sendToPage({ type: 'run', run: { mode: 'alwaysAsk', places: ['shop'] } });
+		const chat = (id: string) => ({ type: 'reset', items: [{ id: `u-${id}`, kind: 'user', text: 'Test it' }, { id: `a-${id}`, kind: 'agent', text: '```sh\nnpm test\n```' }], busy: false, status: { phase: 'ready', text: '' }, settings: {} });
+		sendToPage(chat('one'));
+		// The block's text as the page holds it, which is what the extension names a run by.
+		const text = document.querySelector('.code-block.runnable pre')!.textContent!;
+		sendToPage({ type: 'runState', text, state: { kind: 'done', exitCode: 0 } });
+		const first = document.querySelectorAll('.run-status').length;
+		sendToPage(chat('two'));
+		expect({ first, next: document.querySelectorAll('.run-status').length }).toEqual({ first: 1, next: 0 });
+	});
+
 	it('share one menu and one document listener, however many blocks and clicks', () => {
 		sendToPage({ type: 'run', run: { mode: 'alwaysAsk', places: ['shop'] } });
 		const reply = ['First:', '```sh\nnpm test\n```', 'Then:', '```sh\nnpm run build\n```', 'Last:', '```bash\nls\n```'].join('\n\n');

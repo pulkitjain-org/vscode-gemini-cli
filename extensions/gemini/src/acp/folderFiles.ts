@@ -92,17 +92,18 @@ export async function listFiles(folder: string): Promise<string[]> {
  * Folder-relative paths, and whether the list stopped short: the walk stops
  * at 50,000 files, and results from a cut list can't claim to be complete.
  */
-export async function listFolder(folder: string, limit = maxFiles): Promise<{ readonly files: string[]; readonly truncated: boolean }> {
+export async function listFolder(folder: string, limit = maxFiles, under = ''): Promise<{ readonly files: string[]; readonly truncated: boolean }> {
 	try {
-		return { files: await gitLsFiles(folder), truncated: false };
+		return { files: await gitLsFiles(folder, under), truncated: false };
 	} catch {
-		return walk(folder, limit);
+		return walk(folder, limit, under);
 	}
 }
 
-function gitLsFiles(folder: string): Promise<string[]> {
+/** `under` is a subfolder (folder-relative, `/` separators) to list alone; the paths stay folder-relative. */
+function gitLsFiles(folder: string, under: string): Promise<string[]> {
 	return new Promise((resolve, reject) => {
-		execFile('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { cwd: folder, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout) => {
+		execFile('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z', ...under ? ['--', `:(literal)${under}`] : []], { cwd: folder, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout) => {
 			if (err) {
 				reject(err);
 			} else {
@@ -112,9 +113,9 @@ function gitLsFiles(folder: string): Promise<string[]> {
 	});
 }
 
-async function walk(folder: string, limit: number): Promise<{ files: string[]; truncated: boolean }> {
+async function walk(folder: string, limit: number, under = ''): Promise<{ files: string[]; truncated: boolean }> {
 	const files: string[] = [];
-	const pending = [''];
+	const pending = [under];
 	// A read position rather than shift(), which moves every queued folder each time.
 	let next = 0;
 	while (next < pending.length && files.length < limit) {

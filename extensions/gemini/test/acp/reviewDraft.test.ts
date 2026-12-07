@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	addFixReplies, commentableRanges, evidenceLine, findingsToSend, mergeFindings as mergeReaderFindings, commentBody, DraftComment, editableText, fileLabels, foldFields, inOneHunk, lineInDiff, mergeFindings, moveDraft, parseHunks,
-	postItems, relocate, ReviewDraft, shortPath, splitSuggestion, threadPlace, threadsToFix, withoutPosted,
+	postItems, relocate, ReviewDraft, mapLine, parseLineChanges, shortPath, splitSuggestion, threadPlace, threadsToFix, withoutPosted,
 } from '../../src/acp/reviewDraft';
 
 // Lines 10 to 14 of the new version: 10 and 11 unchanged, 12 and 13 added, 14 unchanged; old line 12 removed.
@@ -241,6 +241,45 @@ describe('a second reader\'s findings, checked against the file', () => {
 			{ title: 'Invented', line: 2, checked: false, unchecked: true, anchor: '', trigger: undefined },
 			{ title: 'No quote', line: 7, checked: false, unchecked: true, anchor: '\treturn true;', trigger: undefined },
 			{ title: 'General', line: undefined, checked: true, unchecked: false, anchor: undefined, trigger: undefined },
+		]);
+	});
+
+	it('follows a line through git\'s diff between two heads, so a line like "}" is never moved to its nearest twin', () => {
+		// Old: 1 a() {, 2 x;, 3 }, 4 b() {, 5 y;, 6 }.  New: a header line added, a()'s body rewritten, b() untouched.
+		const diff = ['diff --git a/a.ts b/a.ts', '@@ -0,0 +1 @@', '+// header', '@@ -2,2 +3,3 @@', '-x;', '-}', '+x1;', '+x2;', '+}'].join('\n');
+		const changes = parseLineChanges(diff);
+		const lines = ['// header', 'a() {', 'x1;', 'x2;', '}', 'b() {', 'y;', '}'];
+		expect({
+			changes,
+			mapped: [1, 2, 3, 4, 6].map(line => mapLine(line, changes)),
+			// The "}" that closed a() was rewritten: flagged where it was, not moved to the "}" of b().
+			rewritten: relocate(3, '}', lines, changes),
+			untouched: relocate(6, '}', lines, changes),
+			// Without git's diff: only a line that is in the file once moves; a repeated one is flagged.
+			guessed: [relocate(3, '}', lines), relocate(5, 'y;', lines), relocate(5, '}', lines)],
+		}).toEqual({
+			changes: [{ oldStart: 0, oldCount: 0, newStart: 1, newCount: 1 }, { oldStart: 2, oldCount: 2, newStart: 3, newCount: 3 }],
+			mapped: [{ line: 2, changed: false }, { line: 3, changed: true }, { line: 3, changed: true }, { line: 6, changed: false }, { line: 8, changed: false }],
+			rewritten: { line: 3, changed: true },
+			untouched: { line: 8, changed: false },
+			guessed: [{ line: 3, changed: true }, { line: 7, changed: false }, { line: 5, changed: false }],
+		});
+		const draft: ReviewDraft = { comments: [{ id: 'c', by: 'you', file: 'a.ts', line: 3, anchor: '}', comment: 'Close it later', checked: true }, { id: 'd', by: 'you', file: 'a.ts', line: 5, endLine: 6, anchor: 'y;', comment: 'Why y?', checked: true }], replies: [] };
+		expect(moveDraft(draft, () => lines, () => changes).comments.map(c => ({ id: c.id, line: c.line, endLine: c.endLine, checked: c.checked, lineChanged: !!c.lineChanged }))).toEqual([
+			{ id: 'c', line: 3, endLine: undefined, checked: false, lineChanged: true },
+			{ id: 'd', line: 7, endLine: 8, checked: true, lineChanged: false },
+		]);
+	});
+
+	it('checks a merge request\'s findings by their quoted code too, and checks nothing against a file that could not be read', () => {
+		const lines = ['a();', 'if (now() > end) {', '\treturn;', '}'];
+		const merged = mergeFindings({ comments: [], replies: [] }, [
+			{ kind: 'bug', file: 'a.ts', line: 4, title: 'Off by lines', comment: 'Wrong test.', evidence: 'if (now() > end) {' },
+			{ kind: 'bug', file: 'gone.ts', line: 9, title: 'Unreadable', comment: 'Kept as given.', evidence: 'x' },
+		], 'f1', undefined, file => file === 'a.ts' ? lines : undefined);
+		expect(merged.comments.map(c => ({ title: c.title, line: c.line, checked: c.checked, unchecked: !!c.unchecked }))).toEqual([
+			{ title: 'Off by lines', line: 2, checked: true, unchecked: false },
+			{ title: 'Unreadable', line: 9, checked: true, unchecked: false },
 		]);
 	});
 });

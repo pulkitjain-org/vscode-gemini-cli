@@ -177,7 +177,6 @@ export class DocsSources implements DocsProvider, vscode.Disposable {
 				scope: source.scope,
 				maxPages: source.maxPages,
 				validators,
-				fetch,
 				signal: abort.signal,
 				allowedHost: host => domainAllowed(host, allowedDomains()),
 				userAgent: `GeminiCode-Docs/${vscode.version}`,

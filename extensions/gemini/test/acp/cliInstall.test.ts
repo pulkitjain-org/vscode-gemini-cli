@@ -119,6 +119,26 @@ describe('installCli', () => {
 		expect(registry.urls).not.toContain('https://registry.example/gemini-cli.tgz');
 	});
 
+	it('keeps the copy another window installed while this one was downloading, and leaves no folder of its own', async () => {
+		const tarball = packTarball({ 'package.json': '{}', 'bundle/gemini.js': 'console.log("mine")' });
+		const managedDir = path.join(dir, 'managed');
+		const registry = fakeRegistry(tarball);
+		const theirs = path.join(managedDir, '0.62.0', 'bundle', 'gemini.js');
+		// The other window's copy lands after this install found none and began its download.
+		const fetch: Fetch = async (url, init) => {
+			if (url === 'https://registry.example/gemini-cli.tgz') {
+				fs.mkdirSync(path.dirname(theirs), { recursive: true });
+				fs.writeFileSync(theirs, 'console.log("theirs")');
+			}
+			return registry.fetch(url, init);
+		};
+		expect({
+			version: await installCli({ ...registry, fetch, managedDir, version: '0.62.0' }),
+			kept: fs.readFileSync(theirs, 'utf8'),
+			folders: fs.readdirSync(managedDir),
+		}).toEqual({ version: '0.62.0', kept: 'console.log("theirs")', folders: ['0.62.0'] });
+	});
+
 	it('rejects a download that does not match the checksum, leaving nothing behind', async () => {
 		const tarball = packTarball({ 'package.json': '{}', 'bundle/gemini.js': '' });
 		const managedDir = path.join(dir, 'managed');

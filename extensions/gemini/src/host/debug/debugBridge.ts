@@ -21,6 +21,8 @@ export interface BridgeClient {
 	stopped(stop: StoppedEvent, session: vscode.DebugSession): void;
 	exited(code: number | undefined, session: vscode.DebugSession): void;
 	terminated(session: vscode.DebugSession): void;
+	/** The program of `session` runs again after a stop. */
+	resumed(session: vscode.DebugSession): void;
 	/** A breakpoint of the client's was removed or edited by the user. */
 	breakpointsChanged(removed: readonly vscode.Breakpoint[], changed: readonly vscode.Breakpoint[]): void;
 }
@@ -91,6 +93,7 @@ export class DebugBridge implements vscode.Disposable {
 			stopped: stop => client.stopped(stop, session),
 			exited: code => client.exited(code, session),
 			terminated: () => client.terminated(session),
+			resumed: () => client.resumed(session),
 		});
 		this.trackers.set(session.id, tracker);
 		return {
@@ -147,6 +150,18 @@ export class DebugBridge implements vscode.Disposable {
 		const breakpoint = new vscode.SourceBreakpoint(new vscode.Location(vscode.Uri.file(file), new vscode.Position(line - 1, 0)), true, spec.condition, spec.hitCondition, spec.logMessage);
 		vscode.debug.addBreakpoints([breakpoint]);
 		return breakpoint;
+	}
+
+	/**
+	 * Turns one of the agent's points off, keeping its place in the Breakpoints
+	 * view: a breakpoint cannot be changed, so a disabled copy is returned in
+	 * its place.
+	 */
+	disablePoint(breakpoint: vscode.SourceBreakpoint): vscode.SourceBreakpoint {
+		const off = new vscode.SourceBreakpoint(breakpoint.location, false, breakpoint.condition, breakpoint.hitCondition, breakpoint.logMessage);
+		vscode.debug.removeBreakpoints([breakpoint]);
+		vscode.debug.addBreakpoints([off]);
+		return off;
 	}
 
 	removePoints(breakpoints: readonly vscode.Breakpoint[]): void {

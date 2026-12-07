@@ -40,6 +40,9 @@ export class ChatGitControls implements vscode.Disposable {
 	private repoFacts: RepoFacts | undefined;
 	/** The commit box's message, being written; asked for again only when the box opens again. */
 	private writing: Promise<string | undefined> | undefined;
+	/** Whether the chat's view is out of sight, and whether the window got focus while it was. */
+	private hidden = false;
+	private stale = false;
 
 	constructor(
 		private readonly options: Pick<ChatControllerOptions, 'git' | 'workspace' | 'review' | 'openReview' | 'openMergeRequest' | 'verifyGoal'>,
@@ -50,11 +53,28 @@ export class ChatGitControls implements vscode.Disposable {
 		private readonly post: (message: ToWebview) => void,
 	) {
 		this.disposables.push(
-			// The branch may have changed outside the editor.
-			vscode.window.onDidChangeWindowState(state => state.focused && this.isAttached() && this.refresh()),
+			// The branch may have changed outside the editor. A chat nobody sees reads git when it shows again, not on every return to the window.
+			vscode.window.onDidChangeWindowState(state => {
+				if (state.focused && this.isAttached()) {
+					if (this.hidden) {
+						this.stale = true;
+					} else {
+						this.refresh();
+					}
+				}
+			}),
 		);
 		if (options.git?.commit) {
 			this.disposables.push(options.git.commit.onDidChange(() => this.refresh()));
+		}
+	}
+
+	/** The chat's view went out of sight or came back: a branch that may have changed meanwhile is read as it shows. */
+	setHidden(hidden: boolean): void {
+		this.hidden = hidden;
+		if (!hidden && this.stale) {
+			this.stale = false;
+			this.refresh();
 		}
 	}
 

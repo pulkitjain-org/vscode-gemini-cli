@@ -78,29 +78,18 @@ button.plan-file:hover {
 	background: var(--plan-edit);
 }
 
+/*
+ * The shared banner (tokens.css) as a strip across the page, under the header: a bottom edge only, the
+ * page's side padding, and room to wrap for the text an edit left behind. A revision under way takes
+ * the page's colour for an edit; done and failed take the banner's own tones.
+ */
 .plan-banner {
-	display: flex;
+	--banner-tone: var(--plan-edit);
 	flex-wrap: wrap;
-	align-items: center;
-	gap: 8px 12px;
-	padding: 8px 24px;
-	border-bottom: 1px solid color-mix(in srgb, var(--plan-edit) 30%, transparent);
-	background: color-mix(in srgb, var(--plan-edit) 10%, transparent);
-	font-size: var(--gc-text-md);
-}
-
-.plan-banner.ok {
-	border-bottom-color: color-mix(in srgb, var(--plan-changed) 30%, transparent);
-	background: color-mix(in srgb, var(--plan-changed) 8%, transparent);
-}
-
-.plan-banner.error {
-	border-bottom-color: color-mix(in srgb, var(--gemini-error) 35%, transparent);
-	background: color-mix(in srgb, var(--gemini-error) 10%, transparent);
-}
-
-.plan-banner-text {
-	margin-right: auto;
+	gap: var(--gc-space-2) var(--gc-space-3);
+	padding: var(--gc-space-2) var(--gc-space-5);
+	border-width: 0 0 1px;
+	border-radius: 0;
 }
 
 .plan-spin {
@@ -211,19 +200,20 @@ button.plan-file:hover {
 
 .plan-content :is(h1, h2, h3, h4, h5, h6) {
 	margin: 12px 0 4px;
+	font-weight: var(--gc-weight-semibold);
 	line-height: var(--gc-leading-row);
 }
 
 .plan-content h1 {
-	font-size: 1.5em;
+	font-size: var(--gc-text-xl);
 }
 
 .plan-content h2 {
-	font-size: 1.25em;
+	font-size: var(--gc-text-h2);
 }
 
 .plan-content h3 {
-	font-size: 1.1em;
+	font-size: 1em;
 }
 
 .plan-content :is(p, ul, ol, pre, blockquote, .table-wrap) {
@@ -317,7 +307,7 @@ button.plan-add:focus-visible {
 .plan-comment-box {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
+	gap: 8px;
 	margin: 8px 0;
 }
 
@@ -361,7 +351,7 @@ button.plan-add:focus-visible {
 	flex-wrap: wrap;
 	align-items: center;
 	justify-content: flex-end;
-	gap: 6px;
+	gap: 8px;
 }
 
 .plan-hint {
@@ -374,7 +364,7 @@ button.plan-add:focus-visible {
 .plan-rail {
 	display: flex;
 	flex-direction: column;
-	gap: 10px;
+	gap: 8px;
 	padding: 16px 12px;
 	border-left: 1px solid var(--gemini-border);
 	background: var(--vscode-sideBar-background, var(--gemini-card));
@@ -409,7 +399,7 @@ button.plan-add:focus-visible {
 .plan-cm {
 	display: flex;
 	flex-direction: column;
-	gap: 5px;
+	gap: 4px;
 	padding: 8px 8px;
 	border: 1px solid var(--gemini-border-strong);
 	border-radius: var(--gemini-radius-small);
@@ -447,7 +437,7 @@ button.plan-add:focus-visible {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px 10px;
+	gap: 8px 8px;
 	padding: 8px 24px;
 	border-top: 1px solid var(--gemini-border);
 	background: var(--vscode-sideBar-background, var(--gemini-card));
@@ -507,7 +497,7 @@ button.plan-select-comment {
 
 	.plan-inline {
 		flex-direction: column;
-		gap: 6px;
+		gap: 8px;
 		margin: 8px 0 4px;
 	}
 

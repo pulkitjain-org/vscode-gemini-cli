@@ -347,7 +347,7 @@ function changeList(): HTMLElement {
 }
 
 function banner(tone: 'warn' | 'ok', iconName: string, title: string, ...lines: string[]): HTMLElement {
-	const node = el('div', `review-banner ${tone}`);
+	const node = el('div', `review-banner banner ${tone}`);
 	node.setAttribute('role', tone === 'warn' ? 'alert' : 'status');
 	const text = el('div', 'review-banner-text');
 	text.append(el('strong', undefined, title), ...lines.map(line => el('span', undefined, line)));

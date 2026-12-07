@@ -287,10 +287,10 @@ export class ChatTurn {
 			await this.host.untilNotBusy();
 		}
 		if (this.host.isDisposed()) {
-			throw new Error('The chat closed.');
+			throw new Error(vscode.l10n.t("The chat closed."));
 		}
 		if (this.host.isBusy()) {
-			throw new Error('A turn is already running.');
+			throw new Error(vscode.l10n.t("A turn is already running."));
 		}
 		this.features.sessions.stopReplay();
 		this.service.open?.();

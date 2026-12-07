@@ -17,7 +17,7 @@
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import { fetchBranches } from './releaseMerge';
-import { AgentWorktree, branchExists, checkoutOf, freeFolder, git, removeWorktree, worktreesHome } from './worktrees';
+import { AgentWorktree, branchExists, checkoutOf, freeFolder, git, removeWorktree, sharedWorktreesHome, worktreesHome } from './worktrees';
 
 /** The folder, in a repository's worktrees folder, that holds the checkouts the checks run in. */
 export const checksFolderName = 'checks';
@@ -131,8 +131,8 @@ export async function attachChecksCheckout(repository: string, remote: string, w
  * agent in is on its branch, and stays. Resolves whether it went.
  */
 export async function removeChecksCheckout(repository: string, worktree: AgentWorktree, home?: string): Promise<boolean> {
-	const parent = path.join(worktreesHome(repository, home), checksFolderName);
-	if (path.dirname(worktree.folder) !== parent) {
+	// One made before a repository's folder carried its path is in the folder repositories of its name shared.
+	if (![worktreesHome(repository, home), sharedWorktreesHome(repository, home)].some(each => path.dirname(worktree.folder) === path.join(each, checksFolderName))) {
 		return false;
 	}
 	const attached = await git(worktree.folder, ['symbolic-ref', '--quiet', 'HEAD']).then(() => true, () => false);

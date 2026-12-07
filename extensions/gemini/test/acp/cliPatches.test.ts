@@ -76,6 +76,25 @@ describe('the ACP tool output cap', () => {
 		}).toEqual({ results: ['patched', 'unchanged'], unrecognized: 'unrecognized', patchedOnce: 1, chunkUntouched: true });
 	});
 
+	it('does not read a file it found patched again while the file is as it was, and patches one that was replaced', async () => {
+		const bundle = path.join(dir, 'bundle');
+		fs.mkdirSync(bundle);
+		const file = path.join(bundle, 'gemini-ABC123.js');
+		fs.writeFileSync(file, fixture);
+		const known = new Map<string, string>();
+		const memo = { get: (name: string) => known.get(name), set: (name: string, stamp: string) => void known.set(name, stamp) };
+		const first = await patchCliBundle(bundle, memo);
+		// Unreadable now: only a start that does not open the file gets past it.
+		fs.chmodSync(file, 0o000);
+		const second = await patchCliBundle(bundle, memo);
+		// An update puts the CLI's own file back: another time and size, so it is read and patched.
+		fs.rmSync(file, { force: true });
+		fs.writeFileSync(file, `${fixture}\n// a newer build\n`);
+		const third = await patchCliBundle(bundle, memo);
+		expect({ first, second, third, marked: fs.readFileSync(file, 'utf8').includes(cliPatchMarker), remembered: [...known.keys()] })
+			.toEqual({ first: 'patched', second: 'unchanged', third: 'patched', marked: true, remembered: [file] });
+	});
+
 	it.skipIf(!fs.existsSync(bundledCli))('fits the CLI bundled with the app', () => {
 		const version = fs.readdirSync(bundledCli).find(name => /^\d/.test(name))!;
 		const bundle = path.join(bundledCli, version, 'bundle');

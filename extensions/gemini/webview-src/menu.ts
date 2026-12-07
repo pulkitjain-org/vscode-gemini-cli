@@ -77,6 +77,35 @@ function closeMenus(): void {
 	menus.forEach(menu => menu.close(false));
 }
 
+/** Where focus goes when a menu closes and the button it opened from is gone: the chat's composer. */
+let fallbackFocus: (() => HTMLElement | undefined) | undefined;
+
+/** Names the element that takes focus when a closing menu's own button has been drawn again or removed. */
+export function setMenuFallbackFocus(fallback: () => HTMLElement | undefined): void {
+	fallbackFocus = fallback;
+}
+
+/** Watches the page while a menu is open, for its button being taken out of it. */
+let anchorWatch: MutationObserver | undefined;
+let watching = false;
+
+/**
+ * What closes an open menu besides a click in the page and Escape, wired once
+ * for every menu: a click elsewhere in the window (the page loses focus), a
+ * resize, a scroll that moves the button out from under a menu that does not
+ * move with it, and the button being removed.
+ */
+function watchPage(): void {
+	if (watching) {
+		return;
+	}
+	watching = true;
+	window.addEventListener('blur', closeMenus);
+	window.addEventListener('resize', closeMenus);
+	document.addEventListener('scroll', event => menus.forEach(menu => menu.scrolled(event.target)), true);
+	anchorWatch = new MutationObserver(() => menus.forEach(menu => menu.anchorChanged()));
+}
+
 export class Menu {
 	private query = '';
 	private active = 0;
@@ -112,6 +141,7 @@ export class Menu {
 			element.tabIndex = -1;
 			element.addEventListener('keydown', event => this.onKey(event));
 		}
+		watchPage();
 		anchor.addEventListener('click', () => this.isOpen ? this.close() : this.open());
 		this.onDocumentDown = event => {
 			const target = event.target as Node | null;
@@ -166,6 +196,7 @@ export class Menu {
 		}
 		this.options.element.hidden = false;
 		this.anchor.setAttribute('aria-expanded', 'true');
+		anchorWatch?.observe(document.body, { childList: true, subtree: true });
 		this.render();
 		(this.field ?? this.options.element).focus();
 	}
@@ -176,8 +207,33 @@ export class Menu {
 		}
 		this.options.element.hidden = true;
 		this.anchor.setAttribute('aria-expanded', 'false');
+		if (!menus.some(menu => menu.isOpen)) {
+			anchorWatch?.disconnect();
+		}
 		if (restoreFocus) {
-			(this.options.returnFocus?.() ?? this.anchor).focus();
+			// A button that was drawn again while the menu was open is no longer in the page: focus would go nowhere.
+			const target = this.options.returnFocus?.() ?? this.anchor;
+			(target.isConnected ? target : fallbackFocus?.())?.focus();
+		}
+	}
+
+	/** Something scrolled: a menu fixed in the window would stay where it opened while its button moved away, so it closes. */
+	scrolled(target: EventTarget | null): void {
+		const element = this.options.element;
+		if (!this.isOpen || !(target instanceof Node) || element.contains(target) || !target.contains(this.anchor)) {
+			return;
+		}
+		if (getComputedStyle(element).position === 'fixed') {
+			this.close(false);
+		}
+	}
+
+	/** The page changed while open: with its button gone, the menu closes and focus goes to the page's fallback. */
+	anchorChanged(): void {
+		if (this.isOpen && !this.anchor.isConnected) {
+			// Only when focus is in the menu or was left on nothing, so focus is never taken from where the user moved it.
+			const lost = !document.activeElement || document.activeElement === document.body || this.options.element.contains(document.activeElement);
+			this.close(lost);
 		}
 	}
 

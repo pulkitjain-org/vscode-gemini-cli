@@ -16,9 +16,13 @@ pnpm run gulp compile-extension:gemini        # out/, which the dev host loads
 (cd extensions/gemini && node esbuild.webview.mts)   # media/, the webviews' scripts and styles
 ```
 
-Rebuild both after every change before reloading the window.
+Rebuild both after every change before reloading the window, or keep `pnpm run dev` running in `extensions/gemini`, which rebuilds both as files change.
+
+`out/` is one file per module. The app ships `dist/`, the bundles, with their chunks loaded on first use (`dist/onDemand.js`, `dist/agentWork.js` and the rest), and `pnpm run check` builds and tests `dist/`: a green check and a reload of an `out/` host can still run older code, and never exercise a chunk's loading. For a change to a lazily loaded feature, or to what is in which bundle, run `dist/`: `pnpm run dev -- --dist` (or `node esbuild.mts`), and start the instance with `pnpm run dev:app -- --dist`.
 
 ## 2. Start a second instance
+
+`pnpm run dev:app -- [--dist] [folder]` in `extensions/gemini` runs the command below with a fresh profile, which it removes when the instance quits (`scripts/dev-app.mts`; `--inspect <port>` and `--app <path>` change the port and the app). By hand:
 
 ```sh
 /Applications/GeminiCode.app/Contents/MacOS/GeminiCode \

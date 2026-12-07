@@ -10,7 +10,7 @@ import { mergedElsewhere } from '../acp/take';
 import { git, uncommittedCount } from '../acp/worktrees';
 import { JiraIssue, jiraKeyIn } from '../acp/jira';
 import { SonarGate, sonarProjectKeyIn } from '../acp/sonar';
-import { mrFixPrompt } from '../acp/teamFlowLogic';
+import { afterFailedRead, keptFromLastReading, mrFixPrompt, readIsDue } from '../acp/teamFlowLogic';
 import { gitlabProjectOf } from '../acp/teamTools';
 import type { AgentsView } from './agentsView';
 import type { ChangesSource } from './changesView';
@@ -21,9 +21,16 @@ import { openTeamLink } from './teamLinks';
 
 /** How long an agent's merge request status is reused before it is read again. */
 const freshMs = 60_000;
+/** How long a timed read keeps what rarely changes (a finished pipeline's jobs, its quality gate, the ticket) before reading all of it again. */
+const fullEveryMs = 5 * freshMs;
 
 interface MrState {
+	/** When GitLab last answered: what the panel shows was read then. 0 before the first answer. */
 	readonly at: number;
+	/** When GitLab was last asked, answered or not: the next read waits `freshMs` from it. 0 asks again now. */
+	readonly tried: number;
+	/** When everything was last read, nothing kept from the reading before. */
+	readonly full?: number;
 	readonly project?: string;
 	readonly branch?: string;
 	readonly mr?: GitLabMr;
@@ -32,6 +39,8 @@ interface MrState {
 	/** How far the head pipeline is: jobs finished well, of all its jobs. */
 	readonly jobs?: { readonly done: number; readonly total: number };
 	readonly threads: readonly GitLabDiscussion[];
+	/** The threads could not be read, though the merge request could: they show as not read, never as none. */
+	readonly threadsUnread?: boolean;
 	readonly gate?: SonarGate;
 	readonly ticket?: JiraIssue;
 	readonly readiness?: MergeReadiness;
@@ -66,14 +75,19 @@ export class MrPanel implements vscode.Disposable {
 			return undefined;
 		}
 		const state = this.states.get(source.agentId);
-		if (gitlab && (!state || Date.now() - state.at > freshMs)) {
+		if (gitlab && readIsDue(state, Date.now(), freshMs)) {
 			void this.load(source);
 		}
-			const view: { -readonly [K in keyof ChangesTeamView]: ChangesTeamView[K] } = {
+		const view: { -readonly [K in keyof ChangesTeamView]: ChangesTeamView[K] } = {
 			...gitlab && state?.project && !state.mr && state.branch ? { openMr: vscode.l10n.t("Open Merge Request") } : {},
 			...canCheck ? { runChecks: vscode.l10n.t("Run Checks") } : {},
 		};
 		const mr = state?.mr;
+		// A read that failed: what is shown is the last answer, and says so. With nothing read yet, the error alone.
+		const stale = state?.error !== undefined;
+		if (state?.error !== undefined) {
+			view.notice = { text: mr ? this.staleText(state.at) : vscode.l10n.t("The merge request could not be read: {0}", state.error), detail: state.error, refresh: vscode.l10n.t("Refresh") };
+		}
 		if (mr) {
 			const rows: NonNullable<ChangesTeamView['mr']>['rows'][number][] = [];
 			const sha = (state.readiness?.sha || mr.diffRefs?.headSha || '').slice(0, 7);
@@ -96,7 +110,7 @@ export class MrPanel implements vscode.Disposable {
 			const open = state.threads.filter(d => !d.resolved);
 			rows.push({
 				tool: 'review', label: vscode.l10n.t("Review threads"),
-				pill: open.length ? { text: vscode.l10n.t("{0} unresolved", open.length), tone: 'warn' } : { text: vscode.l10n.t("0 unresolved"), tone: 'ok' },
+				pill: state.threadsUnread ? { text: vscode.l10n.t("Not read"), tone: 'muted' } : open.length ? { text: vscode.l10n.t("{0} unresolved", open.length), tone: 'warn' } : { text: vscode.l10n.t("0 unresolved"), tone: 'ok' },
 				threads: open.map(d => ({ id: d.id, author: d.notes[0].author, text: d.notes[d.notes.length - 1].body.replace(/\s+/g, ' ').slice(0, 160) })),
 				covers: 'threads',
 			});
@@ -107,10 +121,12 @@ export class MrPanel implements vscode.Disposable {
 			const ticket = state.ticket?.key;
 			view.mr = {
 				iid: mr.iid,
+				...stale ? { stale: true } : {},
 				...readiness ? {
 					merge: {
 						heading: vscode.l10n.t("Merge !{0}", mr.iid),
-						readAt: Date.now() - state.at < 60_000 ? vscode.l10n.t("read live {0} s ago", Math.round((Date.now() - state.at) / 1000)) : vscode.l10n.t("read live {0} ago", relativeTime(state.at, Date.now())),
+						// The banner carries the time of a stale reading: nothing here is live then.
+						readAt: stale ? '' : Date.now() - state.at < 60_000 ? vscode.l10n.t("read live {0} s ago", Math.round((Date.now() - state.at) / 1000)) : vscode.l10n.t("read live {0} ago", relativeTime(state.at, Date.now())),
 						// A check GitLab didn't answer for is pending, never passed, with Retry.
 						checks: readiness.checks.map(c => ({ name: c.name, state: c.ok && !c.unreadable ? 'ok' : c.pending || c.unreadable ? 'pending' : 'missing', detail: c.unreadable ? vscode.l10n.t("couldn't read, counted as pending") : c.detail, source: c.source, ...c.unreadable ? { retry: vscode.l10n.t("Retry") } : {}, ...c.kind ? { kind: c.kind } : {} })),
 						ready: readiness.ready,
@@ -120,7 +136,7 @@ export class MrPanel implements vscode.Disposable {
 						request: { path: `/merge_requests/${mr.iid}/merge`, sha: readiness.sha.slice(0, 7) },
 						// Everything but a running pipeline in place: the button says what it waits for.
 						button: !readiness.ready && readiness.checks.every(c => c.ok || c.pending) ? vscode.l10n.t("Merge When the Pipeline Passes") : vscode.l10n.t("Merge..."),
-						note: readiness.ready ? vscode.l10n.t("Read from GitLab just now. You will confirm once more, and GitLab checks again.") : vscode.l10n.t("Enabled when every line above is green. You will confirm once more."),
+						note: stale ? vscode.l10n.t("Read from GitLab earlier. You will confirm once more, and GitLab checks again.") : readiness.ready ? vscode.l10n.t("Read from GitLab just now. You will confirm once more, and GitLab checks again.") : vscode.l10n.t("Enabled when every line above is green. You will confirm once more."),
 					},
 				} : {},
 				heading: `!${mr.iid} ${mr.title}`,
@@ -139,7 +155,15 @@ export class MrPanel implements vscode.Disposable {
 				} : {},
 			};
 		}
-		return view.openMr || view.runChecks || view.mr ? view : undefined;
+		return view.openMr || view.runChecks || view.mr || view.notice ? view : undefined;
+	}
+
+	private staleText(at: number): string {
+		const minutes = Math.floor(Math.max(0, Date.now() - at) / 60_000);
+		return minutes < 1 ? vscode.l10n.t("GitLab could not be reached. This is what was read less than a minute ago.")
+			: minutes === 1 ? vscode.l10n.t("GitLab could not be reached. This is what was read 1 minute ago.")
+				: minutes < 60 ? vscode.l10n.t("GitLab could not be reached. This is what was read {0} minutes ago.", minutes)
+					: vscode.l10n.t("GitLab could not be reached. This is what was read {0} ago.", relativeTime(at, Date.now()));
 	}
 
 	async act(source: ChangesSource, message: FromChangesTeam): Promise<void> {
@@ -156,7 +180,7 @@ export class MrPanel implements vscode.Disposable {
 					const options: MergeOptions = { squash: message.squash, removeSourceBranch: message.removeSourceBranch, ...message.moveTicket && state.ticket ? { moveTicket: state.ticket.key } : {} };
 					await vscode.commands.executeCommand('gemini.team.mergeMergeRequest', state.project, state.mr.iid, options);
 					// Read again: merged, or GitLab said no.
-					this.states.set(source.agentId, { ...state, at: 0 });
+					this.states.set(source.agentId, { ...state, tried: 0 });
 					this.onDidChangeEmitter.fire();
 				}
 				return;
@@ -165,7 +189,7 @@ export class MrPanel implements vscode.Disposable {
 				// Read the merge request again now, for a check GitLab didn't answer.
 				const state = this.states.get(source.agentId);
 				if (state) {
-					this.states.set(source.agentId, { ...state, at: 0 });
+					this.states.set(source.agentId, { ...state, tried: 0 });
 				}
 				await this.load(source);
 				return;
@@ -213,8 +237,8 @@ export class MrPanel implements vscode.Disposable {
 		// The prompt tells the agent its commits are pushed when its turn ends: this does it, and reads the merge request again after.
 		void this.fixInAgent(source.agentId, project, state.mr.iid, mrFixPrompt({ iid: state.mr.iid, url: state.mr.url }, jobs, threads), threads)
 			.catch(err => void vscode.window.showErrorMessage(errorMessage(err)))
-			.finally(() => this.states.set(source.agentId, { ...this.states.get(source.agentId) ?? state, at: 0 }));
-		this.states.set(source.agentId, { ...state, at: 0 });
+			.finally(() => this.states.set(source.agentId, { ...this.states.get(source.agentId) ?? state, tried: 0 }));
+		this.states.set(source.agentId, { ...state, tried: 0 });
 	}
 
 	/** Tells the Agents pane when GitLab merged a merge request from the agent's branch at the commit its copy is on, with nothing uncommitted (`mergedElsewhere`). */
@@ -240,12 +264,12 @@ export class MrPanel implements vscode.Disposable {
 			const defaults = await this.tools.defaults(source.folder);
 			const local = await gitlabProjectOf(source.folder, gitlab.url, defaults);
 			if (!local.project || !local.branch) {
-				this.states.set(source.agentId, { at: Date.now(), failed: [], passedJobs: [], threads: [] });
+				this.states.set(source.agentId, { at: Date.now(), tried: Date.now(), failed: [], passedJobs: [], threads: [] });
 				return;
 			}
 			const summary = await gitlab.mrForBranch(local.project, local.branch);
 			if (!summary) {
-				this.states.set(source.agentId, { at: Date.now(), project: local.project, branch: local.branch, failed: [], passedJobs: [], threads: [] });
+				this.states.set(source.agentId, { at: Date.now(), tried: Date.now(), project: local.project, branch: local.branch, failed: [], passedJobs: [], threads: [] });
 				// An agent's branch with no open merge request may have had one merged in GitLab: then its copy has nothing left to take.
 				if (source.branch) {
 					await this.noticeMerged(source, gitlab, local.project, local.branch).catch(() => undefined);
@@ -256,23 +280,32 @@ export class MrPanel implements vscode.Disposable {
 			const jira = this.tools.connectors.jira;
 			const sonarKey = sonar ? defaults.sonar?.projectKey ?? await sonarProjectKeyIn(source.folder) : undefined;
 			const key = jiraKeyIn(`${local.branch} ${summary.title}`, defaults.jira?.projects);
-			const mr = await gitlab.mr(local.project, summary.iid);
+			// The panel shows no approvals of its own: the merge checks read them.
+			const mr = await gitlab.mr(local.project, summary.iid, false);
+			// A timed read asks again only for what can have changed; one the user asked for (Refresh, Retry, after a post) reads everything.
+			const reading = (each: GitLabMr) => ({ iid: each.iid, head: each.diffRefs?.headSha, pipeline: each.pipeline });
+			const kept = keptFromLastReading(previous && { ...previous, mr: previous.mr && reading(previous.mr), gate: previous.gate?.status }, reading(mr), Date.now(), fullEveryMs);
+			// The threads are read once, for the panel's row and for the merge checks.
+			const threadsRead = gitlab.discussions(local.project, mr.iid).catch(() => undefined);
 			const [jobs, threads, gate, ticket, readiness] = await Promise.all([
-				mr.pipeline ? gitlab.jobs(local.project, mr.pipeline.id).catch(() => []) : Promise.resolve([]),
-				gitlab.discussions(local.project, mr.iid).catch(() => []),
-				sonar && sonarKey ? sonar.gate({ project: sonarKey, mergeRequest: String(mr.iid) }).catch(() => undefined) : Promise.resolve(undefined),
-				jira && key ? jira.issue(key).catch(() => undefined) : Promise.resolve(undefined),
-				mr.state === 'opened' ? gitlab.mergeReadiness(local.project, mr.iid).catch(() => undefined) : Promise.resolve(undefined),
+				kept.jobs ? undefined : mr.pipeline ? gitlab.jobs(local.project, mr.pipeline.id).catch(() => []) : [],
+				threadsRead,
+				kept.gate ? previous?.gate : sonar && sonarKey ? sonar.gate({ project: sonarKey, mergeRequest: String(mr.iid) }).catch(() => undefined) : undefined,
+				kept.ticket && previous?.ticket?.key === key ? previous?.ticket : jira && key ? jira.issue(key).catch(() => undefined) : undefined,
+				mr.state === 'opened' ? gitlab.mergeReadiness(local.project, mr.iid, threadsRead).catch(() => undefined) : undefined,
 			]);
 			this.states.set(source.agentId, {
-				at: Date.now(), project: local.project, branch: local.branch, mr,
-				failed: jobs.filter(j => j.status === 'failed'),
-				passedJobs: jobs.filter(j => j.status === 'success').map(j => j.name).slice(0, 6),
-				...jobs.length ? { jobs: { done: jobs.filter(j => j.status === 'success').length, total: jobs.length } } : {},
-				threads, gate, ticket, readiness,
+				at: Date.now(), tried: Date.now(), full: kept.jobs || kept.gate || kept.ticket ? previous?.full : Date.now(), project: local.project, branch: local.branch, mr,
+				...jobs ? {
+					failed: jobs.filter(j => j.status === 'failed'),
+					passedJobs: jobs.filter(j => j.status === 'success').map(j => j.name).slice(0, 6),
+					...jobs.length ? { jobs: { done: jobs.filter(j => j.status === 'success').length, total: jobs.length } } : {},
+				} : { failed: previous?.failed ?? [], passedJobs: previous?.passedJobs ?? [], ...previous?.jobs ? { jobs: previous.jobs } : {} },
+				threads: threads ?? [], ...threads ? {} : { threadsUnread: true }, gate, ticket, readiness,
 			});
 		} catch (err) {
-			this.states.set(source.agentId, { ...previous ?? { failed: [], passedJobs: [], threads: [] }, at: Date.now(), error: errorMessage(err) });
+			// The last answer stays, with the time it was read at: only the attempt is new.
+			this.states.set(source.agentId, afterFailedRead<Omit<MrState, 'at' | 'tried' | 'error'>>(previous, { failed: [], passedJobs: [], threads: [] }, Date.now(), errorMessage(err)));
 		} finally {
 			this.loading.delete(source.agentId);
 		}

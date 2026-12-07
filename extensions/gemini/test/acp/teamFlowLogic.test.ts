@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { describe, expect, it } from 'vitest';
-import { checksFixPrompt, findingsForAgent, fixPushDecision, findingsFromSnyk, localReviewPrompt, notReviewed, mrFixDraftRepliesPrompt, mrFixPrompt, mrFixRepliesPrompt, resolveWorkFolder, parseReviewFindings, parseSuggestion, reviewPrompt, reviewSummary, suggestPrompt, targetChoices, ticketBranchName, ticketStartPrompt, workFolderChoices } from '../../src/acp/teamFlowLogic';
+import { afterFailedRead, keptFromLastReading, readIsDue, checksFixPrompt, findingsForAgent, fixPushDecision, findingsFromSnyk, localReviewPrompt, notReviewed, mrFixDraftRepliesPrompt, mrFixPrompt, mrFixRepliesPrompt, resolveWorkFolder, parseReviewFindings, parseSuggestion, reviewPrompt, reviewSummary, suggestPrompt, targetChoices, ticketBranchName, ticketStartPrompt, workFolderChoices } from '../../src/acp/teamFlowLogic';
 
 describe('team flow logic', () => {
 	it('names a ticket\'s branch after its key and summary', () => {
@@ -259,5 +259,61 @@ describe('fixPushDecision', () => {
 			fixPushDecision({ ...end, onBranch: 'main' }), fixPushDecision({ ...end, onBranch: undefined }),
 			fixPushDecision({ ...end, uncommitted: 3 }),
 		]).toEqual(['push', 'stopped', 'stopped', 'stopped', 'stopped', 'nothing', 'other-branch', 'other-branch', 'uncommitted']);
+	});
+
+	it('keeps what was read, and when, after a read that failed, and waits as long before the next try', () => {
+		const read = { at: 1000, tried: 1000, threads: ['t1'] };
+		const failed = afterFailedRead<{ threads: string[] }>(read, { threads: [] }, 61_500, 'Can\'t reach GitLab');
+		expect({
+			failed,
+			never: afterFailedRead<{ threads: string[] }>(undefined, { threads: [] }, 500, 'x'),
+			due: [readIsDue(undefined, 0, 60_000), readIsDue(read, 30_000, 60_000), readIsDue(read, 61_001, 60_000), readIsDue(failed, 100_000, 60_000), readIsDue(failed, 121_501, 60_000), readIsDue({ ...failed, tried: 0 }, 61_600, 60_000)],
+		}).toEqual({
+			failed: { at: 1000, tried: 61_500, threads: ['t1'], error: 'Can\'t reach GitLab' },
+			never: { at: 0, tried: 500, threads: [], error: 'x' },
+			due: [true, false, true, false, true, true],
+		});
+	});
+
+	it('keeps a finished pipeline\'s jobs, its gate and the ticket on a timed reading, and nothing on one that was asked for', () => {
+		const done = { iid: 7, head: 'abc', pipeline: { id: 9, status: 'success' } };
+		const running = { ...done, pipeline: { id: 9, status: 'running' } };
+		const last = { at: 1000, tried: 1000, full: 1000, mr: done, gate: 'OK' };
+		const none = { jobs: false, gate: false, ticket: false };
+		expect([
+			keptFromLastReading(last, done, 61_000, 300_000),
+			// The gate had no answer yet, or the head moved: asked again.
+			keptFromLastReading({ ...last, gate: 'NONE' }, done, 61_000, 300_000),
+			keptFromLastReading(last, { ...done, head: 'def' }, 61_000, 300_000),
+			// A pipeline still running, or one that just finished, has jobs to read.
+			keptFromLastReading({ ...last, mr: running }, running, 61_000, 300_000),
+			keptFromLastReading({ ...last, mr: running }, done, 61_000, 300_000),
+			keptFromLastReading(last, { ...done, pipeline: { id: 10, status: 'success' } }, 61_000, 300_000),
+			// Refresh, Retry and a post set `tried` to 0; a failed reading, another merge request, and an old full reading keep nothing either.
+			keptFromLastReading({ ...last, tried: 0 }, done, 61_000, 300_000),
+			keptFromLastReading({ ...last, error: 'down' }, done, 61_000, 300_000),
+			keptFromLastReading(last, { ...done, iid: 8 }, 61_000, 300_000),
+			keptFromLastReading(last, done, 301_001, 300_000),
+			keptFromLastReading(undefined, done, 61_000, 300_000),
+		]).toEqual([
+			{ jobs: true, gate: true, ticket: true },
+			{ jobs: true, gate: false, ticket: true },
+			{ jobs: true, gate: false, ticket: true },
+			{ jobs: false, gate: false, ticket: true },
+			{ jobs: false, gate: false, ticket: true },
+			{ jobs: false, gate: false, ticket: true },
+			none, none, none, none, none,
+		]);
+	});
+
+	it('asks a merge request\'s reviewer for the code each finding rests on, and says when the threads could not be read', () => {
+		const mr = { iid: 7, title: 'T', url: 'https://gitlab.example.com/g/r/-/merge_requests/7', author: 'ana', sourceBranch: 's', targetBranch: 'main' };
+		const unread = reviewPrompt(mr, undefined, 'origin', [], 'unread');
+		expect({
+			evidence: reviewPrompt(mr).includes('"evidence": "the line of code it rests on, copied from the file"'),
+			unread: unread.includes('GitLab did not answer when asked for the threads'),
+			noThreadList: !unread.includes('Reviewers already opened'),
+			read: reviewPrompt(mr).includes('GitLab did not answer'),
+		}).toEqual({ evidence: true, unread: true, noThreadList: true, read: false });
 	});
 });

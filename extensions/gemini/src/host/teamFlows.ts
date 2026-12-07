@@ -5,7 +5,7 @@
 
 import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
-import { suggestedTransition } from '../acp/teamDefaults';
+import { str, suggestedTransition } from '../acp/teamDefaults';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { tildify } from './displayText';
@@ -976,7 +976,10 @@ export class TeamFlows implements vscode.Disposable {
 		const mr = await gitlab.mr(project, iid, false);
 		const jobs = mr.pipeline?.status === 'failed' ? await gitlab.jobs(project, mr.pipeline.id, true) : [];
 		const logs = await Promise.all(jobs.slice(0, 3).map(async j => ({ name: j.name, id: j.id, log: await gitlab.jobLogTail(project, j.id, 6000).catch(e => errorMessage(e)) })));
-		const discussions = await gitlab.discussions(project, iid).catch(() => []);
+		// A fix sent without the threads would be taken for one that answers them: a failed read stops here, and Fix can be pressed again.
+		const discussions = await gitlab.discussions(project, iid).catch(err => {
+			throw new Error(vscode.l10n.t("Couldn't read the threads of !{0}, so nothing was sent to an agent: {1}", iid, errorMessage(err)));
+		});
 		const threads = discussions.filter(d => !d.resolved).map(d => ({ id: d.id, author: d.notes[0].author, body: d.notes.map(n => n.body).join('\n'), path: d.notes[0].path, line: d.notes[0].line }));
 		const fix = await this.startFix(mr, mrFixPrompt({ iid, url: mr.url }, logs, threads), gitlab);
 		if (!fix) {
@@ -1365,10 +1368,6 @@ function plainGitError(err: unknown): unknown {
 /** A comment thread from the review's gutter menu, as opposed to an agent id. */
 function isCommentThread(value: unknown): value is vscode.CommentThread {
 	return typeof value === 'object' && value !== null && 'uri' in value && 'comments' in value;
-}
-
-function str(value: unknown): string | undefined {
-	return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
 function today(): string {

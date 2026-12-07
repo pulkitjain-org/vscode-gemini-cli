@@ -9,6 +9,7 @@ import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ownTrustRules, type TrustRule } from '../../src/acp/trustedFolders';
 import { trustRows } from '../../src/acp/trustRows';
+import { worktreesHome } from '../../src/acp/worktrees';
 
 describe('trustRows', () => {
 	let home: string;
@@ -35,7 +36,7 @@ describe('trustRows', () => {
 		const rules: TrustRule[] = [
 			{ path: work, level: 'TRUST_FOLDER' },
 			{ path: shop, level: 'TRUST_FOLDER' },
-			{ path: path.join(home, '.geminicode', 'worktrees', 'shop-api'), level: 'TRUST_FOLDER' },
+			{ path: worktreesHome(shop, home), level: 'TRUST_FOLDER' },
 			...ownTrustRules(home),
 			{ path: parentOf, level: 'TRUST_PARENT' },
 			{ path: path.join(home, '.geminicode', 'worktrees', 'other-repo'), level: 'TRUST_FOLDER' },
@@ -44,7 +45,7 @@ describe('trustRows', () => {
 		];
 		expect(await trustRows(rules, ownTrustRules(home), home)).toEqual([
 			{ folder: work, kind: 'subfolders', rule: work, repositories: ['alpha', 'bravo', 'charlie'], more: 1 },
-			{ folder: shop, kind: 'trusted', rule: shop, worktrees: path.join(home, '.geminicode', 'worktrees', 'shop-api') },
+			{ folder: shop, kind: 'trusted', rule: shop, worktrees: worktreesHome(shop, home) },
 			{ folder: path.join(home, '.geminicode', 'projects'), kind: 'ownTrusted' },
 			{ folder: path.join(home, '.geminicode', 'reviews'), kind: 'ownNever' },
 			{ folder: path.join(home, 'codebase'), kind: 'subfolders', rule: parentOf, repositories: ['cms', 'vca'] },
