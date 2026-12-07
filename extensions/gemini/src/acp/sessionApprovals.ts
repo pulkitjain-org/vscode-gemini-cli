@@ -87,9 +87,10 @@ export function isGitHookFile(filePath: string): boolean {
  * folder's editor settings, tasks and launch configurations (a `preLaunchTask` or `runtimeExecutable`
  * runs on F5). Writing one decides what runs next, outside any approval, so an agent's write to one
  * always asks (toolPolicy.ts). The ignore files are here too: what git ignores is what an agent may
- * not read (fileAccess.ts), so a write that un-ignores a secret would open it.
+ * not read (fileAccess.ts), so a write that un-ignores a secret would open it. And `.envrc`, which
+ * direnv runs in the user's own shell the next time they enter the folder.
  */
-const protectedSetting = /(^|[\\/])(\.gemini[\\/]([^\\/]+\.sh|settings\.json|policies[\\/][^\\/]+)|\.vscode[\\/](settings|tasks|launch)\.json|\.gitignore|\.geminiignore|\.git[\\/]info[\\/]exclude)$/i;
+const protectedSetting = /(^|[\\/])(\.gemini[\\/]([^\\/]+\.sh|settings\.json|policies[\\/][^\\/]+)|\.vscode[\\/](settings|tasks|launch)\.json|\.gitignore|\.geminiignore|\.git[\\/]info[\\/]exclude|\.envrc)$/i;
 
 /** Whether `filePath` is one of the settings an agent's write to always asks for. */
 export function isProtectedSetting(filePath: string): boolean {
@@ -117,8 +118,40 @@ export function changesWhatRuns(filePath: string): boolean {
 	return decidesWhatRuns(filePath.replace(/^(of|--output)=/, '').replace(/['"]/g, ''));
 }
 
-/** Programs that write the files their arguments name. */
-const fileWriters = new Set(['tee', 'cp', 'mv', 'ln', 'install', 'truncate', 'patch', 'dd']);
+/** Programs that write, change or remove the files their arguments name. */
+const fileWriters = new Set(['tee', 'cp', 'mv', 'ln', 'install', 'truncate', 'patch', 'dd', 'rm', 'rmdir', 'unlink', 'touch', 'mkdir', 'chmod', 'chown']);
+
+/**
+ * The files a program's arguments make it write, as written: every plain argument of a file writer
+ * (`tee out`, `cp a b`, `dd of=out`), `sort -o out`, and the files `sed -i` edits. A redirect is not
+ * the only way a command writes, and an approval of `tee` or `cp` is not one to write anywhere.
+ */
+function argumentTargets(name: string, args: readonly string[]): readonly string[] {
+	if (fileWriters.has(name)) {
+		return args.filter(arg => !arg.startsWith('-') && !/^(if|bs|ibs|obs|count|skip|seek|conv|status|iflag|oflag)=/.test(arg)).map(arg => arg.replace(/^of=/, ''));
+	}
+	if (name === 'sort' || name === 'gsort') {
+		const targets: string[] = [];
+		for (const [i, arg] of args.entries()) {
+			if (arg === '-o' || arg === '--output') {
+				targets.push(args[i + 1] ?? '');
+			} else if (arg.startsWith('--output=')) {
+				targets.push(arg.slice('--output='.length));
+			} else if (/^-[a-zA-Z]*o./.test(arg) && !arg.startsWith('--')) {
+				targets.push(arg.slice(arg.indexOf('o') + 1));
+			} else if (/^-[a-zA-Z]*o$/.test(arg) && !arg.startsWith('--')) {
+				targets.push(args[i + 1] ?? '');
+			}
+		}
+		return targets;
+	}
+	if ((name === 'sed' || name === 'gsed') && args.some(arg => /^(-[a-zA-Z]*i|--in-place)/.test(arg))) {
+		// The first plain argument is the script, unless `-e` gave it.
+		const plain = args.filter((arg, i) => !arg.startsWith('-') && !/^(-e|--expression|-f|--file)$/.test(args[i - 1] ?? ''));
+		return args.some(arg => /^(-e|--expression|-f|--file)/.test(arg)) ? plain : plain.slice(1);
+	}
+	return [];
+}
 
 /**
  * Git commands that run no hook. An approval of any other lapses when the agent writes what a hook
@@ -286,10 +319,11 @@ const localInstallOption = /^(-r|--requirement|-c|--constraint|-e|--editable)$/;
 function runsCode(program: string, args: readonly string[]): boolean {
 	switch (program) {
 		case 'find':
-			return args.some(arg => /^-(exec|execdir|ok|okdir|delete|fprint|fprintf|fls)$/.test(arg));
+			return args.some(arg => /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/.test(arg));
 		case 'awk': case 'gawk': case 'mawk': case 'nawk':
 			// `-f` reads the program from a file, `-i`/`-l` load a source file or a library (gawk), `-E` is gawk's `-f`.
-			return args.some(arg => /^(-[a-zA-Z]*[fEil]|--(file|exec|include|load))/.test(arg) || /\bsystem\s*\(|\|\s*getline|print[^;]*\|/.test(arg));
+			// A program can also run a command (`system`, a pipe) or write a file of its choosing (`print > "file"`).
+			return args.some(arg => /^(-[a-zA-Z]*[fEil]|--(file|exec|include|load))/.test(arg) || /\bsystem\s*\(|\|\s*getline|print[^;]*\||printf?\b[^;}]*>|\bclose\s*\(/.test(arg));
 		case 'git':
 			return gitRunsCode(args);
 		case 'rg':
@@ -298,7 +332,8 @@ function runsCode(program: string, args: readonly string[]): boolean {
 		case 'tar': case 'gtar': case 'bsdtar':
 			return args.some(arg => arg === '-I' || arg === '-F' || /^--(to-command|use-compress-program|checkpoint-action|rsh-command|info-script|new-volume-script)/.test(arg));
 		case 'sort': case 'gsort':
-			return args.some(arg => arg.startsWith('--compress-program'));
+			// `-o` writes a file: a build file or a hook decides what runs next.
+			return args.some(arg => arg.startsWith('--compress-program')) || argumentTargets(program, args).some(changesWhatRuns);
 		case 'sed': case 'gsed':
 			// `-f` reads the script from a file; `sed -i` on a build file changes what a task runner runs.
 			return args.some(arg => /^(-[a-zA-Z]*f|--file)/.test(arg) || (!arg.startsWith('-') && sedRunsOrWrites.test(arg)))
@@ -435,7 +470,7 @@ export type ParsedCommand =
 		readonly prefixes: readonly string[];
 		/** The files it writes through a redirection, as written; none for `2>&1` or `>/dev/null`. */
 		readonly redirects: readonly string[];
-		/** The redirection targets outside the agent's folders, which always ask. */
+		/** The files it writes outside the agent's folders, through a redirection or an argument (`tee`, `cp`, `sort -o`), which always ask. */
 		readonly outside: readonly string[];
 	}
 	| { readonly kind: 'asks'; readonly reason: AskReason };
@@ -463,13 +498,21 @@ const gitReadRefused = /(^|\s)["']?(--output|--no-index|--ext-diff)(\b|=)/;
  * every git command there; GeminiCode answers these for it (agentsView.ts).
  */
 export function isReadOnlyGitRead(command: string): boolean {
+	// Nothing here is asked of the user, so nothing the shell rewrites is let through: no expansion, no escape, one line.
+	if (/[$\\\r\n]/.test(command)) {
+		return false;
+	}
 	const parsed = parseCommand(command);
-	return parsed.kind === 'ok' && !parsed.redirects.length && parsed.prefixes.every(prefix => gitReads.has(prefix)) && !gitReadRefused.test(command);
+	return parsed.kind === 'ok' && !parsed.redirects.length && !parsed.outside.length && parsed.prefixes.every(prefix => gitReads.has(prefix)) && !gitReadRefused.test(command);
 }
 
-/** Whether a redirect target is inside the agent's folders (or scratch space), when that can be told. */
+/** Whether a file a command writes is inside the agent's folders (or scratch space), when that can be told. */
 function targetInside(target: string, afterCd: boolean, roots: readonly string[]): boolean {
-	if (scratchTarget.test(target)) {
+	if (/^~|\$/.test(target)) {
+		// The home folder, or a folder only known when the command runs.
+		return false;
+	}
+	if (scratchTarget.test(target) && !target.split('/').includes('..')) {
 		return true;
 	}
 	if (!path.isAbsolute(target)) {
@@ -481,6 +524,51 @@ function targetInside(target: string, afterCd: boolean, roots: readonly string[]
 		const relative = path.relative(path.resolve(root), resolved);
 		return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
 	});
+}
+
+/**
+ * The word at `text[start]` as the shell reads it: quoted pieces joined (`"a"b'c'` is `abc`), escapes
+ * taken, a continued line joined. `end` is the index after it. `dynamic` when part of it is only known
+ * when the command runs (an expansion, a glob, `~`), `unreadable` when a quote never closes.
+ */
+function readWord(text: string, start: number): { readonly word: string; readonly end: number; readonly problem?: 'dynamic' | 'unreadable' } {
+	let word = '';
+	let quote: '"' | '\'' | undefined;
+	let problem: 'dynamic' | undefined;
+	let i = start;
+	for (; i < text.length; i++) {
+		const c = text[i];
+		if (quote === '\'') {
+			if (c === quote) {
+				quote = undefined;
+			} else {
+				word += c;
+			}
+		} else if (c === '\\') {
+			const next = text[i + 1] === '\r' && text[i + 2] === '\n' ? '\r\n' : text[i + 1] ?? '';
+			i += next.length;
+			word += next === '\n' || next === '\r\n' ? '' : next;
+		} else if (c === '$' || c === '`') {
+			problem = 'dynamic';
+			word += c;
+		} else if (quote) {
+			if (c === quote) {
+				quote = undefined;
+			} else {
+				word += c;
+			}
+		} else if (c === '"' || c === '\'') {
+			quote = c;
+		} else if (/[\s|;&<>()]/.test(c)) {
+			break;
+		} else {
+			if (/[~*?[\]{}]/.test(c)) {
+				problem = 'dynamic';
+			}
+			word += c;
+		}
+	}
+	return { word, end: i, problem: quote ? 'unreadable' : problem };
 }
 
 /**
@@ -517,6 +605,8 @@ export function parseCommand(command: string, context: ApprovalContext = {}): Pa
 		words = [];
 	};
 	/** Whether the `$` at `i` reads a variable the approval would not have shown (`$GEMINI_API_KEY`, `$FILE`). */
+	/** The length of the line break after the backslash at `i`, which the shell removes with it; 0 when none follows. */
+	const continuation = (i: number) => text[i + 1] === '\n' ? 1 : text[i + 1] === '\r' && text[i + 2] === '\n' ? 2 : 0;
 	const readsUnknown = (i: number) => {
 		const name = expansionAt(text, i);
 		return name !== undefined && !harmlessExpansion.test(name);
@@ -531,7 +621,9 @@ export function parseCommand(command: string, context: ApprovalContext = {}): Pa
 			} else if (quote === '"' && c === '$' && readsUnknown(i)) {
 				return { kind: 'asks', reason: 'dynamic' };
 			} else if (c === '\\' && quote === '"') {
-				word += text[++i] ?? '';
+				const joined = continuation(i);
+				i += joined || 1;
+				word += joined ? '' : text[i] ?? '';
 			} else {
 				word += c;
 			}
@@ -539,6 +631,9 @@ export function parseCommand(command: string, context: ApprovalContext = {}): Pa
 		}
 		if (c === '"' || c === '\'') {
 			quote = c;
+		} else if (c === '$' && (text[i + 1] === '\'' || text[i + 1] === '"')) {
+			// `$'...'` takes escapes (`\'` does not end it) and `$"..."` is translated: neither reads as plain quotes do.
+			return { kind: 'asks', reason: 'dynamic' };
 		} else if (c === '`' || (c === '$' && text[i + 1] === '(') || c === '(' || c === ')' || c === '{' || c === '}') {
 			return { kind: 'asks', reason: 'dynamic' };
 		} else if (c === '$' && readsUnknown(i)) {
@@ -562,30 +657,33 @@ export function parseCommand(command: string, context: ApprovalContext = {}): Pa
 				j++;
 			}
 			// The target is not a program. `2>&1` and `>/dev/null` write nothing.
-			const raw = /^(&\d|"[^"]*"|'[^']*'|[^\s|;&<>]+)/.exec(text.slice(j))?.[0] ?? '';
-			const target = raw.replace(/^(["'])(.*)\1$/, '$2');
-			if (!target) {
+			const duplicate = /^&(\d+|-)(?=$|[\s|;&<>])/.exec(text.slice(j))?.[0];
+			const read = duplicate ? { word: duplicate, end: j + duplicate.length } : readWord(text, j);
+			const target = read.word;
+			if (!target || read.problem === 'unreadable') {
 				return { kind: 'asks', reason: 'unreadable' };
+			}
+			if (read.problem) {
+				// A target named by a variable or a glob can be anywhere when it runs.
+				return { kind: 'asks', reason: 'dynamic' };
 			}
 			if (changesWhatRuns(target)) {
 				// Writing a build file or a git hook decides what a later approved command runs.
 				return { kind: 'asks', reason: 'dynamic' };
 			}
-			if (/[$`~*?[\]]/.test(target)) {
-				// A target named by a variable or a glob can be anywhere when it runs.
-				return { kind: 'asks', reason: 'dynamic' };
-			}
-			if (!/^(&\d|\/dev\/(null|stdout|stderr|tty))$/.test(target)) {
+			if (!/^(&(\d+|-)|\/dev\/(null|stdout|stderr|tty))$/.test(target)) {
 				segmentTargets.push({ segment: segments.length, target });
 			}
-			i = j + raw.length - 1;
+			i = read.end - 1;
 		} else if (c === '|' || c === ';' || c === '&' || c === '\n') {
 			endSegment();
 			if ((c === '|' || c === '&') && text[i + 1] === c) {
 				i++;
 			}
 		} else if (c === '\\') {
-			word += text[++i] ?? '';
+			const joined = continuation(i);
+			i += joined || 1;
+			word += joined ? '' : text[i] ?? '';
 		} else if (/\s/.test(c)) {
 			endWord();
 		} else {
@@ -598,6 +696,9 @@ export function parseCommand(command: string, context: ApprovalContext = {}): Pa
 	endSegment();
 	const programs: string[] = [];
 	const prefixes: string[] = [];
+	const roots = context.roots ?? [];
+	/** The files written through an argument that are outside the agent's folders. */
+	const outsideArguments: string[] = [];
 	/** The index of the first segment that changes folder: relative targets after it are relative to a folder the command chose. */
 	let firstCd = Infinity;
 	for (const [index, segment] of segments.entries()) {
@@ -639,15 +740,15 @@ export function parseCommand(command: string, context: ApprovalContext = {}): Pa
 		if (name === 'git' && gitReachesNetwork(args)) {
 			return { kind: 'asks', reason: 'network' };
 		}
+		outsideArguments.push(...argumentTargets(name, args).filter(target => !targetInside(target, index >= firstCd, roots)));
 		programs.push(program);
 		prefixes.push(formatPrefix(builtin ?? prefixOf(words)));
 	}
 	if (!programs.length) {
 		return { kind: 'asks', reason: 'unreadable' };
 	}
-	const roots = context.roots ?? [];
 	const redirects = segmentTargets.map(each => each.target);
-	const outside = segmentTargets.filter(each => !targetInside(each.target, each.segment >= firstCd, roots)).map(each => each.target);
+	const outside = [...segmentTargets.filter(each => !targetInside(each.target, each.segment >= firstCd, roots)).map(each => each.target), ...outsideArguments];
 	return { kind: 'ok', programs, prefixes, redirects, outside };
 }
 

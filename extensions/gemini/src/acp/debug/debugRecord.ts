@@ -13,8 +13,9 @@
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import { isRecord, privateWrite, writeJsonAtomic } from '../fsUtil';
+import { isRunning } from '../mcpDiagnostics';
 import type { PointKind } from './points';
-import type { RegionRecord } from './regions';
+import { type RegionRecord, withoutRouteToken } from './regions';
 
 export interface RecordedPoint {
 	readonly id: string;
@@ -40,6 +41,8 @@ export interface DebugRecord {
 	readonly logFile?: string;
 	/** The endpoint's port while a route is open; never the token. */
 	readonly routePort?: number;
+	/** The process of the window whose Debug mode this is, stamped at each write: while it runs, the record is that window's, not something a crash left. */
+	readonly pid?: number;
 }
 
 const recordWriteDelayMs = 500;
@@ -54,8 +57,19 @@ export function recordIsEmpty(record: DebugRecord): boolean {
 	return !record.points.length && !record.regions.length && !record.sessions.length && !record.logFile && record.routePort === undefined;
 }
 
+/** Writes the record, its regions without the token their HTTP markers carry in the endpoint's address. */
 export function writeDebugRecord(file: string, record: DebugRecord): Promise<void> {
-	return writeJsonAtomic(file, record, { ...privateWrite, indent: '\t' });
+	const regions = record.regions.map(region => ({ ...region, text: withoutRouteToken(region.text), normalized: withoutRouteToken(region.normalized) }));
+	return writeJsonAtomic(file, { ...record, regions, pid: process.pid }, { ...privateWrite, indent: '\t' });
+}
+
+/**
+ * Whether the record is of a Debug mode live in another window: every window
+ * reads the same folder of records, and only one whose window is gone was
+ * left by a crash.
+ */
+export function liveElsewhere(record: Pick<DebugRecord, 'pid'>, running: (pid: number) => boolean = isRunning, self: number = process.pid): boolean {
+	return record.pid !== undefined && record.pid !== self && running(record.pid);
 }
 
 /** The record in `file`, or undefined when there is none or it cannot be read as one. */
@@ -92,11 +106,13 @@ function asRecord(value: unknown): DebugRecord | undefined {
 			? { id: p.id, kind: p.kind, file: p.file, line: p.line, ...typeof p.condition === 'string' ? { condition: p.condition } : {}, ...typeof p.message === 'string' ? { message: p.message } : {} }
 			: undefined),
 		regions: list<RegionRecord>(value.regions, r => typeof r.file === 'string' && typeof r.point === 'string' && typeof r.nonce === 'string' && typeof r.text === 'string' && typeof r.normalized === 'string' && typeof r.line === 'number'
-			? { file: r.file, point: r.point, nonce: r.nonce, text: r.text, normalized: r.normalized, line: r.line }
+			// A record written before the token was kept out still has it: dropped here, so its region compares as it does now.
+			? { file: r.file, point: r.point, nonce: r.nonce, text: withoutRouteToken(r.text), normalized: withoutRouteToken(r.normalized), line: r.line }
 			: undefined),
 		sessions: Array.isArray(value.sessions) ? value.sessions.filter((s): s is string => typeof s === 'string') : [],
 		...typeof value.logFile === 'string' ? { logFile: value.logFile } : {},
 		...typeof value.routePort === 'number' ? { routePort: value.routePort } : {},
+		...typeof value.pid === 'number' ? { pid: value.pid } : {},
 	};
 }
 

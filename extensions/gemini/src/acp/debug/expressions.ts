@@ -7,7 +7,8 @@
 // (DEBUG_MODE.md, Security): only a plain property path (`a.b[0].c`, `a?.b`,
 // `a["k"]`), checked per language. A call, an assignment, an operator, a
 // template string or a lambda shows the exact expression on a card. The
-// environment is special: a path into it asks, the whole of it is refused.
+// environment is special: a path into it asks, the whole of it is refused,
+// wherever in the expression it is reached.
 // Also how a breakpoint's condition is joined with the environment guard.
 
 export type Language = 'javascript' | 'typescript' | 'python' | 'go' | 'java';
@@ -85,32 +86,124 @@ export function isPlainPath(expression: string, language: Language): boolean {
 	return pathSegments(expression, language) !== undefined;
 }
 
-const environmentRoots: Readonly<Record<Language, readonly string[]>> = {
-	javascript: ['process.env', 'import.meta.env', 'Deno.env'],
-	typescript: ['process.env', 'import.meta.env', 'Deno.env'],
-	python: ['os.environ', 'environ'],
-	go: ['os.Environ'],
-	java: ['System.getenv'],
+interface EnvironmentRoot {
+	/** What the card calls it. */
+	readonly name: string;
+	/** Finds it wherever an expression reaches it, not only at the start. */
+	readonly at: RegExp;
+}
+
+interface EnvironmentRule {
+	readonly roots: readonly EnvironmentRoot[];
+	/** Whether what follows a root names one variable of it (`.PORT`, `["PORT"]`, `.get("PORT")`), given the text after the root. Anything else has the whole of it. */
+	readonly namesOne: (rest: string) => boolean;
+}
+
+/** JavaScript: a member (`.PORT`) or a subscript, and a call only of the methods that read one variable (`Deno.env.get`). */
+function namesOneMember(rest: string): boolean {
+	if (rest.startsWith('[')) {
+		return true;
+	}
+	const member = /^\.([\w$]+)/.exec(rest);
+	return !!member && (rest[member[0].length] !== '(' || member[1] === 'get' || member[1] === 'has');
+}
+
+const scriptEnvironment: EnvironmentRule = {
+	roots: [
+		// Also `globalThis.process.env`, `global["process"].env` and `require("process").env`.
+		{ name: 'process.env', at: /(?<![\w$])process(?:["'`]\)+)?\.env(?![\w$])/g },
+		{ name: 'import.meta.env', at: /(?<![\w$])import\.meta\.env(?![\w$])/g },
+		{ name: 'Deno.env', at: /(?<![\w$])Deno\.env(?![\w$])/g },
+	],
+	namesOne: namesOneMember,
 };
 
-/** Whether an expression, or a condition's side, reads the environment: the whole object is refused, a path into it asks. */
+const never = () => false;
+
+const environmentRules: Readonly<Record<Language, EnvironmentRule>> = {
+	javascript: scriptEnvironment,
+	typescript: scriptEnvironment,
+	// `environ` under any name it is reached by: `os.environ`, `sys.modules["os"].environ`, `__import__("os").environ`, one imported from `os`.
+	python: { roots: [{ name: 'os.environ', at: /(?<!\w)environb?(?!\w)/g }], namesOne: rest => rest.startsWith('[') || rest.startsWith('.get(') },
+	// Functions that return every variable, so nothing after them names one.
+	go: { roots: [{ name: 'os.Environ', at: /(?<!\w)Environ(?!\w)/g }], namesOne: never },
+	java: { roots: [{ name: 'System.getenv', at: /(?<![\w$])getenv(?![\w$])/g }], namesOne: never },
+};
+
+/** `text` with each comment a space, so that one between `process` and `.env` cannot hide the environment's name. */
+function withoutComments(text: string, language: Language): string {
+	if (language === 'python') {
+		return text.replace(/\\\r?\n/g, ' ').replace(/#[^\n]*/g, ' ');
+	}
+	let out = '';
+	let from = 0;
+	let start = text.indexOf('/*');
+	while (start >= 0) {
+		const end = text.indexOf('*/', start + 2);
+		if (end < 0) {
+			break;
+		}
+		out += `${text.slice(from, start)} `;
+		from = end + 2;
+		start = text.indexOf('/*', from);
+	}
+	return (out + text.slice(from)).replace(/\/\/[^\n]*/g, ' ');
+}
+
+/** `text` with the spacing that changes nothing gone and, in JavaScript, `a?.b` and `a["b"]` written `a.b`, so that one spelling of a path is looked for. */
+function normalised(text: string, language: Language): string {
+	const tight = text.replace(/\s+/g, ' ').replace(/ ?(\?\.|[.[\]()]) ?/g, '$1');
+	if (language !== 'javascript' && language !== 'typescript') {
+		return tight;
+	}
+	return tight.replace(/\?\.(?=\[)/g, '').replace(/\?\./g, '.').replace(/\[(["'`])([^"'`]*)\1\]/g, '.$2');
+}
+
+/**
+ * How `expression` uses the program's environment, wherever in it the environment is reached: `whole` when any
+ * use has all of it (`process.env`, `{...process.env}`, `Object.keys(process.env)`, `globalThis.process.env`),
+ * otherwise the root a single variable is read from, or undefined when it is not used. Read with and without
+ * comments: a comment can hide a name, and what looks like one inside a string can hide what follows it.
+ */
+function environmentUse(expression: string, language: Language): { readonly name: string; readonly whole: boolean } | undefined {
+	const rule = environmentRules[language];
+	let one: string | undefined;
+	for (const text of new Set([normalised(expression, language), normalised(withoutComments(expression, language), language)])) {
+		for (const root of rule.roots) {
+			for (const match of text.matchAll(root.at)) {
+				if (!rule.namesOne(text.slice(match.index + match[0].length))) {
+					return { name: root.name, whole: true };
+				}
+				one ??= root.name;
+			}
+		}
+	}
+	return one === undefined ? undefined : { name: one, whole: false };
+}
+
+/** What the model is told when an expression reads the whole environment. */
+export const wholeEnvironmentRefusal = 'The whole environment is never shown: name the one variable you need, such as process.env.PORT.';
+
+/** Whether `expression` has the whole environment somewhere in it, in `language` or, without one, in any language the checks know. */
+export function readsWholeEnvironment(expression: string, language?: Language): boolean {
+	const languages: readonly Language[] = language ? [language] : ['javascript', 'python', 'go', 'java'];
+	return languages.some(each => environmentUse(expression, each)?.whole === true);
+}
+
+/** Whether an expression, or a condition's side, reads the environment: the whole object is refused wherever the expression reaches it, a path into it asks. */
 export function checkExpression(expression: string, language: Language): ExpressionCheck {
 	const text = expression.trim();
 	if (!text) {
 		return { kind: 'refused', why: 'The expression is empty.' };
 	}
-	const segments = pathSegments(text, language);
-	for (const root of environmentRoots[language]) {
-		const rootSegments = root.split('.');
-		const normalised = text.replace(/\?\./g, '.').replace(/\[(["'])([^"']*)\1\]/g, '.$2');
-		if (normalised === root || normalised.startsWith(`${root}(`)) {
-			return { kind: 'refused', why: 'The whole environment is never shown: name the one variable you need, such as process.env.PORT.' };
-		}
-		if (normalised.startsWith(`${root}.`) || normalised.startsWith(`${root}[`)) {
-			return { kind: 'asks', why: `${rootSegments.join('.')} holds the program's environment, which can include credentials.` };
-		}
+	const environment = environmentUse(text, language);
+	if (environment?.whole) {
+		return { kind: 'refused', why: wholeEnvironmentRefusal };
 	}
-	if (segments) {
+	if (environment) {
+		return { kind: 'asks', why: `${environment.name} holds the program's environment, which can include credentials.` };
+	}
+	if (pathSegments(text, language)) {
 		return { kind: 'plain' };
 	}
 	return { kind: 'asks', why: describeWhyNotPlain(text) };

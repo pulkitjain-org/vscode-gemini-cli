@@ -7,10 +7,11 @@
 // the same one), with what git says of each
 // (storageUsage.ts offers only those with nothing uncommitted and nothing
 // unmerged): merged threads', plain agents' whose work was merged or taken,
-// reviewers' whose review is over, and folders
+// reviewers' whose review is over, the checkouts Run Checks on a Branch
+// left (checksBranch.ts), and folders
 // in ~/.geminicode/worktrees, ~/.geminicode/reviews or ~/.geminicode/threads
 // that no agent has any more. An agent at work in this window is never
-// offered. Each copy goes with its branch: what is offered has nothing its
+// offered, nor one another window's agent is at work in (copyBusy.ts). Each copy goes with its branch: what is offered has nothing its
 // repository lacks. A removal that could not finish leaves a folder that is no
 // worktree any more, only files: those are offered as left-over folders, and
 // the ones a removal remembered (`rememberLeftover`) are tried again at the
@@ -20,10 +21,12 @@ import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { AgentRecord } from './agents';
+import { busyElsewhere, copyMark } from './copyBusy';
+import { checksFolderName } from './checksBranch';
 import { samePath, writeFileAtomic } from './fsUtil';
 import { foldersTwoDown, type WorktreeCandidate } from './storageUsage';
 import { mergedElsewhere } from './take';
-import { allReviewsHome, allThreadsHome, type AgentWorktree, currentBranch, git, inBatches, isAgentFolder, mainRepository, pathExists, worktreeStatus, type WorktreeStatus } from './worktrees';
+import { allReviewsHome, allThreadsHome, type AgentWorktree, currentBranch, git, inBatches, isAgentFolder, isReviewCheckout, mainRepository, pathExists, uncommittedCount, worktreeStatus, type WorktreeStatus } from './worktrees';
 
 /** How many agents' worktrees are asked of git at once. */
 const batchSize = 8;
@@ -60,20 +63,21 @@ export async function cleanupWorktrees(agents: CleanupAgents, home: string = os.
 					found.push({ agent: record.id, kind: 'merged', ...kept ? { taken: true } : {}, repository, worktree, status: taken ? { uncommitted: 0, commits: 0 } : await statusOf(worktree, await currentBranch(repository).catch(() => undefined)) });
 				}
 			}
-		} else if (!project && record.resolved && record.worktree && !record.repos?.length && !record.worktree.branch.startsWith('review/')) {
+		} else if (!project && record.resolved && record.worktree && !record.repos?.length && !isReviewCheckout(record.worktree, home)) {
 			// A plain agent whose work was merged or taken, kept after it: offered once its copy holds nothing its repository's checkout lacks.
 			const repository = await agents.repositoryOf(record);
 			if (repository && await pathExists(record.worktree.folder)) {
 				// Merged in GitLab at the commit the copy is still on: nothing is left over, though the local target may lack the merge (not pulled yet, or squashed).
 				const sha = record.resolved.sha;
-				const there = sha ? await Promise.all([git(record.worktree.folder, ['rev-parse', 'HEAD']), git(record.worktree.folder, ['status', '--porcelain'])]).then(([tip, changes]) => mergedElsewhere(sha, tip.trim(), changes.split('\n').filter(Boolean).length), () => false) : false;
+				const there = sha ? await Promise.all([git(record.worktree.folder, ['rev-parse', 'HEAD']), uncommittedCount(record.worktree.folder)]).then(([tip, changes]) => mergedElsewhere(sha, tip.trim(), changes), () => false) : false;
 				found.push({ agent: record.id, kind: 'merged', ...record.resolved.kind === 'kept' ? { taken: true } : {}, repository, worktree: record.worktree, status: there ? { uncommitted: 0, commits: 0 } : await statusOf(record.worktree, await currentBranch(repository).catch(() => undefined)) });
 			}
-		} else if (record.worktree?.branch.startsWith('review/') && !agents.reviewing(record.id)) {
+		} else if (record.worktree && isReviewCheckout(record.worktree, home) && !agents.reviewing(record.id)) {
 			const repository = await agents.repositoryOf(record);
 			if (repository && await pathExists(record.worktree.folder)) {
-				// A review/ branch is GeminiCode's own copy of the merge request: only uncommitted changes would be lost.
-				found.push({ agent: record.id, kind: 'review', repository, worktree: record.worktree, status: await statusOf(record.worktree, record.worktree.branch) });
+				// A review checkout is GeminiCode's own copy of the merge request: only uncommitted changes would be lost.
+				const uncommitted = await uncommittedCount(record.worktree.folder).catch(() => undefined);
+				found.push({ agent: record.id, kind: 'review', repository, worktree: record.worktree, status: uncommitted === undefined ? undefined : { uncommitted, commits: 0 } });
 			}
 		}
 		return found;
@@ -86,6 +90,13 @@ export async function cleanupWorktrees(agents: CleanupAgents, home: string = os.
 	// A thread in several repositories has a folder of its own, with a worktree of each inside.
 	const threadFolders = (await foldersTwoDown(allThreadsHome(home))).filter(folder => !owned(folder));
 	const inThreads = (await Promise.all(threadFolders.map(subfolders))).flat();
+	// Run Checks on a Branch keeps its checkouts one folder further down, in <repository>/checks.
+	const checksFolders = (await Promise.all(leftOver.filter(folder => path.basename(folder) === checksFolderName).map(subfolders))).flat().filter(folder => !owned(folder));
+	for (const [i, each] of (await inBatches(checksFolders, batchSize, checksWorktree)).entries()) {
+		if (each) {
+			found.push({ agent: checksFolders[i], kind: 'checks', ...each });
+		}
+	}
 	const unknown = [...leftOver, ...inThreads].filter(folder => !owned(folder));
 	const removed = await inBatches(unknown, batchSize, removedWorktree);
 	for (const [i, each] of removed.entries()) {
@@ -94,13 +105,32 @@ export async function cleanupWorktrees(agents: CleanupAgents, home: string = os.
 		}
 	}
 	// What a removal that could not finish left: files, with nothing of git's to say whose they were.
-	const plain = [...leftOver.filter(folder => !owned(folder)), ...threadFolders];
+	const plain = [...leftOver.filter(folder => !owned(folder) && path.basename(folder) !== checksFolderName), ...checksFolders, ...threadFolders];
 	for (const [i, isPlain] of (await inBatches(plain, batchSize, plainFolder)).entries()) {
 		if (isPlain) {
 			found.push(leftoverCandidate(plain[i]));
 		}
 	}
-	return found;
+	// Never a copy another window's agent is at work in; and each with what it holds now, which the removal compares.
+	const idle = await inBatches(found, batchSize, async candidate => {
+		if (candidate.kind === 'leftover') {
+			return candidate;
+		}
+		return await busyElsewhere(candidate.worktree.folder, home) ? undefined : { ...candidate, seen: await copyMark(candidate.worktree.folder) };
+	});
+	return idle.filter((candidate): candidate is WorktreeCandidate => !!candidate);
+}
+
+/**
+ * Why a copy Clean Up listed must stay after all, read with its repository
+ * locked just before the removal: an agent of another window is at work in
+ * it, or it holds something it did not when listed. Undefined when it may go.
+ */
+export async function cleanupRefusal(folder: string, seen: string | undefined, home: string = os.homedir()): Promise<'busy' | 'changed' | undefined> {
+	if (await busyElsewhere(folder, home)) {
+		return 'busy';
+	}
+	return seen !== undefined && await copyMark(folder) !== seen ? 'changed' : undefined;
 }
 
 /** A left-over folder as Clean Up lists it: no repository, and nothing git could count. */
@@ -168,6 +198,30 @@ export async function retryLeftovers(file: string, owned: readonly string[], hom
 }
 
 /**
+ * A checkout Run Checks on a Branch left (its page closes it; a window that
+ * ended first leaves it), which no agent took over: undefined for a folder
+ * that isn't a linked worktree's top. Detached, it has no work of its own:
+ * what the checks wrote in it goes with it. One from before, on its branch,
+ * counts what is uncommitted; the branch stays either way.
+ */
+async function checksWorktree(folder: string): Promise<{ readonly repository: string; readonly worktree: AgentWorktree; readonly status: WorktreeStatus | undefined } | undefined> {
+	try {
+		const [top, repository] = await Promise.all([git(folder, ['rev-parse', '--show-toplevel']).then(out => out.trim()), mainRepository(folder)]);
+		if (!samePath(top, folder) || samePath(repository, folder)) {
+			return undefined;
+		}
+		const branch = await git(folder, ['symbolic-ref', '--quiet', '--short', 'HEAD']).then(out => out.trim(), () => '');
+		const status = branch
+			? await uncommittedCount(folder).then(uncommitted => ({ uncommitted, commits: 0 }), () => undefined)
+			// Detached at a commit some branch or remote has: nothing here is anyone's work.
+			: await git(folder, ['rev-list', '--count', 'HEAD', '--not', '--branches', '--remotes']).then(count => ({ uncommitted: 0, commits: Number(count.trim()) || 0 }), () => undefined);
+		return { repository, worktree: { folder, cwd: folder, branch, base: '' }, status };
+	} catch {
+		return undefined;
+	}
+}
+
+/**
  * A worktree no agent has any more, with its repository and git's status;
  * undefined for a folder that isn't a linked worktree's top. Its commits
  * count as unmerged unless another branch or a remote has them.
@@ -180,10 +234,10 @@ async function removedWorktree(folder: string): Promise<{ readonly repository: s
 		}
 		const worktree: AgentWorktree = { folder, cwd: folder, branch, base: '' };
 		const status = await Promise.all([
-			git(folder, ['status', '--porcelain']),
+			uncommittedCount(folder),
 			// --exclude names a branch as --branches lists it, without refs/heads/; branch names can't hold glob characters.
 			git(folder, ['rev-list', '--count', 'HEAD', '--not', `--exclude=${branch}`, '--branches', '--remotes']),
-		]).then(([changes, count]) => ({ uncommitted: changes.split('\n').filter(Boolean).length, commits: Number(count.trim()) || 0 }), () => undefined);
+		]).then(([uncommitted, count]) => ({ uncommitted, commits: Number(count.trim()) || 0 }), () => undefined);
 		return { repository, worktree, status };
 	} catch {
 		return undefined;

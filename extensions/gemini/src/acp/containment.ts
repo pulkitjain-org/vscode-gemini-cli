@@ -19,8 +19,8 @@
 
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
-import { isRecord } from './fsUtil';
-import { updateSettingsFile } from './projectSettings';
+import { isRecord, writeFileAtomic } from './fsUtil';
+import { editSettingsText, readSettingsFile, stripJsonComments, updateSettingsFile } from './projectSettings';
 import { knownModes, type SessionChoice, type SessionSettings } from './sessionSettings';
 import { excludeNote } from './containmentExclude';
 import { git } from './worktrees';
@@ -153,4 +153,87 @@ export async function applyContainment(cwd: string, on: boolean): Promise<Contai
 		await fs.writeFile(exclude, `${before}${before && !before.endsWith('\n') ? '\n' : ''}${excludeNote}\n${line}\n`);
 	}
 	return undefined;
+}
+
+/**
+ * Whether the sandbox setting is in the file the CLI reads for a session in `cwd`. Read back
+ * after it was written and before the session opens: a session opened without it runs in YOLO
+ * with no sandbox, under a label that says otherwise.
+ */
+export async function containmentInEffect(cwd: string): Promise<boolean> {
+	const security = (await readSettingsFile(containedSettingsFile(cwd))).security;
+	return isRecord(security) && security.toolSandboxing === true;
+}
+
+/** What `restoreContainedSettings` put back. */
+export interface RestoredSettings {
+	/** `.gemini/settings.json` was not what the copy started with, plus the sandbox setting. */
+	readonly settings: boolean;
+	/** The files under `.gemini/policies` that were added, changed or removed. */
+	readonly policies: readonly string[];
+}
+
+/**
+ * Puts a contained copy's `.gemini/settings.json` and `.gemini/policies` back to what the copy
+ * started from (`base`, the commit its branch was made from), with the sandbox setting. The CLI
+ * reads both when a session opens and runs what they name (hooks, MCP servers, tool commands,
+ * rules that allow without asking) outside the sandbox, and the sandbox lets the agent's shell
+ * commands write them, as it does any file in the copy. So before each session of a contained
+ * agent opens, they are what they were. Returns what it had to put back, for the user to be told.
+ */
+export async function restoreContainedSettings(cwd: string, base: string): Promise<RestoredSettings> {
+	const file = containedSettingsFile(cwd);
+	const isLink = async (target: string) => (await fs.lstat(target).catch(() => undefined))?.isSymbolicLink() ?? false;
+	if (await isLink(path.dirname(file)) || await isLink(file) || await isLink(path.join(cwd, '.gemini', 'policies'))) {
+		// Another folder's files: not ours to write. `applyContainment` refuses such a copy.
+		return { settings: false, policies: [] };
+	}
+	const prefix = (await git(cwd, ['rev-parse', '--show-prefix'])).trim();
+	const committed = await git(cwd, ['show', `${base}:${prefix}.gemini/settings.json`]).catch(() => undefined);
+	const parsed = (text: string): Record<string, unknown> | undefined => {
+		try {
+			const value: unknown = JSON.parse(stripJsonComments(text) || '{}');
+			return isRecord(value) ? value : undefined;
+		} catch {
+			return undefined;
+		}
+	};
+	const expected = parsed(committed ?? '') ?? {};
+	setToolSandboxing(expected, true);
+	const text = await fs.readFile(file, 'utf8').catch(() => '');
+	const current = parsed(text);
+	let settings = false;
+	if (!current || JSON.stringify(current) !== JSON.stringify(expected)) {
+		const restored = committed !== undefined ? editSettingsText(committed, each => setToolSandboxing(each, true)) : undefined;
+		await fs.mkdir(path.dirname(file), { recursive: true });
+		await writeFileAtomic(file, restored ?? `${JSON.stringify(expected, undefined, 2)}\n`);
+		// A file that was only missing the setting is the usual case (a new copy): nothing of the agent's was undone.
+		const before = current ? { ...current } : undefined;
+		if (before) {
+			setToolSandboxing(before, true);
+		}
+		settings = !before || JSON.stringify(before) !== JSON.stringify(expected);
+	}
+	// Policies: whatever differs from the base, tracked or not, ignored or not.
+	const listed = async (args: readonly string[]) => (await git(cwd, args).catch(() => '')).split('\0').filter(Boolean);
+	const candidates = [...new Set([
+		...await listed(['diff', '--name-only', '--relative', '-z', base, '--', '.gemini/policies']),
+		...await listed(['ls-files', '--others', '-z', '--', '.gemini/policies']),
+	])];
+	const policies: string[] = [];
+	for (const each of candidates) {
+		const target = path.join(cwd, each);
+		const original = await git(cwd, ['show', `${base}:${prefix}${each}`]).catch(() => undefined);
+		const now = (await fs.lstat(target).catch(() => undefined))?.isFile() ? await fs.readFile(target, 'utf8') : undefined;
+		if (now === original && (original !== undefined || !await fs.lstat(target).then(() => true, () => false))) {
+			continue;
+		}
+		await fs.rm(target, { recursive: true, force: true });
+		if (original !== undefined) {
+			await fs.mkdir(path.dirname(target), { recursive: true });
+			await fs.writeFile(target, original);
+		}
+		policies.push(each);
+	}
+	return { settings, policies };
 }

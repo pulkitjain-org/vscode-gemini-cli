@@ -14,7 +14,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { AgentClient } from '../../acp/agentClient';
 import { AgentRecord, AgentsModel, freeTitle, ThreadRepo, WorkspaceRecord } from '../../acp/agents';
-import { branchNameFrom, isValidBranchName } from '../../acp/branchNames';
+import { branchNameFrom, isAgentBranchName } from '../../acp/branchNames';
 import { errorMessage } from '../../acp/errors';
 import { threadMemoryContext, threadPrompt, type ThreadRequest } from '../../acp/projectHub';
 import { linkCoordinatorRules, linkThreadRules, ruleEntries, ruleFolders } from '../../acp/projectRules';
@@ -27,6 +27,7 @@ import { configSection } from '../configuration';
 import { tildify } from '../displayText';
 import { projectsEnabled, type Projects, type ThreadSetup } from '../projects';
 import { chooseFolder } from './agentStarts';
+import { keepBranchLabel, removalDetail } from './removalWords';
 import type { AgentTree, AgentTreeNode } from './agentTree';
 import type { AgentWorktrees } from './agentWorktrees';
 import { showError } from '../errorNotice';
@@ -47,6 +48,8 @@ export interface AgentProjectsHost {
 	pickModel(id: string, model: string): void;
 	/** Removes the agent, its folder and, with `deleteBranch`, its branch. */
 	removeAgent(id: string, deleteBranch: boolean): Promise<void>;
+	/** What the agent's copies hold that is nowhere else, in words, and how many files are not committed (`AgentRemoval.copyWork`). */
+	copyWork(record: AgentRecord): Promise<{ readonly text: string; readonly uncommitted: number }>;
 }
 
 export class AgentProjects {
@@ -111,8 +114,8 @@ export class AgentProjects {
 			throw new Error(vscode.l10n.t("The project is gone."));
 		}
 		const prefixed = setup.branchPrefix !== undefined ? branchNameFrom(request.title, setup.branchPrefix) : undefined;
-		const named = request.branch && isValidBranchName(request.branch) ? request.branch
-			: prefixed && isValidBranchName(prefixed) ? prefixed : branchNameFrom(request.title);
+		const named = request.branch && isAgentBranchName(request.branch) ? request.branch
+			: prefixed && isAgentBranchName(prefixed) ? prefixed : branchNameFrom(request.title);
 		if (setup.repos?.length) {
 			return this.startMultiRepoThread(coordinatorId, workspace, request, setup, named, setup.repos);
 		}
@@ -206,10 +209,13 @@ export class AgentProjects {
 			return false;
 		}
 		const remove = vscode.l10n.t("Remove Thread");
-		const keepBranch = vscode.l10n.t("Remove, Keep Branch");
+		// The same counts as the question for a plain agent: what the copy holds, and what keeping the branch does with it.
+		const work = record.worktree ? await this.host.copyWork(record) : { text: '', uncommitted: 0 };
+		const keepBranch = keepBranchLabel(work.uncommitted);
 		const detail = record.worktree
 			? [
-				vscode.l10n.t("Its folder is deleted. Deleting its branch {0} loses any work on it that isn't merged; keeping the branch leaves it in your repository. To keep the thread and only reset its work, use Discard Changes.", record.worktree.branch),
+				removalDetail(record.worktree.branch, work),
+				vscode.l10n.t("Its folder is deleted. To keep the thread and only reset its work, use Discard Changes."),
 				...record.tried?.state === 'trying' ? [vscode.l10n.t("You're previewing its changes in your workspace: you'll be asked whether to take them or stop the preview.")] : [],
 			].join('\n\n')
 			: undefined;

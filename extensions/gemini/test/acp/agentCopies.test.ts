@@ -92,8 +92,10 @@ describe('agentCopies', () => {
 			idleCopy({ ...old, worktree: undefined }, now, 7),
 			idleCopy({ ...old, resolved: { kind: 'merged' as const, at: now } }, now, 7),
 			idleCopy({ ...old, project: { role: 'thread' as const, coordinator: 'c', byCoordinator: true } }, now, 7),
-			idleCopy({ ...old, worktree: copy('mr-12', 'review/mr-12') }, now, 7),
+			// A review checkout is GeminiCode's own; an agent on a branch the user named review/... is an agent like any other.
+			idleCopy({ ...old, worktree: { ...copy('mr-12', 'review/mr-12'), folder: '/home/.geminicode/reviews/shop/mr-12' } }, now, 7, '/home'),
+			idleCopy({ ...old, worktree: copy('mr-12', 'review/mr-12') }, now, 7, '/home'),
 			idleCopy(old, now, 0),
-		]).toEqual([true, false, false, true, false, false, false, false, false, false]);
+		]).toEqual([true, false, false, true, false, false, false, false, false, true, false]);
 	});
 });

@@ -428,10 +428,12 @@ export async function applyTrees(repository: string, target: string, from: strin
 		}
 		(options.skip?.(file) ? skipped : work).push(file);
 	}
+	// What goes, goes first: on a file system that ignores case, a rename that only changes a name's case is one file under two names, and removing the old name after writing the new one would delete it.
+	const order = [...work].sort((a, b) => Number(!!after.get(a)) - Number(!!after.get(b)));
 	const blob = await checkoutBlobs(target, work.flatMap(file => [before.get(file), after.get(file)].filter(entry => !!entry).map(entry => ({ entry, path: file }))));
 	const realTop = await fs.realpath(target);
 	const known = new Map<string, boolean>();
-	for (const file of work) {
+	for (const file of order) {
 		const full = path.join(target, file);
 		try {
 			if (!await insideFolder(realTop, full, known)) {
@@ -474,7 +476,10 @@ export async function applyTrees(repository: string, target: string, from: strin
 			unmerged.push(file);
 		}
 	}
-	return { changed, conflicts, unmerged, skipped };
+	// Reported in the order the files were named, whatever order they were written in.
+	const place = new Map(files.map((file, i) => [file, i]));
+	const named = (list: string[]) => list.sort((a, b) => (place.get(a) ?? 0) - (place.get(b) ?? 0));
+	return { changed: named(changed), conflicts: named(conflicts), unmerged: named(unmerged), skipped };
 }
 
 /**

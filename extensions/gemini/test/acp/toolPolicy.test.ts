@@ -7,7 +7,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildToolPolicy, cliVariableRegex, environmentObjectRegex, isModeAllowed, policyFileName, prepareToolPolicy, takesAway } from '../../src/acp/toolPolicy';
+import { buildToolPolicy, cliVariableRegex, environmentObjectRegex, environmentPathRegex, isModeAllowed, policyFileName, prepareToolPolicy, takesAway } from '../../src/acp/toolPolicy';
 import { filterModes } from '../../src/acp/sessionSettings';
 
 const allowAll = { allowAutoEdit: true, allowYolo: true, allowShell: true };
@@ -51,6 +51,7 @@ describe('buildToolPolicy', () => {
 		expect(rules).toEqual([
 			'[[rule]]\ntoolName = "run_shell_command"\ncommandPrefix = ["env", "printenv", "declare -x", "declare -p", "typeset -x", "typeset -p", "export -p", "compgen -e", "compgen -v"]\ndecision = "deny"\npriority = 960',
 			'[[rule]]\ntoolName = "run_shell_command"\ncommandRegex = \'(?:set|export|declare|typeset)\\s*"\'\ndecision = "deny"\npriority = 960',
+			'[[rule]]\ntoolName = "run_shell_command"\ncommandRegex = \'(command|exec|-p|\\s)*(env|printenv|[^\\s"]*[/\\\\](env|printenv))[\\s"|;&<>]\'\ndecision = "deny"\npriority = 960',
 			'[[rule]]\ntoolName = "run_shell_command"\ncommandRegex = \'ps\\s(?:[a-zA-Z]*e[a-zA-Z]*[\\s"]|-[a-zA-Z]*E|[^"]*\\s-[a-zA-Z]*E)\'\ndecision = "deny"\npriority = 960',
 			'[[rule]]\ntoolName = "run_shell_command"\ncommandRegex = \'([^"]|\\\\")*\\$\\{?(?:GEMINI|GOOGLE)_\'\ndecision = "deny"\npriority = 960',
 			'[[rule]]\ntoolName = "run_shell_command"\ncommandRegex = \'([^"]|\\\\")*(?:process\\.env|os\\.environ|/proc/[a-z0-9]+/environ)\'\ndecision = "deny"\npriority = 960',
@@ -69,7 +70,15 @@ describe('buildToolPolicy', () => {
 	it('writes no rule the CLI\'s RE2 would refuse: one it cannot compile is skipped without a word (gemini-cli 0.70 on)', () => {
 		const regexes = [...(buildToolPolicy({ ...allowAll, denyEnvironmentCommands: true }) ?? '').matchAll(/^commandRegex = '(?<regex>.*)'$/gm)].map(match => match.groups!.regex);
 		// Lookahead, lookbehind, backreferences, atomic groups and possessive quantifiers are not RE2's.
-		expect({ rules: regexes.length, refused: regexes.filter(regex => /\(\?(?:[=!]|<[=!]|>)|\\[1-9]|\\k<|[*+?}]\+/.test(regex)) }).toEqual({ rules: 4, refused: [] });
+		expect({ rules: regexes.length, refused: regexes.filter(regex => /\(\?(?:[=!]|<[=!]|>)|\\[1-9]|\\k<|[*+?}]\+/.test(regex)) }).toEqual({ rules: 5, refused: [] });
+	});
+
+	it('refuses env and printenv by a path, a backslash or after command and exec, and no command that only ends like them', () => {
+		const prints = ['/usr/bin/env', '/usr/bin/env | grep TOKEN', '/usr/bin/printenv HOME', '\\env', 'command env', 'command -p env', 'command /usr/bin/printenv', 'exec env', 'env', 'printenv>out.txt', 'bin/env;ls'];
+		const plain = ['pyenv versions', 'direnv allow', 'virtualenv .venv', 'command -v env', 'cat src/env.ts', 'ls /usr/bin/env', './envsubst < a', 'exec node server.js', 'envoy --version'];
+		// As the CLI applies it, and by the check it refuses a rule with (`NESTED_QUANTIFIER`, policy/utils.js): a group that holds a quantifier and has one after it.
+		const refused = (command: string) => new RegExp(`"command":"(?:${environmentPathRegex})`).test(JSON.stringify({ command }));
+		expect({ prints: prints.filter(refused), plain: plain.filter(refused), restricted: /\([^)]*[*+?{].*\)[*+?{]/.test(environmentPathRegex) }).toEqual({ prints, plain: [], restricted: false });
 	});
 
 	it('never suggests printing a variable instead', async () => {

@@ -131,6 +131,44 @@ describe('RecordStore', () => {
 		}
 	});
 
+	it('never removes a record another window just added, when a save was called before this window was handed it', async () => {
+		const dir = await folder();
+		const one = open(dir);
+		const two = open(dir);
+		const a = { id: 'a', text: 'one', updatedAt: 1 };
+		await one.save([a]);
+		const [loaded] = await two.load();
+		await one.save([a, { id: 'b', text: 'added in one', updatedAt: 2 }]);
+		// The second window reads the new file, and a save of its list as it was, without b, is queued right behind that read.
+		const internals = two as unknown as { readonly pending: Set<string>; readChanges(): Promise<RecordChange<Note>> };
+		internals.pending.add('');
+		const read = internals.readChanges();
+		const stale = two.save([{ ...loaded, text: 'edited in two', updatedAt: 3 }]);
+		expect([(await read).upserted.map(note => note.id), await stale]).toEqual([['b'], { upserted: [], removed: [] }]);
+		expect((await open(dir).load()).map(note => note.id).sort()).toEqual(['a', 'b']);
+	});
+
+	it('removes a record another window added once this window was handed it and its list drops it', async () => {
+		const dir = await folder();
+		const one = open(dir);
+		const two = open(dir);
+		const a = { id: 'a', text: 'one', updatedAt: 1 };
+		await one.save([a]);
+		const [loaded] = await two.load();
+		const changes: RecordChange<Note>[] = [];
+		const watching = two.watch(change => changes.push(change));
+		try {
+			await new Promise(resolve => setTimeout(resolve, 50));
+			await one.save([a, { id: 'b', text: 'added in one', updatedAt: 2 }]);
+			await until(() => changes.some(c => c.upserted.some(n => n.id === 'b')));
+			// Handed b, the second window removes it before it ever saved a list with it.
+			await two.save([loaded]);
+			expect((await open(dir).load()).map(note => note.id)).toEqual(['a']);
+		} finally {
+			watching.dispose();
+		}
+	});
+
 	it('removes tombstones past their time and temporary files a crash left', async () => {
 		const dir = await folder();
 		let now = Date.now();

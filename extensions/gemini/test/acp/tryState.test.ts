@@ -5,12 +5,24 @@
 
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { AgentRecord, AgentTried, TriedRepo } from '../../src/acp/agents';
+import { triedIn, type AgentRecord, type AgentTried, type TriedRepo } from '../../src/acp/agents';
 import { afterTakeBack, changedKeys, editsToSend, foldersMoved, keptRepo, paused, settleConflicts, takeBackTree, triedPaths, withProblems } from '../../src/acp/tryState';
 
 const repo: TriedRepo = { key: '', repository: '/work/shop', worktree: '/threads/fix', base: 'base', start: 'c0', tree: 'tree', files: ['src/cart.ts', 'src/tax.ts'] };
 
 describe('tryState', () => {
+	it('places a try in the window whose folders hold its checkout', () => {
+		const tried = (repository: string): Pick<AgentRecord, 'tried'> => ({ tried: { state: 'applying', at: 1, repos: [{ key: '', repository, worktree: '/copies/a', base: 'b', tree: 't', files: [] }] } });
+		expect([
+			triedIn(tried('/work/shop'), ['/work/shop']),
+			triedIn(tried('/work/shop'), ['/work/shop/packages/api']),
+			triedIn(tried('/work/shop'), ['/work']),
+			triedIn(tried('/work/shop'), ['/work/shop-two', '/other']),
+			triedIn(tried('/work/shop'), []),
+			triedIn({}, ['/work/shop']),
+		]).toEqual([true, true, true, false, false, false]);
+	});
+
 	it('takes back to the base, to what was kept, or to either with the edits the user sent', () => {
 		expect([
 			takeBackTree(repo),
@@ -63,9 +75,10 @@ describe('tryState', () => {
 		expect([
 			foldersMoved(['r1', 'r2'], ['r1', 'r2']),
 			foldersMoved(['r1', 'r2'], ['r1', 'new']),
-			// Unknown either way: nothing to say it moved.
-			foldersMoved([undefined, 'r2'], ['x', undefined]),
-		]).toEqual([false, true, false]);
+			// Unknown either way: taken as moved, so what is there is saved first.
+			foldersMoved([undefined, 'r2'], ['x', 'r2']),
+			foldersMoved(['r1', 'r2'], ['r1', undefined]),
+		]).toEqual([false, true, true, true]);
 	});
 
 	it('marks the files being tried, and reports only the ones whose mark changed', () => {

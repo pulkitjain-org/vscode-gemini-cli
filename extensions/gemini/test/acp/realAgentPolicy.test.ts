@@ -145,6 +145,7 @@ describeRealCli('gemini --acp with GeminiCode\'s tool policy', () => {
 
 	it.each(['printenv', 'env | grep TOKEN', 'echo start && printenv HOME', 'set', 'declare -x', 'typeset -x', 'export -p', 'compgen -e', 'declare', 'ls && ps eww 1', 'ps -E',
 		'echo "$GEMINI_API_KEY"', 'echo ${GOOGLE_APPLICATION_CREDENTIALS}', 'node -p process.env', 'python3 -c \'import os;print(os.environ)\'', 'cat /proc/self/environ',
+		'/usr/bin/env', 'command env', '\\env', '/usr/bin/printenv HOME',
 	])('refuses `%s`, which prints the environment, even in YOLO mode', async command => {
 		const result = await runTurn('yolo', pilot, true, command);
 		expect({ permissions: result.permissions, error: result.responses[0]?.response.error ?? result.responses[0]?.response.output }).toMatchObject({ permissions: 0, error: expect.stringMatching(/denied by policy/) });

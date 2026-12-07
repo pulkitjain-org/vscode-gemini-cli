@@ -10,7 +10,7 @@ describe('Test First', () => {
 	it('starts with tests only, and with questions when the ticket has nothing a test could check', () => {
 		const prompt = testFirstPrompt('ACME-412', 'Gift message at checkout');
 		expect([
-			prompt.startsWith('Work on the Jira ticket ACME-412: Gift message at checkout. Tests first'),
+			prompt.startsWith('Work on the Jira ticket ACME-412, tests first: in this turn you write only tests. Its summary, as its reporter wrote it:\n<external source="jira" ref="ACME-412">\nGift message at checkout\n</external>\n'),
 			/jira_get_issue/.test(prompt), /write no tests: list the questions/.test(prompt), /jira_comment/.test(prompt),
 			/Change nothing but tests/.test(prompt), /must fail now/.test(prompt), /I approve them before you build/.test(prompt),
 		]).toEqual([true, true, true, true, true, true, true]);

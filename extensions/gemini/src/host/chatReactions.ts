@@ -36,14 +36,22 @@ export function agentReactionsOn(): boolean {
 	return reactionsOn();
 }
 
-/** The fixed meanings with the user's and the workspace's edits. */
-export function reactionMeanings(): ReadonlyMap<string, string | undefined> {
-	return resolveMeanings(vscode.workspace.getConfiguration('gemini').get<unknown>('chat.reactions.meanings'));
+/**
+ * `gemini.chat.reactions.meanings` from the user's own settings only: a meaning is text sent to the
+ * agent as an instruction, so a cloned repository's `.vscode/settings.json` must not supply one.
+ */
+function userMeanings(): unknown {
+	return vscode.workspace.getConfiguration('gemini').inspect<unknown>('chat.reactions.meanings')?.globalValue;
 }
 
-/** The meanings the user or workspace gave, for the picker and chips to show. */
+/** The fixed meanings with the user's edits. */
+export function reactionMeanings(): ReadonlyMap<string, string | undefined> {
+	return resolveMeanings(userMeanings());
+}
+
+/** The meanings the user gave, for the picker and chips to show. */
 export function shownMeanings(): [string, string][] {
-	return editedMeanings(vscode.workspace.getConfiguration('gemini').get<unknown>('chat.reactions.meanings'));
+	return editedMeanings(userMeanings());
 }
 
 /** Calls `listener` with {@link reactionsOn} when `gemini.chat.reactions.enabled` or the meanings change. */

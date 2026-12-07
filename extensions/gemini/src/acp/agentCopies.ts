@@ -11,6 +11,7 @@
 
 import * as path from 'node:path';
 import type { AgentRecord } from './agents';
+import { isReviewCheckout } from './worktrees';
 
 /** The agent a copy belongs to, and the branch the copy has checked out. */
 export interface CopyOwner {
@@ -65,8 +66,8 @@ export function workingIn(folder: string, agents: readonly Pick<AgentRecord, 'id
  * `days`: Home lists it, so it is taken, kept or removed and never just left.
  * Keep (`keptIdleAt`) starts the count again; `days` of 0 lists none.
  */
-export function idleCopy(agent: Pick<AgentRecord, 'worktree' | 'changes' | 'resolved' | 'project' | 'updatedAt' | 'keptIdleAt'>, now: number, days: number): boolean {
-	if (!(days > 0) || !agent.worktree || agent.worktree.branch.startsWith('review/') || agent.project || agent.resolved || !agent.changes?.files) {
+export function idleCopy(agent: Pick<AgentRecord, 'worktree' | 'changes' | 'resolved' | 'project' | 'updatedAt' | 'keptIdleAt'>, now: number, days: number, home?: string): boolean {
+	if (!(days > 0) || !agent.worktree || isReviewCheckout(agent.worktree, home) || agent.project || agent.resolved || !agent.changes?.files) {
 		return false;
 	}
 	return now - Math.max(agent.updatedAt, agent.keptIdleAt ?? 0) >= days * 86_400_000;

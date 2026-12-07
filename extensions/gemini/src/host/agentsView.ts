@@ -9,7 +9,9 @@ import { extensionChunk } from './lazyFeature';
 import * as vscode from 'vscode';
 import type { DebugEntry } from './debug/debugEntry';
 import type { ChangeTotals } from '../acp/agentChanges';
-import { agentFolder, AgentRecord, AgentsModel, AgentsSnapshot, isArchived, type StoredAgents } from '../acp/agents';
+import { agentFolder, AgentRecord, AgentsModel, AgentsSnapshot, isArchived, triedIn, type StoredAgents } from '../acp/agents';
+import { setupsFile, sweepSetups } from '../acp/setupLeftovers';
+import { sweepVerifyScratch } from '../acp/verifyScratch';
 import { errorMessage } from '../acp/errors';
 import { takenIn } from '../acp/take';
 import { forkCard } from '../acp/workCard';
@@ -322,6 +324,7 @@ export class AgentsView implements vscode.Disposable {
 			refresh: (id?: string) => this.refresh(id),
 			pickModel: (id: string, model: string) => this.starter.pickModel(id, model),
 			removeAgent: (id: string, deleteBranch: boolean) => this.removal.removeAgentAndWorktree(id, deleteBranch),
+			copyWork: (record: AgentRecord) => this.removal.copyWork(record),
 			trust: this.service.trust,
 		};
 		this.projectAgents = new AgentProjects(this.model, this.service, this.projects, this.worktrees, this.live, this.tree, host);
@@ -382,6 +385,7 @@ export class AgentsView implements vscode.Disposable {
 			tabs: { ensureLive: id => this.tabs.ensureLive(id) },
 			removeAgent: (id, deleteBranch) => this.removal.removeAgentAndWorktree(id, deleteBranch),
 			finishAgent: id => this.removal.finishAgent(id),
+			askRemoveAgent: id => this.askRemove(id),
 			refresh: id => this.refresh(id),
 			log: message => this.service.writeLog(message),
 			// The Changes panel's buttons follow the agent's try.
@@ -427,9 +431,15 @@ export class AgentsView implements vscode.Disposable {
 		// Folders a removal could not delete last time are tried again, well after the window's own start; most windows have none.
 		const retry = setTimeout(() => void fsPromises.access(leftoverFile).then(() => extensionChunk<typeof import('../onDemand')>('onDemand')().retryLeftovers(leftoverFile,
 			this.model.agents.flatMap(record => [record.worktree?.folder, ...(record.repos ?? []).map(repo => repo.folder)].filter((folder): folder is string => !!folder))), () => undefined).catch(() => undefined), 30_000);
-		this.disposables.push(new vscode.Disposable(() => clearTimeout(retry)));
-		// A try left open last time: its status bar item and file badges come back, after the window's own start.
-		if (this.model.agents.some(record => record.tried?.state === 'trying')) {
+		// So are copies a window made and never gave an agent: it ended while their setup script ran.
+		const sweep = setTimeout(() => void fsPromises.access(setupsFile()).then(() => sweepSetups(
+			this.model.agents.flatMap(record => [record.worktree?.folder, ...(record.repos ?? []).map(repo => repo.folder)].filter((folder): folder is string => !!folder))), () => undefined).catch(() => undefined), 30_000);
+		// And the copies of a checkout the checks ran in when a window ended or reloaded mid-run.
+		const scratch = setTimeout(() => void sweepVerifyScratch().catch(() => undefined), 45_000);
+		this.disposables.push(new vscode.Disposable(() => clearTimeout(retry)), new vscode.Disposable(() => clearTimeout(sweep)), new vscode.Disposable(() => clearTimeout(scratch)));
+		// A try left open last time: its status bar item and file badges come back, after the window's own start. One the last window was still writing is put back then too, not at the first click on a preview.
+		const openFolders = (vscode.workspace.workspaceFolders ?? []).map(folder => folder.uri.fsPath);
+		if (this.model.agents.some(record => (record.tried?.state === 'trying' || record.tried?.state === 'applying') && triedIn(record, openFolders))) {
 			const timer = setTimeout(() => void this.features.tries, 2000);
 			this.disposables.push(new vscode.Disposable(() => clearTimeout(timer)));
 		}
@@ -932,6 +942,14 @@ export class AgentsView implements vscode.Disposable {
 		this.refresh();
 	}
 
+	/** Remove Agent, asked: a project's thread through its project, which names its work; any other through the Remove dialog. */
+	private async askRemove(id: string): Promise<void> {
+		const record = this.model.agent(id);
+		if (record) {
+			await (record.project?.role === 'thread' ? this.projectAgents.undoThread(id) : this.removal.removeAgent({ kind: 'agent', record, folder: this.model.folderOf(record) ?? '' }));
+		}
+	}
+
 	/** Home's Remove on an idle copy: Remove Agent, which asks first and names what goes. */
 	async removeFromHome(id: string): Promise<void> {
 		const record = this.model.agent(id);
@@ -1001,7 +1019,7 @@ export class AgentsView implements vscode.Disposable {
 				await this.openChanges(id);
 				break;
 			case 'remove':
-				await (record.project?.role === 'thread' ? this.projectAgents.undoThread(id) : this.removal.removeAgent({ kind: 'agent', record, folder: this.model.folderOf(record) ?? '' }));
+				await this.askRemove(id);
 				break;
 			case 'tryMenu':
 				if (isTryChoice(choice)) {

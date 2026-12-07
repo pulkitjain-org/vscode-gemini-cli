@@ -8,6 +8,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { AgentRecord } from '../../src/acp/agents';
+import { checkoutForChecks } from '../../src/acp/checksBranch';
+import { clearBusy, markBusy } from '../../src/acp/copyBusy';
 import { cleanupPlan, runCleanup } from '../../src/acp/storageUsage';
 import { cleanupWorktrees, rememberLeftover, retryLeftovers } from '../../src/acp/worktreeCleanup';
 import { allReviewsHome, allThreadsHome, type AgentWorktree, commitAll, createWorktree, createWorktreeAt, git, mergeBranch, pathExists, removeWorktree } from '../../src/acp/worktrees';
@@ -118,7 +120,10 @@ describe('the worktrees Clean Up may offer', () => {
 		const unmerged = await createWorktree(repo, 'gemini/unmerged', '', home);
 		await fs.writeFile(path.join(unmerged.folder, 'b.ts'), 'b\n');
 		await commitAll(unmerged.folder, 'B');
+		// An agent of the user's on a branch they named review/...: an agent like any other, never a throw-away review checkout.
 		const review = await createWorktree(repo, 'review/482-rate-limit', '', home);
+		await fs.writeFile(path.join(review.folder, 'mine.ts'), 'mine\n');
+		await commitAll(review.folder, 'Mine');
 		const reviewing = await createWorktree(repo, 'review/483-other', '', home);
 		// Review checkouts made since they moved to ~/.geminicode/reviews: one with its reviewer, one without.
 		const inReviews = async (branch: string): Promise<AgentWorktree> => {
@@ -159,17 +164,44 @@ describe('the worktrees Clean Up may offer', () => {
 				['removed', 'removed-ahead', { uncommitted: 0, commits: 1 }],
 				['removed', 'removed-clean', { uncommitted: 0, commits: 0 }],
 				['removed', 'removed-dirty', { uncommitted: 1, commits: 0 }],
-				['review', '482-rate-limit', { uncommitted: 0, commits: 0 }],
 				['review', '484-new', { uncommitted: 0, commits: 0 }],
 			],
 			offered: [
 				['mergedWorktree', 'merged'],
 				['removedWorktree', '485-left'],
 				['removedWorktree', 'removed-clean'],
-				['reviewWorktree', '482-rate-limit'],
 				['reviewWorktree', '484-new'],
 			],
 		});
+	});
+});
+
+describe('what Run Checks on a Branch and other windows leave', () => {
+	it('offers a checks checkout no page has any more, keeps its branch, and never one an agent took over or one another window works in', async () => {
+		await git(repo, ['branch', 'feature/pay']);
+		await git(repo, ['branch', 'feature/old']);
+		const left = await checkoutForChecks(repo, 'origin', 'feature/pay', home);
+		await fs.writeFile(path.join(left.cwd, 'report.json'), '{}');
+		// From before checkouts were detached: on its branch, with a file of someone's in it.
+		const before = path.join(path.dirname(left.cwd), 'old');
+		await git(repo, ['worktree', 'add', '--quiet', before, 'feature/old']);
+		await fs.writeFile(path.join(before, 'note.txt'), 'mine\n');
+		// Fix put an agent in this one: it is the agent's now.
+		const fixed = await checkoutForChecks(repo, 'origin', 'feature/pay', home);
+		const agents = { records: [record('fixer', { worktree: fixed.worktree! })], repositoryOf: async () => repo, running: () => false, reviewing: () => false };
+		const candidates = await cleanupWorktrees(agents, home);
+		const plan = await cleanupPlan({ globalStorage: path.join(root, 'global'), agents: new Set(['fixer']), merged: new Set(), keepLogsDays: 90, now: new Date(), running: () => true, worktrees: candidates });
+		expect(plan.filter(item => item.area === 'worktrees').map(item => ({ path: item.path, reason: item.reason, seen: typeof item.seen }))).toEqual([{ path: left.cwd, reason: 'checksWorktree', seen: 'string' }]);
+
+		// Another window's agent starts a turn in a merged copy: it is not offered while that runs.
+		const merged = await createWorktree(repo, 'gemini/merged', '', home);
+		const thread = record('merged', { worktree: merged, project: { role: 'thread', coordinator: 'c', byCoordinator: false, resolved: true } });
+		const offered = async () => (await cleanupWorktrees({ ...agents, records: [thread] }, home)).filter(each => each.agent === 'merged').length;
+		expect(await offered()).toBe(1);
+		await markBusy(merged.folder, home, process.ppid);
+		expect(await offered()).toBe(0);
+		await clearBusy(merged.folder, home, process.ppid);
+		expect(await offered()).toBe(1);
 	});
 });
 

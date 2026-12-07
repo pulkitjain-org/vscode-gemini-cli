@@ -3,6 +3,10 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { execFileSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { decidesWhatRuns, isBuildFile, isGitHookFile, isIgnoreFile, isProtectedSetting, isReadOnlyGitRead, parseCommand, SessionApprovals } from '../../src/acp/sessionApprovals';
 
@@ -298,5 +302,105 @@ describe('isReadOnlyGitRead', () => {
 			'git -c core.pager=sh log', 'git push', 'git checkout main', 'git diff; rm -rf build', 'git show $(cat ref)', 'GIT_EXTERNAL_DIFF=x git diff',
 		];
 		expect(commands.filter(command => isReadOnlyGitRead(command))).toEqual(commands.slice(0, 5));
+	});
+});
+
+describe('parseCommand reads a command as the shell does', () => {
+	it('asks for quoting that does not read as plain quotes do', () => {
+		// In `$'...'` an escaped quote does not end the word, so the rest would be read as part of it.
+		for (const command of ['git status $\'\\\' ; echo INJECTED ; echo \\\'', 'echo $\'a\\nb\'', 'echo $"hello"', 'git log $\'--output=x\'']) {
+			expect(parseCommand(command), command).toEqual({ kind: 'asks', reason: 'dynamic' });
+			expect(isReadOnlyGitRead(command), command).toBe(false);
+		}
+		expect(parseCommand('echo "costs $\'5\'"')).toMatchObject({ kind: 'ok', prefixes: ['echo'] });
+	});
+
+	it('joins a continued line before it reads the words', () => {
+		expect(parseCommand('git sta\\\ntus -s')).toMatchObject({ prefixes: ['git status'] });
+		expect(parseCommand('git \\\n  push')).toEqual({ kind: 'asks', reason: 'network' });
+		expect(parseCommand('git pu\\\r\nsh')).toEqual({ kind: 'asks', reason: 'network' });
+		expect(parseCommand('echo "a\\\nb" > no\\\ntes.txt')).toMatchObject({ prefixes: ['echo'], redirects: ['notes.txt'] });
+		const approvals = new SessionApprovals();
+		approvals.approve('git status');
+		expect(approvals.covers('git status\\\n -s').kind).toBe('covered');
+		expect(approvals.covers('git \\\ncommit -m x')).toEqual({ kind: 'asks', reason: 'new-program' });
+	});
+
+	it('reads a redirect target made of several quoted pieces as one word', () => {
+		expect(parseCommand('echo x > "a"b\'c\'.txt')).toMatchObject({ prefixes: ['echo'], redirects: ['abc.txt'] });
+		expect(parseCommand('echo x > "pack"age.json')).toEqual({ kind: 'asks', reason: 'dynamic' });
+		expect(parseCommand('echo x > .git/"hooks"/pre-commit')).toEqual({ kind: 'asks', reason: 'dynamic' });
+		expect(parseCommand('echo x > pack\\age.json')).toEqual({ kind: 'asks', reason: 'dynamic' });
+		expect(parseCommand('echo x > "$HOME"/notes')).toEqual({ kind: 'asks', reason: 'dynamic' });
+		expect(parseCommand('echo x > ~/notes')).toEqual({ kind: 'asks', reason: 'dynamic' });
+		expect(parseCommand('echo x > "unclosed')).toEqual({ kind: 'asks', reason: 'unreadable' });
+		expect(parseCommand('ls >&2')).toMatchObject({ redirects: [] });
+		expect(parseCommand('ls 2>&-')).toMatchObject({ redirects: [] });
+	});
+
+	it.skipIf(process.platform === 'win32')('names the file the shell writes, for every way of quoting a target', () => {
+		const targets = ['out.txt', '"out.txt"', '\'out.txt\'', '"o"ut\'.t\'xt', 'o\\ut.txt', '"a b".txt', '\'a"b\'.txt', '"a\'b".txt', 'a\\ b.txt', '"a\\"b".txt', 'ou\\\nt.txt', '"a;b"', '\'a|b\'', '"a>b"', 'a\\&b'];
+		for (const target of targets) {
+			const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'approvals-'));
+			try {
+				execFileSync('/bin/sh', ['-c', `: > ${target}`], { cwd: folder });
+				expect(parseCommand(`: > ${target}`), target).toMatchObject({ redirects: fs.readdirSync(folder) });
+			} finally {
+				fs.rmSync(folder, { recursive: true, force: true });
+			}
+		}
+	});
+});
+
+describe('parseCommand and the files a command writes through its arguments', () => {
+	const roots = ['/work/app'];
+
+	it('asks when an argument names a file outside the agent\'s folders', () => {
+		for (const [command, outside] of [
+			['tee /Users/me/.zshrc', ['/Users/me/.zshrc']],
+			['cat a | tee -a ../other/notes.txt', ['../other/notes.txt']],
+			['cp build/out.js /usr/local/bin/tool', ['/usr/local/bin/tool']],
+			['mv notes.txt ~/notes.txt', ['~/notes.txt']],
+			['cp notes.txt $HOME/notes.txt', ['$HOME/notes.txt']],
+			['dd if=a.bin of=/dev/disk2', ['/dev/disk2']],
+			['sort -o /etc/hosts names.txt', ['/etc/hosts']],
+			['sort names.txt --output=/etc/hosts', ['/etc/hosts']],
+			['sort -uo/etc/hosts names.txt', ['/etc/hosts']],
+			['sed -i s/a/b/ /etc/hosts', ['/etc/hosts']],
+			['rm -rf /Users/me/Documents', ['/Users/me/Documents']],
+			['cd /etc && touch hosts', ['hosts']],
+		] as const) {
+			expect(parseCommand(command, { roots }), command).toMatchObject({ kind: 'ok', outside });
+		}
+		const approvals = new SessionApprovals(() => ({ roots }));
+		approvals.approve('tee notes.txt');
+		approvals.approve('cp a b');
+		expect(approvals.covers('tee /work/app/out/log.txt').kind).toBe('covered');
+		expect(approvals.covers('cp a /tmp/b').kind).toBe('covered');
+		expect(approvals.covers('tee /Users/me/.zshrc')).toEqual({ kind: 'asks', reason: 'redirect' });
+		expect(approvals.covers('cp a ../b')).toEqual({ kind: 'asks', reason: 'redirect' });
+	});
+
+	it('leaves writes inside the folders, and what is no file, alone', () => {
+		for (const command of ['tee notes.txt', 'cp a.txt /work/app/b.txt', 'dd if=/dev/zero of=out.bin bs=1k count=4', 'sort -o out.txt in.txt', 'sort -k2 -n in.txt', 'sed -i s/a/b/ src/x.ts', 'sed s/a/b/ /etc/hosts', 'chmod +x run', 'mkdir -p /tmp/x/y']) {
+			expect(parseCommand(command, { roots }), command).toMatchObject({ kind: 'ok', outside: [] });
+		}
+	});
+
+	it('asks when the file decides what runs next, or the program writes one of its own choosing', () => {
+		for (const command of ['sort -o package.json x', 'sort --output=.git/hooks/pre-commit x', 'touch Makefile', 'rm .gitignore', 'tee .envrc', 'find . -fprint0 out', 'awk \'{ print $0 > "out" }\' in', 'awk \'{ printf "%s", $1 >> FILE }\' in']) {
+			expect(parseCommand(command, { roots }), command).toEqual({ kind: 'asks', reason: 'dynamic' });
+		}
+		expect(parseCommand('awk \'$1 > 3 { print $2 }\' in')).toMatchObject({ kind: 'ok' });
+	});
+});
+
+describe('isReadOnlyGitRead and what the shell rewrites', () => {
+	it('refuses any expansion, escape or second line', () => {
+		for (const command of ['git log $HOME', 'git show HEAD\\:x', 'git status\ngit diff', 'git diff \\\n--stat']) {
+			expect(isReadOnlyGitRead(command), command).toBe(false);
+		}
+		expect(isReadOnlyGitRead('git diff --stat main...HEAD -- "src/a b.ts" | cat')).toBe(false);
+		expect(isReadOnlyGitRead('git diff --stat main...HEAD -- "src/a b.ts" && git log -n 3')).toBe(true);
 	});
 });

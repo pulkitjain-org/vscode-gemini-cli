@@ -65,6 +65,13 @@ export class RecordStore<T extends StoredRecord> {
 	private readonly texts = new Map<string, string>();
 	/** Each record's place in the list: when it was first written. */
 	private readonly orders = new Map<string, number>();
+	/**
+	 * The records the caller's list holds, as far as the store can tell: the ones it loaded, the ones a save's list
+	 * had, and the ones `watch` handed over. Only these get a tombstone when a save's list lacks them. A record
+	 * another window just added is known here from the moment its file is read, but a save called before the
+	 * caller was handed it lacks it without having removed it.
+	 */
+	private held = new Set<string>();
 	/** Records removed here or in another window. */
 	private readonly deleted = new Set<string>();
 	/** Records in files of a newer version: never written or removed here. */
@@ -119,6 +126,9 @@ export class RecordStore<T extends StoredRecord> {
 					await fs.rm(file, { force: true });
 				}
 			});
+			for (const each of loaded) {
+				this.held.add(each.record.id);
+			}
 			return loaded.sort((a, b) => a.order - b.order || (a.record.id < b.record.id ? -1 : 1)).map(each => each.record);
 		});
 	}
@@ -130,15 +140,18 @@ export class RecordStore<T extends StoredRecord> {
 
 	/**
 	 * Saves `records`, the whole list: writes the ones whose object changed
-	 * since the last save, and a tombstone for each one no longer in it.
-	 * Returns what another window had changed in the meantime and won, which
-	 * the caller takes into its list.
+	 * since the last save, and a tombstone for each one no longer in it
+	 * that the caller's list held before (`held`), decided now, as the list
+	 * is given, not when the write's turn comes. Returns what another window
+	 * had changed in the meantime and won, which the caller takes into its list.
 	 */
 	save(records: readonly T[]): Promise<RecordChange<T>> {
+		const ids = new Set(records.map(record => record.id));
+		const dropped = [...this.held].filter(id => !ids.has(id));
+		this.held = ids;
 		return this.enqueue(async () => {
-			const ids = new Set(records.map(record => record.id));
 			const changed = records.filter(record => this.known.get(record.id) !== record && !this.foreign.has(record.id));
-			const removed = [...this.known.keys()].filter(id => !ids.has(id));
+			const removed = dropped.filter(id => this.known.has(id));
 			const upserted: T[] = [];
 			const gone: string[] = [];
 			let order = this.now();
@@ -173,7 +186,14 @@ export class RecordStore<T extends StoredRecord> {
 					this.pending.add(name ? name.toString() : '');
 					this.timer ??= setTimeout(() => {
 						this.timer = undefined;
-						void this.readChanges().then(change => (change.upserted.length || change.removed.length) && onChange(change));
+						void this.readChanges().then(change => {
+							if (change.upserted.length || change.removed.length) {
+								// Handed over now: from here on the caller's list holds them, and a list without one has removed it.
+								change.upserted.forEach(record => this.held.add(record.id));
+								change.removed.forEach(id => this.held.delete(id));
+								onChange(change);
+							}
+						});
 					}, watchDelayMs);
 				});
 				watcher.on('error', () => this.stopWatching());

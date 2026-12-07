@@ -50,7 +50,7 @@ import { ChatSessions, chatCommand, resumeCommand } from './chat/chatSessions';
 import { ChatSettings, onDidChangeSendWith, sendsWithCmdEnter } from './chat/chatSettings';
 import { SharedPageChip } from './chat/chatSharedPage';
 import { SideLinksColumn } from './chat/chatSideLinks';
-import { ChatTurn } from './chat/chatTurn';
+import { ChatTurn, type TurnOutcome } from './chat/chatTurn';
 import { ChatUsage, contextCommand, statsCommand } from './chat/chatUsage';
 import { withContainedMode } from '../acp/containment';
 
@@ -455,6 +455,11 @@ export class ChatController implements vscode.Disposable {
 	/** Whether a turn is running; `send` does nothing meanwhile. */
 	get running(): boolean {
 		return this.busy;
+	}
+
+	/** How the last turn ended (`done` when the agent finished on its own); undefined before the first, and while one runs. */
+	get lastTurn(): TurnOutcome | undefined {
+		return this.turn.lastOutcome;
 	}
 
 	/**

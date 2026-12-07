@@ -789,3 +789,16 @@ function isAgentRecord(value: unknown): value is AgentRecord {
 		&& (a.contained === undefined || typeof a.contained === 'boolean')
 		&& (a.project === undefined || (a.project.role === 'coordinator' && (a.project.model === undefined || typeof a.project.model === 'string')) || (a.project.role === 'thread' && typeof a.project.coordinator === 'string'));
 }
+
+/**
+ * Whether a try is in one of `folders`, a window's own: every window reads
+ * every agent, and only the one whose checkout holds the files shows the
+ * preview again, or takes an interrupted one back.
+ */
+export function triedIn(record: Pick<AgentRecord, 'tried'>, folders: readonly string[]): boolean {
+	const inside = (inner: string, outer: string) => {
+		const relative = path.relative(outer, inner);
+		return !relative || (!relative.startsWith('..') && !path.isAbsolute(relative));
+	};
+	return !!record.tried?.repos.some(repo => folders.some(folder => inside(repo.repository, folder) || inside(folder, repo.repository)));
+}

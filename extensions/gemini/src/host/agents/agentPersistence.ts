@@ -197,7 +197,15 @@ export class AgentPersistence implements vscode.Disposable {
 	 * opened again starts a new copy (`AgentWorktrees.restoreFolder`).
 	 */
 	async removeStorageWorktree(repository: string, worktree: AgentWorktree, item: CleanupItem): Promise<void> {
+		// The list was read before the question: an agent of another window may have started a turn, or left work, since.
+		const stays = async () => {
+			const refusal = await extensionChunk<typeof import('../../onDemand')>('onDemand')().cleanupRefusal(worktree.folder, item.seen);
+			if (refusal) {
+				throw new Error(refusal === 'busy' ? vscode.l10n.t("Its agent is running in another window.") : vscode.l10n.t("It changed after Clean Up listed it."));
+			}
+		};
 		if (item.reason === 'reviewWorktree' && item.agent && this.model.agent(item.agent)) {
+			await stays();
 			return this.host.removeAgent(item.agent, true);
 		}
 		if (item.agent && this.live.has(item.agent)) {
@@ -207,7 +215,11 @@ export class AgentPersistence implements vscode.Disposable {
 			}
 			this.host.stop(item.agent);
 		}
-		await inRepository(repository, () => removeWorktree(repository, worktree, true));
+		await inRepository([repository, worktree.folder], async () => {
+			await stays();
+			// A checkout the checks ran in is no agent's: a branch it is on is the user's, and stays.
+			await removeWorktree(repository, worktree, item.reason !== 'checksWorktree');
+		});
 	}
 
 	/** A save still pending when the window closes is written now; the stores themselves are disposed with the pane. */

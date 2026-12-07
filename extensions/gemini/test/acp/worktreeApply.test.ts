@@ -80,6 +80,20 @@ describe('worktreeApply', () => {
 		});
 	});
 
+	it('keeps a file the agent renamed by case alone, where the file system holds both names as one file', async () => {
+		const { worktree, base } = await emptyThread();
+		// The names sort with the new one first: written in that order, removing the old name would delete the file just written.
+		await git(worktree.folder, ['mv', 'src/old.ts', 'src/Old.ts']);
+		const tree = await snapshotTree(worktree.folder);
+		const result = await applyTrees(repo, repo, base, tree, { labels });
+		expect({ changed: [...result.changed].sort(), unmerged: result.unmerged, names: (await fs.readdir(path.join(repo, 'src'))).sort(), text: await read(repo, 'src/Old.ts') }).toEqual({
+			changed: ['src/Old.ts', 'src/old.ts'],
+			unmerged: [],
+			names: ['Old.ts', 'cart.ts'],
+			text: 'export const old = true;\n',
+		});
+	});
+
 	it('keeps the user\'s own edits and what they staged, and marks a clash', async () => {
 		const { worktree, base } = await threadWithWork();
 		const first = await snapshotTree(worktree.folder);

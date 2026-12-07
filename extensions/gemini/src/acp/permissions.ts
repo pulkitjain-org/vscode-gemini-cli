@@ -14,10 +14,15 @@
 // their card never offers "Allow for this session", because the CLI would
 // apply that to every tool of the same server, and nothing answers them for
 // the user.
+//
+// Nothing a session allowed answers a request that `alwaysAsks` names (a write
+// to a team's tools, a contained agent's shell command, which is the sandbox
+// asking for more), nor an edit to a file that decides what runs next: those
+// show their card each time, with Allow once and Reject.
 
 import type * as acp from '@agentclientprotocol/sdk';
 import { Emitter } from './events';
-import { SessionApprovals } from './sessionApprovals';
+import { decidesWhatRuns, SessionApprovals } from './sessionApprovals';
 
 export interface PendingPermission {
 	readonly id: string;
@@ -76,6 +81,11 @@ export class PermissionBroker {
 	answerAtOnce: ((request: acp.RequestPermissionRequest) => InstantAnswer | undefined) | undefined;
 	/** Says which requests are in the confirm class: always a card, with Allow once and Reject only. */
 	confirmOnly: ((request: acp.RequestPermissionRequest) => boolean) | undefined;
+	/**
+	 * Says which requests no earlier answer covers, the same ones YOLO does not answer (agentClient.ts):
+	 * neither a session's approvals nor a switch to YOLO answers them, and their card offers no "for this session".
+	 */
+	alwaysAsks: ((request: acp.RequestPermissionRequest) => boolean) | undefined;
 
 	get pendingPermissions(): readonly PendingPermission[] {
 		return [...this.pending.values()].map(entry => entry.permission);
@@ -93,6 +103,9 @@ export class PermissionBroker {
 				this.onDidChangeEmitter.fire({ kind: 'allowed', permission: { id: newPermissionId(), request }, outcome, label: instant.label });
 			}
 			return Promise.resolve({ outcome });
+		}
+		if (this.alwaysAsks?.(request) || editsWhatRuns(request)) {
+			return this.ask(confirmOptions(request));
 		}
 		const command = shellCommand(request);
 		const once = request.options.find(option => option.kind === 'allow_once');
@@ -142,15 +155,44 @@ export class PermissionBroker {
 		return true;
 	}
 
+	/** What the user allowed for the session other than shell commands: `edit` for every edit, else the kind and title of the one request. */
+	get allowedForSession(): readonly string[] {
+		return [...this.allowed];
+	}
+
+	forgetAllowed(key: string): void {
+		this.allowed.delete(key);
+	}
+
 	/**
-	 * Allows every open request but the confirm class, with each one's Allow
+	 * The session ended: what it allowed ends with it, shell prefixes and the rest alike,
+	 * unless the agent's work is moving on to another session (`approvals.keep`).
+	 */
+	endSession(): void {
+		if (!this.approvals.keep) {
+			this.forgetAll();
+		}
+	}
+
+	/** Forgets everything allowed for the session, as the user asked. */
+	forgetAll(): void {
+		const keep = this.approvals.keep;
+		this.approvals.keep = false;
+		this.approvals.clear();
+		this.approvals.keep = keep;
+		this.allowed.clear();
+	}
+
+	/**
+	 * Allows every open request YOLO itself would answer, with each one's Allow
 	 * once: the user switched to YOLO while they waited. Requests that come
-	 * later are allowed by the client (see agentClient.ts).
+	 * later are allowed by the client (see agentClient.ts). The confirm class
+	 * and what `alwaysAsks` names keep waiting, as they would have asked in YOLO.
 	 */
 	allowPending(): void {
 		for (const { permission } of [...this.pending.values()]) {
 			const allow = permission.request.options.find(option => option.kind === 'allow_once') ?? permission.request.options.find(option => option.kind === 'allow_always');
-			if (!permission.confirm && allow) {
+			if (!permission.confirm && allow && !this.alwaysAsks?.(permission.request)) {
 				this.resolve(permission.id, { outcome: 'selected', optionId: allow.optionId });
 			}
 		}
@@ -213,6 +255,25 @@ function sessionKey(request: acp.RequestPermissionRequest): string | undefined {
 		return 'edit';
 	}
 	return typeof title === 'string' && title ? `${kind ?? 'other'}:${title}` : undefined;
+}
+
+/** The files an edit request changes: its locations and the diffs it shows. */
+function editedPaths(request: acp.RequestPermissionRequest): readonly string[] {
+	const paths = (request.toolCall.locations ?? []).map(location => location.path);
+	for (const content of request.toolCall.content ?? []) {
+		if (content.type === 'diff') {
+			paths.push(content.path);
+		}
+	}
+	return paths;
+}
+
+/**
+ * Whether `request` is an edit to a file that decides what runs next (a build file, a git hook, a
+ * protected setting): "Allow for this session" on some other edit was never an answer to this one.
+ */
+function editsWhatRuns(request: acp.RequestPermissionRequest): boolean {
+	return request.toolCall.kind === 'edit' && editedPaths(request).some(decidesWhatRuns);
 }
 
 /** The request with only its allow-once and reject options, for the confirm class. */

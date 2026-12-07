@@ -21,7 +21,7 @@ import { SonarClient } from '../acp/sonar';
 import type { ChildServer } from '../acp/mcpStdio';
 import { findDocker, FolderChildren, gitlabContainer, jiraContainer, snykServer, sonarContainer, TeamChildren, teamImages } from '../acp/teamContainers';
 import { readTeamDefaults, TeamDefaults } from '../acp/teamDefaults';
-import { hostOf, normalizeBaseUrl, ServerHealth, ServerHealthChange, teamReachability, teamRequest, TeamToolError, TeamToolId, teamToolIds, teamToolNames, unreachableNow } from '../acp/teamHttp';
+import { hostOf, isUnencrypted, normalizeBaseUrl, ServerHealth, ServerHealthChange, teamReachability, teamRequest, TeamToolError, TeamToolId, teamToolIds, teamToolNames, unreachableNow } from '../acp/teamHttp';
 import { ConfluenceAccount, ConfluenceTools, isConfirmToolCall, TeamConnectors, teamReadTools, TeamToolContext, teamToolsServerName, teamWrite, TeamWriteResult } from '../acp/teamTools';
 import { TeamToolsMcpServer } from '../acp/teamToolsMcp';
 import { repositoryRoot } from '../acp/worktrees';
@@ -331,6 +331,7 @@ export class TeamConnections implements vscode.Disposable {
 		if ((tool === 'jira' || tool === 'gitlab' || tool === 'sonar') && (!url || !token || (tool === 'jira' && !account.email))) {
 			throw new TeamToolError('failed', tool === 'jira' ? vscode.l10n.t("Enter the Jira site, your email and an API token.") : vscode.l10n.t("Enter the server address and a token."));
 		}
+		requireEncrypted(url);
 		if (tool === 'jira' && url && this.jiraSiteList().some(site => hostOf(site.url) === hostOf(url))) {
 			throw new TeamToolError('failed', vscode.l10n.t("{0} is already connected.", hostOf(url)));
 		}
@@ -1047,6 +1048,13 @@ async function probeSite(jira: JiraClient): Promise<ConnectionState> {
 		return { kind: 'connected', account: me.displayName, server: hostOf(jira.site) };
 	} catch (err) {
 		return stateOfError(err);
+	}
+}
+
+/** Refuses a server address that would carry the token unencrypted: http:// to anything but this machine. */
+export function requireEncrypted(url: string | undefined): void {
+	if (url && isUnencrypted(url)) {
+		throw new TeamToolError('failed', vscode.l10n.t("{0} is an http:// address, which would send your token unencrypted. Use its https:// address; http:// is accepted only for localhost.", hostOf(url)));
 	}
 }
 

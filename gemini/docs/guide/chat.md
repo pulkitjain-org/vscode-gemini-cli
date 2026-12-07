@@ -247,7 +247,7 @@ A reaction goes straight away. It shows as a pill at the start of the row under 
 
 Gemini may react to your message too, with a pill on the message's lower edge marked with Gemini's sparkle, when it has something to add. Point at it to see the emoji's name, such as "party popper". Most messages get none.
 
-To change what an emoji asks for, or to give another emoji a meaning, set `gemini.chat.reactions.meanings`, such as `{ "🚀": "Go ahead, then commit with a short message." }`. Set in a workspace's settings, it is shared with everyone who opens the folder. `gemini.chat.reactions.enabled` turns reactions off, Gemini's own included.
+To change what an emoji asks for, or to give another emoji a meaning, set `gemini.chat.reactions.meanings`, such as `{ "🚀": "Go ahead, then commit with a short message." }`. It is read from your own settings only: a workspace's settings cannot set it, as a meaning is an instruction to Gemini. `gemini.chat.reactions.enabled` turns reactions off, Gemini's own included.
 
 Reactions work in agents' and threads' chats. A project's coordinator chat has none.
 

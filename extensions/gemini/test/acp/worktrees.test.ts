@@ -7,7 +7,7 @@ import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { isAgentFolder, branchesInAgentCopies, branchExists, commitAll, createWorktree, createWorktreeFrom, currentBranch, folderInRepository, forgetApprovedTests, folderSize, freeFolder, git, inBatches, mainRepository, mergeBranch, mergeRefusal, pathExists, removeWorktree, repositoryRoot, restoreWorktree, unfinishedOperation, worktreesHome, worktreeStatus } from '../../src/acp/worktrees';
+import { isAgentFolder, branchesInAgentCopies, branchExists, commitAll, createWorktree, createWorktreeFrom, currentBranch, folderInRepository, forgetApprovedTests, forgetMissingWorktree, folderSize, freeFolder, git, inBatches, mainRepository, mergeBranch, mergeRefusal, pathExists, removeWorktree, repositoryRoot, restoreWorktree, uncommittedCount, unfinishedOperation, worktreesHome, worktreeStatus } from '../../src/acp/worktrees';
 
 let root: string;
 let repo: string;
@@ -234,6 +234,59 @@ describe('forking a worktree', () => {
 		expect(await mergeRefusal(repo)).toBeUndefined();
 		await git(repo, ['checkout', '--quiet', '--detach']);
 		expect(await mergeRefusal(repo)).toBe('detached');
+	});
+});
+
+describe('what a copy holds', () => {
+	it('counts new files whatever the user\'s git settings show, and a rename once', async () => {
+		const worktree = await createWorktree(repo, 'gemini/new-files', '', home);
+		// As in a user's ~/.gitconfig: plain `git status` then lists no new file.
+		await git(repo, ['config', 'status.showUntrackedFiles', 'no']);
+		await fs.writeFile(path.join(worktree.folder, 'src', 'new one.ts'), 'export {};\n');
+		await fs.mkdir(path.join(worktree.folder, 'docs'));
+		await fs.writeFile(path.join(worktree.folder, 'docs', 'a.md'), 'a\n');
+		await fs.writeFile(path.join(worktree.folder, 'docs', 'b.md'), 'b\n');
+		const plain = (await git(worktree.folder, ['status', '--porcelain'])).trim();
+		const onlyNew = await worktreeStatus(worktree, 'main');
+		await git(worktree.folder, ['mv', 'src/cart.ts', 'src/basket.ts']);
+		// The new file, the new folder, and the rename as one.
+		expect({ plain, onlyNew, withRename: await uncommittedCount(worktree.folder) }).toEqual({ plain: '', onlyNew: { uncommitted: 2, commits: 0 }, withRename: 3 });
+	});
+
+	it('counts an agent on a merge request\'s own branch against what the branch tracks, and as unknown when it tracks nothing', async () => {
+		const remote = path.join(root, 'remote.git');
+		await git(root, ['init', '--quiet', '--bare', remote]);
+		await git(repo, ['remote', 'add', 'origin', remote]);
+		await git(repo, ['branch', 'fix/login']);
+		await git(repo, ['push', '--quiet', '-u', 'origin', 'fix/login']);
+		const folder = path.join(root, 'fix');
+		await git(repo, ['worktree', 'add', '--quiet', folder, 'fix/login']);
+		const worktree = { folder, cwd: folder, branch: 'fix/login', base: 'fix/login' };
+		const pushed = await worktreeStatus(worktree, 'fix/login');
+		await fs.writeFile(path.join(folder, 'src', 'cart.ts'), 'export const total = 3;\n');
+		await commitAll(folder, 'Not pushed');
+		const unpushed = await worktreeStatus(worktree, 'fix/login');
+		await git(folder, ['branch', '--unset-upstream']);
+		expect({ pushed, unpushed, untracked: await worktreeStatus(worktree, 'fix/login') }).toEqual({
+			pushed: { uncommitted: 0, commits: 0 }, unpushed: { uncommitted: 0, commits: 1 }, untracked: { uncommitted: 0, commits: undefined },
+		});
+	});
+
+	it('forgets the one worktree whose folder is gone, and leaves another whose folder is only away', async () => {
+		const gone = await createWorktree(repo, 'gemini/gone', '', home);
+		const away = path.join(root, 'drive', 'mine');
+		await fs.mkdir(path.dirname(away));
+		await git(repo, ['worktree', 'add', '--quiet', '-b', 'mine', away]);
+		// The agent's folder was deleted; the user's own is on a drive that is not there now.
+		await fs.rm(gone.folder, { recursive: true, force: true });
+		await fs.rename(path.dirname(away), path.join(root, 'unmounted'));
+		const listed = async () => (await git(repo, ['worktree', 'list', '--porcelain'])).split('\n').filter(line => line.startsWith('worktree ')).map(line => path.basename(line));
+		const before = await listed();
+		await forgetMissingWorktree(repo, gone.folder);
+		// A folder that is there is never forgotten.
+		await forgetMissingWorktree(repo, repo);
+		expect({ before: [...before].sort(), after: await listed(), restored: await restoreWorktree(repo, gone) }).toEqual({ before: [path.basename(gone.folder), 'mine', 'shop'].sort(), after: ['shop', 'mine'], restored: true });
+		expect((await listed()).sort()).toEqual([path.basename(gone.folder), 'mine', 'shop'].sort());
 	});
 });
 

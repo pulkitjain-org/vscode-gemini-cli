@@ -11,8 +11,9 @@
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { rememberSetup } from '../../acp/setupLeftovers';
 import { AgentRecord, AgentsModel } from '../../acp/agents';
-import { isValidBranchName } from '../../acp/branchNames';
+import { isAgentBranchName, isValidBranchName } from '../../acp/branchNames';
 import { errorMessage } from '../../acp/errors';
 import { rememberSetupScript, scriptPreview, setupScriptConsent } from '../../acp/setupConsent';
 import { AgentWorktree, branchExists, createWorktree, createWorktreeFrom, currentBranch, folderInRepository, freeBranchName, inRepository, mainRepository, pathExists, rebuildWorktree, repositoryRoot, restoreWorktree, runWorktreeSetup, setupScriptFile, TurnQueue, worktreeSetup } from '../../acp/worktrees';
@@ -108,6 +109,9 @@ export class AgentWorktrees implements vscode.Disposable {
 				if (!isValidBranchName(name)) {
 					return vscode.l10n.t("Enter a valid branch name.");
 				}
+				if (!isAgentBranchName(name)) {
+					return vscode.l10n.t("Branches that start with review/ are the ones GeminiCode makes to review a merge request. Pick another name.");
+				}
 				return await branchExists(repository, name) ? vscode.l10n.t("A branch named {0} already exists.", name) : undefined;
 			},
 		});
@@ -177,6 +181,8 @@ export class AgentWorktrees implements vscode.Disposable {
 	private async setUp(repository: string, worktree: AgentWorktree, progress: vscode.Progress<{ message?: string }>, token: vscode.CancellationToken): Promise<void> {
 		const command = await this.setupCommand(repository);
 		if (command && !token.isCancellationRequested) {
+			// Listed while the script runs: a window that ends before the agent is recorded leaves a copy the next start removes.
+			await rememberSetup(worktree.folder, repository, worktree.branch).catch(() => undefined);
 			progress.report({ message: vscode.l10n.t("Running the setup script...") });
 			await this.runSetup(command, worktree, repository, worktree.branch, token);
 		}

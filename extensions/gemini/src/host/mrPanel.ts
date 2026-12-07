@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
 import { errorMessage } from '../acp/errors';
 import type { GitLabClient, GitLabDiscussion, GitLabJob, GitLabMr, MergeReadiness } from '../acp/gitlab';
 import { mergedElsewhere } from '../acp/take';
-import { git } from '../acp/worktrees';
+import { git, uncommittedCount } from '../acp/worktrees';
 import { JiraIssue, jiraKeyIn } from '../acp/jira';
 import { SonarGate, sonarProjectKeyIn } from '../acp/sonar';
 import { mrFixPrompt } from '../acp/teamFlowLogic';
@@ -223,8 +223,8 @@ export class MrPanel implements vscode.Disposable {
 		if (!merged?.sha) {
 			return;
 		}
-		const [tip, status] = await Promise.all([git(source.folder, ['rev-parse', 'HEAD']), git(source.folder, ['status', '--porcelain'])]);
-		if (mergedElsewhere(merged.sha, tip.trim(), status.split('\n').filter(Boolean).length)) {
+		const [tip, uncommitted] = await Promise.all([git(source.folder, ['rev-parse', 'HEAD']), uncommittedCount(source.folder)]);
+		if (mergedElsewhere(merged.sha, tip.trim(), uncommitted)) {
 			this.agents.mergedInGitLab(source.agentId, { iid: merged.iid, target: merged.targetBranch, sha: merged.sha });
 		}
 	}

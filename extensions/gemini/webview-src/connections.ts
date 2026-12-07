@@ -378,7 +378,7 @@ function openDialog(row: ConnectionRowView, site?: SiteTarget): void {
 	head.append(logoTile(row.tool, 18), title, button('icon-button', '', closeDialog, 'close', strings.close));
 
 	const server = input('url', site ? site.url ?? '' : row.url ?? '', row.tool === 'jira' ? 'https://your-site.atlassian.net' : `https://${row.tool === 'sonar' ? 'sonar' : 'gitlab'}.example.internal`, 'off');
-	const serverHint = [row.urlFromDefaults ? strings.serverHintDefaults : format(strings.serverHint, row.name), row.tool === 'jira' ? '' : format(strings.serverHintVpn, row.name)].filter(Boolean).join(' ');
+	const serverHint = [row.urlFromDefaults ? format(strings.serverHintDefaults, view?.defaultsFile ?? '') : format(strings.serverHint, row.name), row.tool === 'jira' ? '' : format(strings.serverHintVpn, row.name)].filter(Boolean).join(' ');
 	const email = input('email', site ? site.email ?? row.email ?? '' : row.email ?? '', 'you@company.com', 'email');
 	const name = input('text', site ? site.name ?? '' : row.siteName ?? '', '', 'off');
 	const token = input('password', '', '', 'off');

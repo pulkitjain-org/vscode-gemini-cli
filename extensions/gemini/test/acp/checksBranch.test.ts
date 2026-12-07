@@ -4,11 +4,11 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { branchChoices, changedFiles, checkoutForChecks, checkoutOf, listBranches } from '../../src/acp/checksBranch';
+import { attachChecksCheckout, branchChoices, changedFiles, checkoutForChecks, checkoutOf, listBranches, removeChecksCheckout } from '../../src/acp/checksBranch';
 
 describe('branch choices for Run Checks', () => {
 	it('offers the current branch, then agents\', local and remote branches, once each', () => {
@@ -56,11 +56,24 @@ describe('a checkout for checks', () => {
 		expect(made.created).toBe(true);
 		expect(made.worktree?.branch).toBe('feature/x');
 		expect(made.cwd.startsWith(path.join(home, '.geminicode', 'worktrees', 'repo', 'checks'))).toBe(true);
-		expect(run(made.cwd, 'rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('feature/x');
+		// Detached at the branch's commit: the branch stays free for the user to check out.
+		expect([run(made.cwd, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), run(made.cwd, 'rev-parse', 'HEAD'), await checkoutOf(repo, 'feature/x')])
+			.toEqual(['HEAD', run(repo, 'rev-parse', 'feature/x'), undefined]);
 
-		const again = await checkoutForChecks(repo, 'origin', 'feature/x', home);
-		expect(again.created).toBe(false);
-		expect(again.cwd).toBe(made.cwd);
+		// Fix starts an agent there: the checkout goes onto the branch, and no longer leaves with the page.
+		await attachChecksCheckout(repo, 'origin', made.worktree!);
+		expect(run(made.cwd, 'rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('feature/x');
+		expect(await removeChecksCheckout(repo, made.worktree!, home)).toBe(false);
+		run(repo, 'worktree', 'remove', '--force', made.cwd);
+
+		// The page closes: its own checkout goes, with what the checks wrote in it; the branch stays.
+		const second = await checkoutForChecks(repo, 'origin', 'feature/x', home);
+		writeFileSync(path.join(second.cwd, 'report.json'), '{}');
+		expect(await removeChecksCheckout(repo, second.worktree!, home)).toBe(true);
+		expect([existsSync(second.cwd), run(repo, 'branch', '--list', 'feature/x').trim(), run(repo, 'worktree', 'list', '--porcelain').split('\n').filter(line => line.startsWith('worktree ')).length])
+			.toEqual([false, 'feature/x', 1]);
+		// Never a folder that is not the checks' own.
+		expect(await removeChecksCheckout(repo, { folder: repo, cwd: repo, branch: 'main', base: 'main' }, home)).toBe(false);
 		// The user's checkout did not move.
 		expect(run(repo, 'rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('main');
 	});

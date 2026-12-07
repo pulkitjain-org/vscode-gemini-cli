@@ -73,13 +73,15 @@ export type CleanupReason =
 	| 'reviewWorktree'
 	/** A worktree in ~/.geminicode/worktrees no agent has any more, all of its work committed and on another branch. */
 	| 'removedWorktree'
+	/** A checkout Run Checks on a Branch made, whose Checks page is gone. Its branch, when it is on one, stays. */
+	| 'checksWorktree'
 	/** What is left of a removed agent's folder when its removal could not finish: files, no checkout. */
 	| 'leftoverFolder';
 
-/** Whose worktree Clean Up offers: a merged thread's, an ended review's, one no agent has any more, or a folder a removal left behind. */
-export type WorktreeKind = 'merged' | 'review' | 'removed' | 'leftover';
+/** Whose worktree Clean Up offers: a merged thread's, an ended review's, one no agent has any more, one Run Checks on a Branch left, or a folder a removal left behind. */
+export type WorktreeKind = 'merged' | 'review' | 'removed' | 'checks' | 'leftover';
 
-const worktreeReasons: Readonly<Record<WorktreeKind, CleanupReason>> = { merged: 'mergedWorktree', review: 'reviewWorktree', removed: 'removedWorktree', leftover: 'leftoverFolder' };
+const worktreeReasons: Readonly<Record<WorktreeKind, CleanupReason>> = { merged: 'mergedWorktree', review: 'reviewWorktree', removed: 'removedWorktree', checks: 'checksWorktree', leftover: 'leftoverFolder' };
 
 export interface CleanupItem {
 	readonly area: StorageAreaId;
@@ -92,6 +94,8 @@ export interface CleanupItem {
 	readonly worktree?: { readonly repository: string; readonly worktree: AgentWorktree };
 	/** For a worktree: its work was taken into the user's checkout, not merged. */
 	readonly taken?: boolean;
+	/** For a worktree: what it held when listed (`copyMark`). A removal checks it again and leaves a copy that changed. */
+	readonly seen?: string;
 }
 
 /** A worktree Clean Up may offer, with what git says about it; undefined when git couldn't say. */
@@ -105,6 +109,8 @@ export interface WorktreeCandidate {
 	readonly repository: string;
 	readonly worktree: AgentWorktree;
 	readonly status: WorktreeStatus | undefined;
+	/** What the copy held when it was listed (`copyMark`), to compare just before it is removed. */
+	readonly seen?: string;
 }
 
 export interface CleanupInput {
@@ -181,7 +187,7 @@ export async function cleanupPlan(input: CleanupInput): Promise<CleanupItem[]> {
 		// Never a worktree with uncommitted changes, or work its repository doesn't have.
 		if (candidate.status && !candidate.status.uncommitted && candidate.status.commits === 0) {
 			// A left-over folder is no worktree: it goes as plain files.
-			await add({ area: 'worktrees', path: candidate.worktree.folder, reason: worktreeReasons[candidate.kind ?? 'merged'], agent: candidate.agent, ...candidate.taken ? { taken: true } : {}, ...candidate.kind === 'leftover' ? {} : { worktree: { repository: candidate.repository, worktree: candidate.worktree } } });
+			await add({ area: 'worktrees', path: candidate.worktree.folder, reason: worktreeReasons[candidate.kind ?? 'merged'], agent: candidate.agent, ...candidate.taken ? { taken: true } : {}, ...candidate.seen ? { seen: candidate.seen } : {}, ...candidate.kind === 'leftover' ? {} : { worktree: { repository: candidate.repository, worktree: candidate.worktree } } });
 		}
 	}
 	return items;

@@ -41,7 +41,12 @@ const SECRET_FILE_PATTERNS: readonly RegExp[] = [
 	// Google Cloud keys and sign-ins, which a Gemini project's repository is likely to hold by mistake.
 	/^application_default_credentials\.json$/,
 	/service[-_]?account.*\.json$/,
+	/-credentials\.json$/,
 	/^(kubeconfig|\.dockercfg|\.vault-token)$/,
+	// What direnv exports, and Terraform's state and variables, which hold the secrets of what they made.
+	/^\.envrc$/,
+	/\.tfstate(\.backup)?$/,
+	/\.tfvars(\.json)?$/,
 ];
 
 /** Directories whose contents are secret or not the agent's to touch. */
@@ -96,6 +101,12 @@ export async function checkFileAccess(filePath: string, mode: FileAccessMode, op
 		if (realSecret) {
 			return realSecret;
 		}
+	}
+	// A hard link is the same file under another name, which may be outside the workspace or a secret,
+	// and no path says so: a file with more than one name is not written. Reading one cannot be told
+	// from reading any file (a package manager links whole stores), so reads are not held to this.
+	if (mode === 'write' && await fs.stat(real).then(stat => stat.isFile() && stat.nlink > 1, () => false)) {
+		return 'the file has other hard links, which a write would change too';
 	}
 	// A tracked link to an ignored file reads that file, so the target is checked too.
 	if (mode === 'read' && (await options.isIgnored?.(resolved) || (linked && await options.isIgnored?.(real)))) {
@@ -191,7 +202,10 @@ export function createFileHandlers(fileSystem: ClientFileSystem, policy: (sessio
 			return { content: sliceLines(text ?? '', params.line, params.limit) };
 		},
 		async writeTextFile(params: acp.WriteTextFileRequest): Promise<acp.WriteTextFileResponse> {
-			const denied = await checkFileAccess(params.path, 'write', policy(params.sessionId)) ?? await guard?.(params.sessionId, params.path, params.content);
+			const check = () => checkFileAccess(params.path, 'write', policy(params.sessionId));
+			// Checked again after the guard, which may take a while: a link put in the path meanwhile is seen.
+			// The host writes through the editor, which follows links, so one swapped in during the write itself is not.
+			const denied = await check() ?? await guard?.(params.sessionId, params.path, params.content) ?? (guard && await check());
 			if (denied) {
 				throw refuse(params.sessionId, params.path, denied);
 			}

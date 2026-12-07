@@ -36,6 +36,8 @@ export interface VerifyPlace {
 	readonly title: string;
 	/** Its own branch, with the repository it was made from and what it was made from. */
 	readonly worktree?: { readonly repository: string; readonly branch: string; readonly base: string };
+	/** The agent is contained: its checks run what it wrote, so they run in a sandbox too (checkSandbox.ts). */
+	readonly contained?: boolean;
 }
 
 export interface AgentVerifyHost {
@@ -368,7 +370,7 @@ export class AgentVerify implements vscode.Disposable {
 			const base = await this.base(place);
 			result = await verifyFolder({
 				folder: place.folder, commands: config.commands, protected: config.protected, base, signal: abort.signal, onOutput: text => channel.append(text),
-				...config.report ? { report: config.report } : {}, ...testFirst ? { testFirst } : {}, ...accepted ? { accepted } : {},
+				...config.report ? { report: config.report } : {}, ...testFirst ? { testFirst } : {}, ...accepted ? { accepted } : {}, ...place.contained ? { contained: true } : {},
 			});
 		} catch (err) {
 			entry.note = vscode.l10n.t("The checks could not run: {0}", err instanceof Error ? err.message : String(err));

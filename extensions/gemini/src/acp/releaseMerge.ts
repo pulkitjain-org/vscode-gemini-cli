@@ -11,7 +11,7 @@ import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import { isInside } from './fileAccess';
 import type { GitLabDiffFile } from './gitlab';
-import { AgentWorktree, allReviewsHome, branchExists, checkoutOf, freeFolder, git, pathExists, reviewsHome, worktreesHome } from './worktrees';
+import { AgentWorktree, allReviewsHome, branchExists, checkoutOf, forgetMissingWorktree, freeFolder, git, pathExists, reviewsHome, uncommittedCount, worktreesHome } from './worktrees';
 
 /** Fetches `branches` from `remote`, so checks see what GitLab has. */
 export async function fetchBranches(repository: string, remote: string, branches: readonly string[]): Promise<void> {
@@ -46,14 +46,22 @@ export async function reviewWorktree(repository: string, remote: string, branch:
 		if (!trusted && !isInside(allReviewsHome(options.home), existing)) {
 			throw new Error(`${local} is checked out in ${existing}, which GeminiCode didn't make. Switch branches there first.`);
 		}
-		const moved = trusted && !options.inUse?.(existing) && await git(repository, ['worktree', 'remove', '--force', existing]).then(() => true, () => false);
+		// A checkout from before reviews had a folder of their own moves there, unless it holds anything: then it is
+		// an agent's own work on a branch that only shares the name, and is neither removed nor reset.
+		const empty = trusted && await Promise.all([uncommittedCount(existing), git(existing, ['rev-list', '--count', `${remote}/${branch}..HEAD`])]).then(([changes, ahead]) => !changes && !Number(ahead.trim()), () => false);
+		const moved = trusted && empty && !options.inUse?.(existing) && await git(repository, ['worktree', 'remove', '--force', existing]).then(() => true, () => false);
+		if (trusted && !moved && !empty) {
+			throw new Error(`${local} is checked out in ${existing}, an agent's folder that holds work of its own. Remove that agent, or rename its branch, then try again.`);
+		}
 		if (!moved) {
 			await git(existing, ['reset', '--quiet', '--hard', `${remote}/${branch}`]);
 			return { folder: existing, cwd: path.join(existing, subfolder), branch: local, base: branch };
 		}
 	}
-	// A folder removed by hand is still listed until pruned, and git refuses its branch meanwhile.
-	await git(repository, ['worktree', 'prune']);
+	// A folder removed by hand is still listed until git forgets it, and git refuses its branch meanwhile.
+	if (existing) {
+		await forgetMissingWorktree(repository, existing);
+	}
 	const parent = reviewsHome(repository, options.home);
 	await fs.mkdir(parent, { recursive: true });
 	const folder = await freeFolder(parent, local);
@@ -87,7 +95,9 @@ export async function branchWorktree(repository: string, remote: string, branch:
 	if (existing && await pathExists(existing)) {
 		return { folder: existing, cwd: path.join(existing, subfolder), branch, base: branch, existing: true };
 	}
-	await git(repository, ['worktree', 'prune']);
+	if (existing) {
+		await forgetMissingWorktree(repository, existing);
+	}
 	const parent = options.parent ?? worktreesHome(repository, options.home);
 	await fs.mkdir(parent, { recursive: true });
 	const folder = await freeFolder(parent, branch);

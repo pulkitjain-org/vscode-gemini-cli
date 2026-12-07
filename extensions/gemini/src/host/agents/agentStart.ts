@@ -27,7 +27,7 @@ import { coordinatorModel } from '../../acp/projectHub';
 import { FolderFileIndex } from '../../acp/folderFiles';
 import { errorMessage } from '../../acp/errors';
 import type { SessionChoice } from '../../acp/sessionSettings';
-import { coordinatorHome } from '../../acp/worktrees';
+import { coordinatorHome, setGitHardened } from '../../acp/worktrees';
 import type { AgentNotifier } from '../agentNotifier';
 import type { AgentService } from '../agentService';
 import { AgentSession } from '../agentSession';
@@ -53,7 +53,10 @@ import type { AgentSideLinks } from './agentSideLinks';
 import type { AgentTabs } from './agentTabs';
 import { spareDelayMs, type SpareSession } from './spareSession';
 import { showError } from '../errorNotice';
-import { applyContainment, containmentSupported } from '../../acp/containment';
+import { applyContainment, containmentInEffect, containmentSupported, restoreContainedSettings } from '../../acp/containment';
+import { clearBusy, markBusy } from '../../acp/copyBusy';
+import type { ContainedGuard } from './containedGuard';
+import { extensionChunk } from '../lazyFeature';
 
 /** An agent with a live session in this window. */
 export interface LiveAgent {
@@ -137,6 +140,36 @@ export class AgentStarter {
 		return undefined;
 	}
 
+	private guardLoaded: ContainedGuard | undefined;
+
+	/** What holds a contained agent to its copy between sessions and turns: loaded with the first one. */
+	private get guard(): ContainedGuard {
+		return this.guardLoaded ??= new (extensionChunk<typeof import('../../onDemand')>('onDemand')().ContainedGuard)(this.host.model, { applyContainment, containmentInEffect, restoreContainedSettings }, message => this.host.service.writeLog(message));
+	}
+
+	/**
+	 * Before a session of agent `id` opens in `cwd`. For a contained agent: its copy's Gemini CLI
+	 * settings and policies are what the copy started with (the agent's shell commands can write
+	 * them, and the CLI runs what they name outside the sandbox), the sandbox setting is written
+	 * and read back, and GeminiCode's own git there runs no hook. When the setting cannot be put
+	 * in place the agent is no longer contained, and its session opens in Default, not in YOLO.
+	 */
+	private async prepareContained(id: string, cwd: string, setMode: (modeId: string) => void): Promise<void> {
+		if (!this.host.model.agent(id)?.contained) {
+			setGitHardened(cwd, false);
+			return;
+		}
+		await this.guard.prepare(id, cwd, setMode);
+	}
+
+	/** Notes the repository's hooks and settings when a contained agent's turn starts, and puts back what changed when it ends. */
+	private async guardTurn(id: string, cwd: string, busy: boolean): Promise<void> {
+		// Loaded for a contained agent's turn alone: its end is seen only where its start was.
+		if (this.guardLoaded || (busy && this.host.model.agent(id)?.contained)) {
+			await this.guard.turn(id, cwd, busy);
+		}
+	}
+
 	start(record: AgentRecord, folder: string, openLater = false): LiveAgent {
 		const host = this.host;
 		const project = projectsEnabled() ? record.project : undefined;
@@ -153,8 +186,8 @@ export class AgentStarter {
 			...(project ? { beforeOpen: async () => { if (cwd !== folder) { await fs.promises.mkdir(cwd, { recursive: true }); } await host.projects.ready(); } } : {
 				spareKey: () => host.spare.key(folder),
 				// The CLI reads the sandbox setting when a session opens: written again each time, whatever became of the file since.
-				// Should that fail, the session is still one whose every shell command asks (`alwaysAsks`).
-				beforeOpen: async () => { if (contained()) { await applyContainment(cwd, true).catch(() => undefined); } },
+				// Should that fail, the session does not open in YOLO under a label that says it is contained.
+				beforeOpen: () => this.prepareContained(record.id, cwd, modeId => session.client.setModeOnNextSession(modeId)),
 			}),
 			onDidOpenSession: servers => {
 				host.view.browser?.bindSession(record.id, folder, servers);
@@ -281,6 +314,7 @@ export class AgentStarter {
 										: vscode.l10n.t("Containment could not be changed: {0}", refused);
 							}
 							host.model.setContained(record.id, on);
+							setGitHardened(cwd, on);
 							return undefined;
 						},
 					},
@@ -342,6 +376,8 @@ export class AgentStarter {
 			disposables: [],
 		};
 		live.disposables.push(
+			// Closed mid-turn: the folder is no longer in use by this window.
+			{ dispose: () => void clearBusy(folder).catch(() => undefined) },
 			live.controller.onDidChangeActivity(activity => {
 				if (live.activity.busy && !activity.busy && !live.panel?.active) {
 					live.unread = true;
@@ -374,6 +410,10 @@ export class AgentStarter {
 					if (activity.busy) {
 						host.model.setResolved(record.id, undefined);
 					}
+					// Other windows see the folder as in use while the turn runs: their Clean Up leaves it.
+					void (activity.busy ? markBusy(folder) : clearBusy(folder)).catch(() => undefined);
+					// A contained agent's git commands can write the repository's hooks and settings: noted now, put back when the turn ends.
+					void this.guardTurn(record.id, cwd, activity.busy);
 					host.turnChanged(record.id);
 					// Verify: a new turn stops a run of the checks, and a turn that changed files may start one.
 					void host.features.verifyTurn(record.id, activity.busy).catch(err => host.service.writeLog(`Verify: ${err instanceof Error ? err.message : String(err)}`));

@@ -302,7 +302,8 @@ const childWriteToolNames: readonly string[] = ['jira_add_comment', 'jira_assign
  */
 export function confirmToolGroups(): { server: string; tools: string[] }[] {
 	return [
-		{ server: teamToolsServerName, tools: teamWriteTools.map(tool => tool.name) },
+		// With the tools that run the project's code (a Snyk test runs its build tools).
+		{ server: teamToolsServerName, tools: teamTools.filter(tool => tool.write || tool.runsCode).map(tool => tool.name) },
 		{ server: 'jira', tools: ['jira_transition_issue', 'jira_add_worklog', 'jira_add_comment', 'jira_assign_issue'] },
 		{ server: 'gitlab', tools: ['create_merge_request', 'merge_merge_request', 'create_merge_request_note', 'create_merge_request_discussion_note', 'resolve_merge_request_thread', 'approve_merge_request'] },
 	];
@@ -314,12 +315,13 @@ export function isConfirmToolCall(request: { readonly toolCall: { readonly title
 }
 
 /** Every write among GeminiCode's own team tools, with the writes' names from a team's own servers. */
-const writeToolNames: readonly string[] = /* @__PURE__ */ (() => [...new Set([...teamTools.filter(tool => tool.write).map(tool => tool.name), ...confirmToolNames, ...childWriteToolNames])])();
+const writeToolNames: readonly string[] = /* @__PURE__ */ (() => [...new Set([...teamTools.filter(tool => tool.write || tool.runsCode).map(tool => tool.name), ...confirmToolNames, ...childWriteToolNames])])();
 
 /**
  * Whether a permission request is for a team tool that writes: a comment, a
  * reply, an assignment, or the confirm class. These ask in every mode, YOLO
- * included, since a write to a team's tools is never undone by Undo.
+ * included, since a write to a team's tools is never undone by Undo. So do
+ * the tools that run the project's code (a Snyk test), each time.
  */
 export function isTeamWriteToolCall(request: { readonly toolCall: { readonly title?: string | null } }): boolean {
 	return isCallOf(request, writeToolNames);
@@ -330,13 +332,20 @@ function isCallOf(request: { readonly toolCall: { readonly title?: string | null
 	return names.some(name => title === name || title.startsWith(`${name}(`));
 }
 
-/** The tools for the connected tools; with `readOnly`, only those that read; with `phase`, only that step's. */
+/**
+ * The tools for the connected tools; with `readOnly`, only those that read; with `phase`, only that step's.
+ * A read-only agent reviews a checkout nobody has trusted: a tool that runs the project's build tools there
+ * (a Snyk test) is no read.
+ */
 export function teamToolsFor(connected: ReadonlySet<TeamToolId>, readOnly = false, phase?: RunPhase): McpTool[] {
-	return teamTools.filter(tool => connected.has(tool.tool) && !(readOnly && tool.write) && (!phase || phaseAllows(phase, tool))).map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+	return teamTools.filter(tool => connected.has(tool.tool) && !(readOnly && (tool.write || tool.runsCode)) && (!phase || phaseAllows(phase, tool))).map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
 }
 
 /** What a read-only agent gets when it asks for a write. */
 export const readOnlyRefusal = 'Your team tools only read here: you are reviewing, and the user posts what you found from the Review page. Put it in your reply instead.';
+
+/** What a read-only agent gets when it asks for a tool that runs the project's code. */
+export const readOnlyRunRefusal = 'This tool runs the project\'s build tools, and you are reviewing a checkout that has not been trusted: it is not run here. Say in your reply that the user can run it from their own folder.';
 
 /**
  * A tool's answer, with the id the remote gave back for a write, which the
@@ -472,8 +481,8 @@ export async function callTeamTool(context: TeamToolContext, agent: string, name
 	if (!tool) {
 		return fail(`No tool named ${name}.`);
 	}
-	if (tool.write && context.readOnly?.(agent)) {
-		return fail(readOnlyRefusal);
+	if ((tool.write || tool.runsCode) && context.readOnly?.(agent)) {
+		return fail(tool.write ? readOnlyRefusal : readOnlyRunRefusal);
 	}
 	const phase = context.phase?.(agent);
 	if (phase && !phaseAllows(phase, tool)) {
@@ -618,7 +627,7 @@ async function runTeamTool(context: TeamToolContext, folder: string | undefined,
 				const code = name === 'snyk_code_test';
 				return await readThrough(context, context.children?.().snyk?.for(folder))(
 					async server => ok(external('snyk', folder, clip(code ? await snykVia.code(server, folder) : await snykVia.dependencies(server, folder), 20_000))),
-					async () => ok(describeSnyk(code ? await snyk.testCode(folder) : await snyk.testDependencies(folder))));
+					async () => ok(external('snyk', folder, describeSnyk(code ? await snyk.testCode(folder) : await snyk.testDependencies(folder)))));
 			}
 			case 'figma': {
 				if (!connectors.figma) {
@@ -737,7 +746,7 @@ async function jiraCall(jira: JiraApi, via: Through, name: string, args: Record<
 			const to = arg(args, 'to');
 			if (!to) {
 				const people = await jira.assignableUsers(key ?? '');
-				return ok(people.length ? `${key} can be assigned to:\n${people.map(u => `- ${u.displayName}${u.emailAddress ? ` (${u.emailAddress})` : ''}`).join('\n')}` : `Nobody can be assigned ${key}.`);
+				return ok(people.length ? `${key} can be assigned to:\n${external('jira', `${key} assignable`, people.map(u => `- ${u.displayName}${u.emailAddress ? ` (${u.emailAddress})` : ''}`).join('\n'))}` : `Nobody can be assigned ${key}.`);
 			}
 			if (/^unassigned$/i.test(to)) {
 				await via(server => jiraVia.assign(server, key ?? '', null), () => jira.assign(key ?? '', null));
@@ -754,7 +763,7 @@ async function jiraCall(jira: JiraApi, via: Through, name: string, args: Record<
 			const to = arg(args, 'to');
 			if (!to) {
 				const moves = await jira.transitions(key ?? '');
-				return ok(moves.length ? `${key} can move to:\n${moves.map(t => `- ${t.to}${t.fields.filter(f => f.required).length ? ` (needs ${t.fields.filter(f => f.required).map(f => f.name).join(', ')})` : ''}`).join('\n')}` : `${key} can't move from its current status.`);
+				return ok(moves.length ? `${key} can move to:\n${external('jira', `${key} transitions`, moves.map(t => `- ${t.to}${t.fields.filter(f => f.required).length ? ` (needs ${t.fields.filter(f => f.required).map(f => f.name).join(', ')})` : ''}`).join('\n'))}` : `${key} can't move from its current status.`);
 			}
 			const fields = typeof args.fields === 'object' && args.fields ? Object.fromEntries(Object.entries(args.fields as Record<string, unknown>).map(([k, v]) => [k, String(v)])) : {};
 			const comment = arg(args, 'comment');
@@ -822,7 +831,7 @@ async function gitlabCall(gitlab: GitLabClient, via: Through, name: string, args
 		case 'gitlab_list_mrs': {
 			const list = arg(args, 'which') === 'mine' ? await gitlab.myMergeRequests() : await gitlab.reviewRequests();
 			const more = list.total !== undefined && list.total > list.length ? `\n(${list.length} of ${list.total}, the most recently updated.)` : '';
-			return ok(list.length ? `${list.map(mr => `!${mr.iid} ${mr.title} · ${mr.project} · ${mr.sourceBranch} → ${mr.targetBranch} · by ${mr.author}${mr.draft ? ' · draft' : ''} (${mr.url})`).join('\n')}${more}` : 'None.');
+			return ok(list.length ? `${external('gitlab', 'merge requests', list.map(mr => `!${mr.iid} ${mr.title} · ${mr.project} · ${mr.sourceBranch} → ${mr.targetBranch} · by ${mr.author}${mr.draft ? ' · draft' : ''} (${mr.url})`).join('\n'))}${more}` : 'None.');
 		}
 		case 'gitlab_job_log': {
 			const job = arg(args, 'job');
@@ -995,7 +1004,7 @@ async function sonarCall(sonar: SonarClient, via: Through, name: string, args: R
 			return ok(external('sonar', ref, clip([`Quality gate:\n${gate}`, issues && `Open issues:\n${issues}`].filter(Boolean).join('\n\n'), 20_000)));
 		}, async () => {
 			const [gate, issues] = await Promise.all([sonar.gate(target), sonar.issues(target, 20).catch(() => [])]);
-			return ok(describeSonar(target, gate, issues, (issues as { readonly total?: number }).total));
+			return ok(external('sonar', ref, describeSonar(target, gate, issues, (issues as { readonly total?: number }).total)));
 		});
 	}
 	return via(async server => {
@@ -1004,7 +1013,7 @@ async function sonarCall(sonar: SonarClient, via: Through, name: string, args: R
 	}, async () => {
 		const [issues, hotspots] = await Promise.all([sonar.issues(target), sonar.hotspots(target).catch(() => [])]);
 		const total = (issues.total ?? issues.length) + ((hotspots as { readonly total?: number }).total ?? hotspots.length);
-		return ok(describeSonar(target, undefined, [...issues, ...hotspots], total));
+		return ok(external('sonar', ref, describeSonar(target, undefined, [...issues, ...hotspots], total)));
 	});
 }
 

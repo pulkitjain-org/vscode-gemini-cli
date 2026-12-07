@@ -507,7 +507,28 @@ export interface LaunchCard {
 	readonly postDebugTask?: string;
 	/** Only the names: values never reach the model or the card. */
 	readonly envNames: readonly string[];
+	/** The program that runs the program (`node`, a wrapper script), when the configuration names one. */
+	readonly runtime?: string;
+	/** A terminal configuration's command line. */
+	readonly command?: string;
+	/** The environment variables that make a runtime load code, with their values, for the user's question alone. */
+	readonly loads: readonly string[];
+	/** Every other field the configuration sets that the question does not show by name, as `field: value`: a debugger reads fields this list could not know, and some name code. */
+	readonly also: readonly string[];
 }
+
+/** Environment variables a runtime reads code, options or libraries from: a value here runs as surely as the program does. */
+const codeLoadingEnv = /^(?:NODE_OPTIONS|NODE_PATH|PYTHONSTARTUP|PYTHONPATH|PYTHONHOME|PYTHONINSPECT|RUBYOPT|RUBYLIB|PERL5OPT|PERL5LIB|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|CLASSPATH|BASH_ENV|ENV|PROMPT_COMMAND|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_[A-Z_]+|PATH|GIT_[A-Z_]*(?:EDITOR|PAGER|SSH[A-Z_]*|ASKPASS)|DOTNET_STARTUP_HOOKS|GOFLAGS|RUSTC_WRAPPER|ELECTRON_RUN_AS_NODE)$/;
+
+/** Fields the question shows by name, and fields that only say how the debugger shows or steps the program. */
+const shownOrInert = new Set([
+	'name', 'type', 'request', 'program', 'module', 'args', 'runtimeArgs', 'runtimeExecutable', 'command', 'cwd', 'env', 'preLaunchTask', 'postDebugTask',
+	'console', 'internalConsoleOptions', 'stopOnEntry', 'justMyCode', 'sourceMaps', 'smartStep', 'showAsyncStacks', 'skipFiles', 'outFiles', 'resolveSourceMapLocations',
+	'presentation', 'timeout', 'trace', 'logging', 'outputCapture', 'redirectOutput', 'subProcess', 'autoAttachChildProcesses', 'restart', 'port', 'address', 'host',
+	'pathMappings', 'localRoot', 'remoteRoot', 'django', 'flask', 'jinja', 'pyramid', 'gevent', 'purpose', 'noDebug',
+]);
+
+const maxFieldText = 200;
 
 export type ResolvedLaunch = { readonly ok: true; readonly config: Record<string, unknown>; readonly card: LaunchCard } | { readonly ok: false; readonly error: string };
 
@@ -587,8 +608,16 @@ export function resolveLaunchConfig(config: unknown, folder: string, nonce: stri
 		...typeof copy.preLaunchTask === 'string' ? { preLaunchTask: copy.preLaunchTask } : {},
 		...typeof copy.postDebugTask === 'string' ? { postDebugTask: copy.postDebugTask } : {},
 		envNames: Object.keys(env).sort(),
+		...typeof copy.runtimeExecutable === 'string' ? { runtime: copy.runtimeExecutable } : {},
+		...typeof copy.command === 'string' ? { command: copy.command } : {},
+		loads: Object.entries(env).filter(([name]) => codeLoadingEnv.test(name)).map(([name, value]) => `${name}=${clipField(String(value))}`).sort(),
+		also: Object.entries(copy).filter(([field]) => !shownOrInert.has(field) && field !== sessionMarker).map(([field, value]) => `${field}: ${clipField(typeof value === 'string' ? value : JSON.stringify(value) ?? '')}`).sort(),
 	};
 	return { ok: true, config: copy, card };
+}
+
+function clipField(text: string): string {
+	return text.length > maxFieldText ? `${text.slice(0, maxFieldText)}...` : text;
 }
 
 export interface SmallLaunch {

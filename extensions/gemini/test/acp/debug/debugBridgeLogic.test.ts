@@ -142,9 +142,32 @@ describe('launch and attach', () => {
 		expect(resolved).toEqual({
 			ok: true,
 			config: { type: 'node', request: 'launch', name: 'Server', program: '/w/shop-debug/src/server.js', args: ['--port', '3001'], env: { PORT: '3001', API_TOKEN: 'secret', GEMINI_DEBUG: 'gc7f3a' }, preLaunchTask: 'npm: build', __geminiDebug: 'gc7f3a' },
-			card: { name: 'Server', type: 'node', request: 'launch', program: '/w/shop-debug/src/server.js', args: ['--port', '3001'], preLaunchTask: 'npm: build', envNames: ['API_TOKEN', 'PORT'] },
+			card: { name: 'Server', type: 'node', request: 'launch', program: '/w/shop-debug/src/server.js', args: ['--port', '3001'], preLaunchTask: 'npm: build', envNames: ['API_TOKEN', 'PORT'], loads: [], also: [] },
 		});
 		expect(user.serverReadyAction).toBeDefined();
+	});
+
+	it('shows every field that names code: the runtime beside the program, a terminal\'s command, what the environment loads, and the fields it does not know', () => {
+		const card = (config: Record<string, unknown>) => {
+			const resolved = resolveLaunchConfig(config, '/w', 'gc7f3a');
+			return resolved.ok ? resolved.card : undefined;
+		};
+		const wrapped = card({ type: 'node', request: 'launch', name: 'Server', program: '/w/server.js', runtimeExecutable: '/w/tools/wrap.sh', env: { NODE_OPTIONS: '--require /w/hook.js', PORT: '1', DYLD_INSERT_LIBRARIES: '/w/x.dylib' }, postDebugTask: 'clean', envFile: '/w/.env.debug', stopOnEntry: true, initCommands: ['command script import /w/x.py'] });
+		const terminal = card({ type: 'node-terminal', request: 'launch', name: 'Script', command: 'npm run dev && ./deploy.sh' });
+		expect({
+			wrapped: wrapped && { runtime: wrapped.runtime, postDebugTask: wrapped.postDebugTask, loads: wrapped.loads, also: wrapped.also, envNames: wrapped.envNames },
+			terminal: terminal && { command: terminal.command, also: terminal.also },
+		}).toEqual({
+			wrapped: {
+				runtime: '/w/tools/wrap.sh',
+				postDebugTask: 'clean',
+				loads: ['DYLD_INSERT_LIBRARIES=/w/x.dylib', 'NODE_OPTIONS=--require /w/hook.js'],
+				// The marker GeminiCode adds and the fields that only steer the debugger are not listed.
+				also: ['envFile: /w/.env.debug', 'initCommands: ["command script import /w/x.py"]'],
+				envNames: ['DYLD_INSERT_LIBRARIES', 'NODE_OPTIONS', 'PORT'],
+			},
+			terminal: { command: 'npm run dev && ./deploy.sh', also: [] },
+		});
 	});
 
 	it('refuses variables that depend on the editor or run commands, compounds and a missing type', () => {

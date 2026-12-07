@@ -354,11 +354,11 @@ describe('the team\'s servers as children', () => {
 		expect({
 			viaServer: viaServer.content,
 			calls: await calls(),
-			viaCli: viaCli.content.map(c => c.type === 'text' ? c.text.split('\n')[0] : ''),
+			viaCli: viaCli.content.map(c => c.type === 'text' ? c.text.split('\n').slice(0, 2).join('\n') : ''),
 		}).toEqual({
 			viaServer: [{ type: 'text', text: `<external source="snyk" ref="${folder}">\nFound 1 issue: Path Traversal in src/files.ts:12\n</external>` }],
 			calls: [{ name: 'snyk_code_scan', arguments: { path: folder } }],
-			viaCli: ['Snyk Code (source): no issues found.'],
+			viaCli: [`<external source="snyk" ref="${folder}">\nSnyk Code (source): no issues found.`],
 		});
 	});
 });

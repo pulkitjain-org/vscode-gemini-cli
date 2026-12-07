@@ -36,6 +36,12 @@ export interface ApprovalPolicy {
  */
 const environmentCommandPrefixes = ['env', 'printenv', 'declare -x', 'declare -p', 'typeset -x', 'typeset -p', 'export -p', 'compgen -e', 'compgen -v'] as const;
 const environmentCommandRegex = '(?:set|export|declare|typeset)\\s*"';
+/**
+ * `env` and `printenv` by another spelling than the bare name the prefixes match: a path (`/usr/bin/env`),
+ * a backslash (`\env`, which JSON writes with two), or after `command`, `command -p` or `exec`. No group
+ * here holds a quantifier and has one after it, which the CLI refuses.
+ */
+export const environmentPathRegex = '(command|exec|-p|\\s)*(env|printenv|[^\\s"]*[/\\\\](env|printenv))[\\s"|;&<>]';
 const processEnvironmentRegex = 'ps\\s(?:[a-zA-Z]*e[a-zA-Z]*[\\s"]|-[a-zA-Z]*E|[^"]*\\s-[a-zA-Z]*E)';
 /**
  * The CLI matches `commandRegex` from the start of each command, as `"command":"<regex>` against the
@@ -97,34 +103,16 @@ export function buildToolPolicy(policy: ApprovalPolicy): string | undefined {
 			`decision = "deny"`,
 			`priority = 960`,
 			`denyMessage = "${environmentDenyMessage}"`,
-			``,
-			`[[rule]]`,
-			`toolName = "${shellToolName}"`,
-			`commandRegex = '${environmentCommandRegex}'`,
-			`decision = "deny"`,
-			`priority = 960`,
-			`denyMessage = "${environmentDenyMessage}"`,
-			``,
-			`[[rule]]`,
-			`toolName = "${shellToolName}"`,
-			`commandRegex = '${processEnvironmentRegex}'`,
-			`decision = "deny"`,
-			`priority = 960`,
-			`denyMessage = "${environmentDenyMessage}"`,
-			``,
-			`[[rule]]`,
-			`toolName = "${shellToolName}"`,
-			`commandRegex = '${cliVariableRegex}'`,
-			`decision = "deny"`,
-			`priority = 960`,
-			`denyMessage = "${environmentDenyMessage}"`,
-			``,
-			`[[rule]]`,
-			`toolName = "${shellToolName}"`,
-			`commandRegex = '${environmentObjectRegex}'`,
-			`decision = "deny"`,
-			`priority = 960`,
-			`denyMessage = "${environmentDenyMessage}"`,
+			// One rule for each regex: the CLI takes one `commandRegex` a rule.
+			...[environmentCommandRegex, environmentPathRegex, processEnvironmentRegex, cliVariableRegex, environmentObjectRegex].flatMap(regex => [
+				``,
+				`[[rule]]`,
+				`toolName = "${shellToolName}"`,
+				`commandRegex = '${regex}'`,
+				`decision = "deny"`,
+				`priority = 960`,
+				`denyMessage = "${environmentDenyMessage}"`,
+			]),
 		].join('\n'));
 	}
 	// By the names the model calls them (`mcp_<server>_<tool>`), not `mcpName`: gemini-cli 0.63 gives the

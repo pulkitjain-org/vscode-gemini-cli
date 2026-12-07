@@ -1780,7 +1780,7 @@
           "gemini.chat.reactions.meanings": {
             "type": "object",
             "default": {},
-            "scope": "window",
+            "scope": "machine",
             "additionalProperties": {
               "type": "string",
               "maxLength": 500

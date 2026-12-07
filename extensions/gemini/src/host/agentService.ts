@@ -162,6 +162,7 @@ export class AgentService implements vscode.Disposable {
 
 		// Redirects into the agent's folders may be approved for the session; others always ask.
 		this.permissions.roots = () => agentFileAccessPolicy(getWorkspaceCwd()).roots;
+		this.permissions.alwaysAsks = isTeamWriteToolCall;
 		this.disposables.push(
 			this.onDidChangeStatusEmitter,
 			this.onDidStartEmitter,
@@ -180,8 +181,8 @@ export class AgentService implements vscode.Disposable {
 				// A request from an agent that is gone can no longer be answered.
 				if (state.kind !== 'ready') {
 					this.permissions.cancelAll();
-					// Session approvals end with the session.
-					this.permissions.approvals.clear();
+					// What the session allowed ends with it.
+					this.permissions.endSession();
 				}
 				if (state.kind === 'ready') {
 					this.log.info(`Session ${state.sessionId} ready`);

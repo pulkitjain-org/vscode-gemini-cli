@@ -191,7 +191,10 @@ export class AgentRun {
 		}
 		const run = this.host.run(id);
 		if (run?.step !== 'review') {
-			// Ended, or moved on by the user, while the reader read.
+			// Ended, or moved on by the user, while the reader read. Ending the Run ended its reader; moved on, nothing waits for the reader any more, so it and its saved review go now.
+			if (run) {
+				await this.host.endReading(id).catch(err => this.host.log(`Run: ${err instanceof Error ? err.message : String(err)}`));
+			}
 			return;
 		}
 		if (!reading?.read) {

@@ -11,7 +11,7 @@
 
 import * as vscode from 'vscode';
 import { hostOf, normalizeBaseUrl, TeamToolError, teamToolNames } from '../acp/teamHttp';
-import { accountKey, confluenceSitesKey, ConnectionState, defaultSiteName, jiraSitesKey, secretKey, siteSecretKey, StoredAccount, StoredJiraSite, TeamConnections } from './teamConnections';
+import { accountKey, confluenceSitesKey, ConnectionState, defaultSiteName, jiraSitesKey, requireEncrypted, secretKey, siteSecretKey, StoredAccount, StoredJiraSite, TeamConnections } from './teamConnections';
 
 /**
  * Adds a Jira site after the first, or replaces one's details or token
@@ -28,6 +28,7 @@ export async function connectJiraSite(connections: TeamConnections, details: { i
 	if (!url || !email || !token) {
 		throw new TeamToolError('failed', vscode.l10n.t("Enter the Jira site, your email and an API token."));
 	}
+	requireEncrypted(url);
 	const sites = connections.jiraSiteList();
 	const taken = [connections.accountOf('jira')?.url, ...sites.filter(site => site.id !== details.id).map(site => site.url)];
 	if (taken.some(other => other && hostOf(other) === hostOf(url))) {

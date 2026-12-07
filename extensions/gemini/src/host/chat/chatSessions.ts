@@ -143,7 +143,8 @@ export class ChatSessions implements vscode.Disposable {
 		}
 		this.host.setBusy(true);
 		try {
-			await this.service.client.newSession();
+			// A new chat starts in the agent's own mode, not the one the last conversation was left in.
+			await this.service.client.newSession(false);
 		} catch (err) {
 			// The chat is cleared either way; the next prompt opens a new session (the old one is never reopened).
 			this.transcript.addNotice(vscode.l10n.t("A new session could not start: {0}", this.host.turnError(err).text), 'error');

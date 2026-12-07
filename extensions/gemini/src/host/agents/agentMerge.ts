@@ -54,6 +54,8 @@ export class AgentMerge {
 		private readonly finish?: (id: string) => Promise<void>,
 		/** Opens an agent's chat: where a merge that stopped on conflicts in that agent's copy is finished. */
 		private readonly open?: (id: string) => void,
+		/** Remove Agent as the list offers it, which names what the copy holds and asks: for a notice answered after the copy changed. */
+		private readonly askRemove?: (id: string) => Promise<void>,
 	) { }
 
 	/** Agents whose merge the user chose to carry on from: their copy stays. Set while the question is answered, read once the merge is made. */
@@ -119,9 +121,13 @@ export class AgentMerge {
 					const keep = vscode.l10n.t("Keep Working");
 					// The merge is done now, not when the notice is answered, which may be never.
 					void Promise.resolve(vscode.window.showInformationMessage(vscode.l10n.t("Merged {0} into {1}.", worktree.branch, into), done, keep)).then(async choice => {
-						if (choice === done && this.model.agent(record.id)) {
-							await this.removeAgent(record.id, true);
+						// The notice may be answered hours later: what it offered is checked again against what the copy holds now.
+						const now = this.model.agent(record.id);
+						if (choice !== done || !now) {
+							return;
 						}
+						const spent = !this.live.get(now.id)?.activity.busy && copySpent(await worktreeStatus(worktree, into).catch(() => undefined));
+						await (spent || !this.askRemove ? this.removeAgent(now.id, true) : this.askRemove(now.id));
 					});
 				}
 			}
