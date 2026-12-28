@@ -1,8 +1,8 @@
 diff --git a/build/lib/stylelint/vscode-known-variables.json b/build/lib/stylelint/vscode-known-variables.json
-index b295c8cec4aa712abae40b932d0081d4711566e6..79210b622598b6ea4f3590993034e165b0c41bff 100644
+index 714e01459a298b4a12f5ce443b67b4588ad76776..a92f79b2ae82e7d95bae3bc5b9cf8121f2fd634b 100644
 --- a/build/lib/stylelint/vscode-known-variables.json
 +++ b/build/lib/stylelint/vscode-known-variables.json
-@@ -1024,6 +1024,16 @@
+@@ -1036,6 +1036,16 @@
  		"--agents-window-corner-radius",
  		"--chat-window-controls-width",
  		"--chat-window-frame-inset",

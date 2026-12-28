@@ -1,5 +1,5 @@
 diff --git a/build/gulpfile.extensions.ts b/build/gulpfile.extensions.ts
-index 02b5eefb9c6cdc4adc6b6978cbe0a1e7a7465157..5c4140a463a28aeac79df78bfdb9584924638f1f 100644
+index edcd14b76173a95da3a594283372955cf45a2e09..06c16d5200659fb679c361ae4a8de7d479d54d12 100644
 --- a/build/gulpfile.extensions.ts
 +++ b/build/gulpfile.extensions.ts
 @@ -50,6 +50,7 @@ const compilations = [

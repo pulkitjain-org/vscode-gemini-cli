@@ -1,8 +1,8 @@
 diff --git a/build/npm/dirs.ts b/build/npm/dirs.ts
-index 1f8b8433c7ccd03493061fb71fabb5072a8dcb76..ed76bd5d2fe8ec6a6ba7276e309df0f731af1547 100644
+index cb51c6f70ac6e923ed044b79ae17909df2619f20..e723ea85b10928eed50c173970c51ff17df41b88 100644
 --- a/build/npm/dirs.ts
 +++ b/build/npm/dirs.ts
-@@ -96,6 +96,7 @@ export const layoutRoots = [
+@@ -97,6 +97,7 @@ export const layoutRoots = [
  export const separateRoots = [
  	'build',
  	'remote',

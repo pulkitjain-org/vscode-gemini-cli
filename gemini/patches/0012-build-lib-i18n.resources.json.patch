@@ -1,8 +1,8 @@
 diff --git a/build/lib/i18n.resources.json b/build/lib/i18n.resources.json
-index 9f7ca9764d0334a51f0d66251c979cd06e934ef2..faff3937143db8a9dcd8317a0171249b1f10b6d9 100644
+index 8238d8415742ab0f5bd3cc10c31f0597d186dbbc..e6fe791bfe7bbd89f50ad4ef390e3e1326cb67e9 100644
 --- a/build/lib/i18n.resources.json
 +++ b/build/lib/i18n.resources.json
-@@ -246,6 +246,10 @@
+@@ -254,6 +254,10 @@
  			"name": "vs/workbench/contrib/format",
  			"project": "vscode-workbench"
  		},

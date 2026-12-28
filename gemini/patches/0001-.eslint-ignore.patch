@@ -1,9 +1,9 @@
 diff --git a/.eslint-ignore b/.eslint-ignore
-index 7224bbfed6803b81fa6f308f1f7ce2ba1e681fbb..55884e2fbe417f3cf6b1deeed74824f6883cc5e8 100644
+index e46c4ec0cb624c80d07ef0047ba78a1b4020dfb7..7b4a7301931d8d731245d6d87aa72dcfed49c1b7 100644
 --- a/.eslint-ignore
 +++ b/.eslint-ignore
-@@ -30,6 +30,8 @@
- **/extensions/mermaid-markdown-features/notebook-out/**
+@@ -32,6 +32,8 @@
+ **/extensions/mermaid-markdown-features/webview-out/**
  **/extensions/notebook-renderers/renderer-out/index.js
  **/extensions/simple-browser/media/index.js
 +# GEMINI-FORK: built chat webview bundle
@@ -11,7 +11,7 @@ index 7224bbfed6803b81fa6f308f1f7ce2ba1e681fbb..55884e2fbe417f3cf6b1deeed74824f6
  **/extensions/terminal-suggest/src/completions/upstream/**
  **/extensions/terminal-suggest/src/shell/zshBuiltinsCache.ts
  **/extensions/terminal-suggest/src/shell/fishBuiltinsCache.ts
-@@ -59,3 +61,4 @@
+@@ -61,3 +63,4 @@
  # Vendored third-party libraries
  src/vs/base/common/lit-html/**
  src/vs/base/common/signals-core/**

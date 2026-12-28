@@ -1,13 +1,13 @@
 diff --git a/build/gulpfile.vscode.ts b/build/gulpfile.vscode.ts
-index 331fc0715c4b9fc3907520418f1deb0fad477124..40689c370127ce67b13834f2a0a2b7bb632d331a 100644
+index e4426991f5c26f43d2dd7cea9b83c56eea9bc433..d2b86f7750e893fbe4e970990bebfb8c8a4429f5 100644
 --- a/build/gulpfile.vscode.ts
 +++ b/build/gulpfile.vscode.ts
 @@ -27,7 +27,7 @@ import { createAsar } from './lib/asar.ts';
  import minimist from 'minimist';
  import { compileNonNativeExtensionsBuildTask, compileNativeExtensionsBuildTask, compileAllExtensionsBuildTask, compileExtensionMediaBuildTask, cleanExtensionsBuildTask, compileCopilotExtensionBuildTask } from './gulpfile.extensions.ts';
  import { checkApiProposalNamesTask, copyCodiconsTask } from './lib/compilation.ts';
--import { ensureCopilotPlatformPackage, getCopilotExcludeFilter, getCopilotRuntimePrebuildFiles, getCopilotRuntimeVersion, getCopilotTgrepExcludeFilter, getRipgrepExcludeFilter, prepareBuiltInCopilotRipgrepShim, renderCopilotShimLauncher } from './lib/copilot.ts';
-+import { getCopilotExcludeFilter, getCopilotRuntimeVersion, getCopilotTgrepExcludeFilter, getRipgrepExcludeFilter, prepareBuiltInCopilotRipgrepShim, renderCopilotShimLauncher } from './lib/copilot.ts';
+-import { ensureCopilotPlatformPackage, getCopilotExcludeFilter, getCopilotRuntimePrebuildFiles, getCopilotRuntimeVersion, getCopilotTgrepExcludeFilter, getRipgrepExcludeFilter, renderCopilotShimLauncher } from './lib/copilot.ts';
++import { getCopilotExcludeFilter, getCopilotRuntimeVersion, getCopilotTgrepExcludeFilter, getRipgrepExcludeFilter, renderCopilotShimLauncher } from './lib/copilot.ts';
  import { getLockedVersion } from './lib/pnpmLock.ts';
  import { ensureOSProxyResolverPlatformPackage, getOSProxyResolverExcludeFilter, getOSProxyResolverPlatformFiles } from './lib/osProxyResolver.ts';
  import { readAgentSdkResults } from './agent-sdk/common.ts';
@@ -26,13 +26,3 @@ index 331fc0715c4b9fc3907520418f1deb0fad477124..40689c370127ce67b13834f2a0a2b7bb
  			.pipe(filter(getCopilotExcludeFilter(platform, arch), { dot: true }))
  			.pipe(filter(getCopilotTgrepExcludeFilter(platform, arch), { dot: true }))
  			.pipe(filter(getRipgrepExcludeFilter(platform, arch), { dot: true }))
-@@ -567,6 +566,9 @@ function prepareCopilotRipgrepShimTask(platform: string, arch: string, destinati
- 		const appNodeModulesDir = path.join(appBase, 'node_modules.asar.unpacked');
- 
- 		const builtInCopilotExtensionDir = path.join(appBase, 'extensions', 'copilot');
-+		if (!fs.existsSync(builtInCopilotExtensionDir)) {
-+			return; // GEMINI-FORK: GeminiCode release builds leave out upstream's Copilot extension
-+		}
- 		prepareBuiltInCopilotRipgrepShim(platform, arch, builtInCopilotExtensionDir, appNodeModulesDir);
- 	};
- }

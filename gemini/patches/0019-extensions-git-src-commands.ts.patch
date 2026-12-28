@@ -1,5 +1,5 @@
 diff --git a/extensions/git/src/commands.ts b/extensions/git/src/commands.ts
-index 9e1878f9c692c96823a1ec0c9212e6a97facd504..11772b7868fe92f8a5221ee02aa38b6f3556b06f 100644
+index dfbf5fd0c62f81776bfd70e1a9c97b2e170748d8..9a447b4909e9b273d9d9d7b182b0c55a11d0d84e 100644
 --- a/extensions/git/src/commands.ts
 +++ b/extensions/git/src/commands.ts
 @@ -431,7 +431,15 @@ async function createCheckoutItems(repository: Repository, detached = false): Pr

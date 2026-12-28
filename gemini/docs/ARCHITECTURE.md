@@ -64,7 +64,6 @@ Upstream files are touched only where the fork must register itself, rebrand, or
   - a rebuild of the dev app when its name or icons change (`build/lib/preLaunch.ts`);
   - the `.dmg` volume name and background (`build/darwin/create-dmg.ts`, which reads `resources/darwin/dmg-background.tiff`);
   - packaging without upstream's Copilot extension or the Copilot SDK's runtime (`build/gulpfile.vscode.ts`);
-  - one build of the Mermaid extension's Markdown preview and notebook renderer, so they share mermaid's chunks rather than each shipping a copy of about 18 MB (`extensions/mermaid-markdown-features/esbuild.webview.mts` and its `package.json`);
   - GeminiCode's version and the Gemini CLI in use in the About dialog, asked of the extension through `_gemini.cliVersion` (the text is the fork's own `platform/dialogs/electron-browser/geminiAbout.ts`, called from a marked line in `workbench/electron-browser/parts/dialogs/dialog.contribution.ts`; upstream's `dialog.ts` is untouched);
   - the workbench icons (`code-icon.svg`, `letterpress-*.svg`).
 - **The fork's workbench contribution**, `contrib/gemini/electron-browser/gemini.contribution.ts`, imported from `workbench.desktop.main.ts` (described next).

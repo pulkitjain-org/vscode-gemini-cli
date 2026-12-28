@@ -1,0 +1,33 @@
+diff --git a/src/vs/workbench/electron-browser/parts/dialogs/dialog.contribution.ts b/src/vs/workbench/electron-browser/parts/dialogs/dialog.contribution.ts
+index a1c325e70ed2e03fea9f3f8baa08eb106ff91d10..1684585d1e0eff3105b30b56332207dafc73c73f 100644
+--- a/src/vs/workbench/electron-browser/parts/dialogs/dialog.contribution.ts
++++ b/src/vs/workbench/electron-browser/parts/dialogs/dialog.contribution.ts
+@@ -17,9 +17,10 @@ import { DialogService } from '../../../services/dialogs/common/dialogService.js
+ import { Disposable } from '../../../../base/common/lifecycle.js';
+ import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+ import { Lazy } from '../../../../base/common/lazy.js';
+-import { createNativeAboutDialogDetails } from '../../../../platform/dialogs/electron-browser/dialog.js';
++import { geminiAboutDialogDetails } from '../../../../platform/dialogs/electron-browser/geminiAbout.js'; // GEMINI-FORK: upstream imports createNativeAboutDialogDetails from dialog.js
+ import { IWorkbenchEnvironmentService } from '../../../services/environment/common/environmentService.js';
+ import { IRemoteAgentService } from '../../../services/remote/common/remoteAgentService.js';
++import { ICommandService } from '../../../../platform/commands/common/commands.js'; // GEMINI-FORK
+ 
+ export class DialogHandlerContribution extends Disposable implements IWorkbenchContribution {
+ 
+@@ -41,6 +42,7 @@ export class DialogHandlerContribution extends Disposable implements IWorkbenchC
+ 		@INativeHostService private nativeHostService: INativeHostService,
+ 		@IWorkbenchEnvironmentService private environmentService: IWorkbenchEnvironmentService,
+ 		@IRemoteAgentService private readonly remoteAgentService: IRemoteAgentService,
++		@ICommandService private commandService: ICommandService, // GEMINI-FORK: the Gemini CLI version in the About dialog
+ 	) {
+ 		super();
+ 
+@@ -89,7 +91,7 @@ export class DialogHandlerContribution extends Disposable implements IWorkbenchC
+ 
+ 				// About
+ 				else {
+-					const aboutDialogDetails = createNativeAboutDialogDetails(this.productService, await this.nativeHostService.getOSProperties());
++					const aboutDialogDetails = await geminiAboutDialogDetails(this.productService, this.nativeHostService, this.commandService); // GEMINI-FORK: GeminiCode's About text (geminiAbout.ts)
+ 
+ 					await showAboutDialog(this.useCustomDialog ? this.browserImpl.value : this.nativeImpl.value, aboutDialogDetails, this.remoteAgentService);
+ 				}

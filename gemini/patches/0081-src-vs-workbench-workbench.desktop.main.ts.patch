@@ -1,0 +1,14 @@
+diff --git a/src/vs/workbench/workbench.desktop.main.ts b/src/vs/workbench/workbench.desktop.main.ts
+index 903c128629179315ef2d7e113cf4591ce28e1f14..5a202f07425253da40f1b60a921d61dae3cb30d7 100644
+--- a/src/vs/workbench/workbench.desktop.main.ts
++++ b/src/vs/workbench/workbench.desktop.main.ts
+@@ -217,6 +217,9 @@ import './contrib/chat/electron-browser/tunnelHost.contribution.js';
+ // Sessions
+ import './contrib/sessions/electron-browser/shareThisComputer.contribution.js';
+ 
++// GEMINI-FORK: OS notifications and the Dock badge for the Gemini extension
++import './contrib/gemini/electron-browser/gemini.contribution.js';
++
+ // Encryption
+ import './contrib/encryption/electron-browser/encryption.contribution.js';
+ 
