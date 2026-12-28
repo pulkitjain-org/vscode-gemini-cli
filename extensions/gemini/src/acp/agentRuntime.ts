@@ -280,6 +280,11 @@ export class AgentRuntime {
 		return this.sessions.size;
 	}
 
+	/** Whether the running agent frees the sessions GeminiCode leaves (`sessionCapabilities.close`, gemini-cli 0.73.0 and later). */
+	get closesSessions(): boolean {
+		return this._state.kind === 'ready' && !!this._state.agent.agentCapabilities?.sessionCapabilities?.close;
+	}
+
 	/** How opening sessions on the running process went (see `SessionHealth`). */
 	get sessionHealth(): SessionHealth {
 		return this._sessionHealth;
@@ -346,8 +351,8 @@ export class AgentRuntime {
 	 * `session/new`. The next `newSession` with the same folder and servers on
 	 * this process takes it. Does nothing until the process is ready. One spare
 	 * at a time: a spare it replaces is closed when the agent can close
-	 * sessions (`sessionCapabilities.close`, which gemini-cli 0.64 does not
-	 * advertise); otherwise the CLI keeps it (about 2.5 MB) until the process exits.
+	 * sessions (`sessionCapabilities.close`, gemini-cli 0.73.0 and later);
+	 * otherwise the CLI keeps it (about 2.5 MB) until the process exits.
 	 */
 	prepareSession(cwd: string, mcpServers: readonly acp.McpServer[] = [], key = spareKey(cwd, mcpServers)): void {
 		const connection = this.connection;
