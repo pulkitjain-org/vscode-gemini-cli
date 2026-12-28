@@ -6,7 +6,8 @@
 #   gemini/scripts/bump-cli.sh <version>
 #
 # The checksum must match the tarball, as the release build will check, so the
-# CLI is bundled once here (`pnpm run bundle-cli`) before the commit.
+# CLI is bundled once here (`pnpm run bundle-cli`) before the commit. That needs
+# the root packages for the app's ripgrep, so they are installed when missing.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -24,6 +25,10 @@ CLI=$version INTEGRITY=$integrity node -e '
 	fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + "\n");
 '
 pnpm -C extensions/gemini install --frozen-lockfile --ignore-scripts
+# The bundle carries the app's ripgrep, which comes from the root packages: without them bundle-cli stops in CI.
+if [ ! -d node_modules/@vscode/ripgrep-universal/bin ]; then
+	pnpm install --frozen-lockfile --ignore-scripts --filter .
+fi
 pnpm -C extensions/gemini run bundle-cli
 git add extensions/gemini/package.json
 git commit -q -m "Bump the bundled Gemini CLI to $version"
