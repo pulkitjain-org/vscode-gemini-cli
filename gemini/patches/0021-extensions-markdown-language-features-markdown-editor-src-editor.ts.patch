@@ -1,5 +1,5 @@
 diff --git a/extensions/markdown-language-features/markdown-editor-src/editor.ts b/extensions/markdown-language-features/markdown-editor-src/editor.ts
-index c18d6305a2a1510ae4ea9a058381d6c4e2b2c95f..373a6581b7c6fb3d716b411d97f0631e22a306f6 100644
+index f616a774e4f3a929c4c406df603547ac444861d2..e46d21e67882a6dce6dc07fe338af835ee7682d8 100644
 --- a/extensions/markdown-language-features/markdown-editor-src/editor.ts
 +++ b/extensions/markdown-language-features/markdown-editor-src/editor.ts
 @@ -13,6 +13,7 @@ import '@vscode/markdown-editor/themes/vscode-default.css';
@@ -9,8 +9,8 @@ index c18d6305a2a1510ae4ea9a058381d6c4e2b2c95f..373a6581b7c6fb3d716b411d97f0631e
 +import './geminiComments.css'; // GEMINI-FORK: a margin for comment cards
  import { WebviewSyntaxHighlighter } from './syntaxHighlighter';
  import { WebviewLinkPresentationProvider } from './linkPresentationProvider';
- import { markdownEditorHost, markdownEditorRenderer, type CodeBlockEditorProviderDefinition, type MarkdownEditorHost } from '../src/preview/markdownEditorProtocol';
-@@ -24,6 +25,7 @@ import { DiagnosticsController } from './diagnosticsController';
+ import { markdownEditorHost, markdownEditorRenderer, type CodeBlockEditorProviderDefinition, type MarkdownEditorConfiguration, type MarkdownEditorHost, type MarkdownEditorVersion } from '../src/preview/markdownEditorProtocol';
+@@ -26,6 +27,7 @@ import { DiagnosticsController } from './diagnosticsController';
  import { ImagePasteController } from './imagePasteController';
  import { createTaskProgressProvider, isTaskProgressLabels } from './taskProgress/taskProgressProvider';
  import { codeBlockEditorTheme } from './codeBlockEditorTheme';
@@ -18,15 +18,15 @@ index c18d6305a2a1510ae4ea9a058381d6c4e2b2c95f..373a6581b7c6fb3d716b411d97f0631e
  import type { MarkdownEditorInitialState } from '../src/preview/webviewInitialState';
  
  interface VsCodeApi {
-@@ -398,6 +400,7 @@ class Editor extends Disposable {
- 			highlightActiveBlock,
+@@ -560,6 +562,7 @@ class Editor extends Disposable {
+ 			showReadonlyToggle: !this.#documentReadonly,
  			presentation: model.readonlyMode.get() ? 'reading' : 'editing',
  			syntaxHighlighter: this.#syntaxHighlighter,
 +			renderMath: renderDollarProse, // GEMINI-FORK: "$5 off ... $0" draws as text, not as KaTeX
  			linkPresentationProvider: this.#linkPresentationProvider,
  			embeddedCodeEditorFactory,
  			onEmbeddedCodeEditorEdit: (block: CodeBlockAstNode, contentEdit: StringEdit) => {
-@@ -477,6 +480,10 @@ class Editor extends Disposable {
+@@ -694,6 +697,10 @@ class Editor extends Disposable {
  
  		// Render comments as the VS Code V2 markdown cards. The card colours come
  		this.#commentsView = this._register(new CommentsView(this.#comments, view));

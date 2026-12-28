@@ -1,5 +1,5 @@
 diff --git a/build/win32/code.iss b/build/win32/code.iss
-index a5e3597bf034d11cf7abcb6f809d98bb9df8fa9b..90356a3f6b4b2e088ca3015ac72687f59ac7c435 100644
+index 40b35aeac3a9ee448b15a9a8b3ab9380931dd25a..7086a211b859cb651d129b1a2e2c1025bf33809a 100644
 --- a/build/win32/code.iss
 +++ b/build/win32/code.iss
 @@ -8,10 +8,11 @@

@@ -14,8 +14,9 @@ import { ThemeIcon } from '../../../../base/common/themables.js';
 import { IEditor } from '../../../../editor/common/editorCommon.js';
 import { AbstractEditorCommandsQuickAccessProvider } from '../../../../editor/contrib/quickAccess/browser/commandsQuickAccess.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { isLocalizedString } from '../../../../platform/action/common/action.js';
-import { Action2, IMenuService, MenuId, MenuItemAction, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
+import { ICommandAction, isLocalizedString } from '../../../../platform/action/common/action.js'; // GEMINI-FORK: ICommandAction, for isUpstreamChatCommand
+import { Action2, MenuId } from '../../../../platform/actions/common/actions.js';
+import { getEnabledMenuItems } from '../../../../platform/actions/common/menuService.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationChangeEvent, IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
@@ -67,7 +68,6 @@ export class CommandsQuickAccessProvider extends AbstractEditorCommandsQuickAcce
 
 	constructor(
 		@IEditorService private readonly editorService: IEditorService,
-		@IMenuService private readonly menuService: IMenuService,
 		@IExtensionService extensionService: IExtensionService,
 		@IInstantiationService instantiationService: IInstantiationService,
 		@IKeybindingService keybindingService: IKeybindingService,
@@ -227,44 +227,41 @@ export class CommandsQuickAccessProvider extends AbstractEditorCommandsQuickAcce
 	private getGlobalCommandPicks(): ICommandQuickPick[] {
 		const globalCommandPicks: ICommandQuickPick[] = [];
 		const scopedContextKeyService = this.editorService.activeEditorPane?.scopedContextKeyService || this.editorGroupService.activeGroup.scopedContextKeyService;
-		const globalCommandsMenu = this.menuService.getMenuActions(MenuId.CommandPalette, scopedContextKeyService);
-		const globalCommandsMenuActions = globalCommandsMenu
-			.reduce((r, [, actions]) => [...r, ...actions], <Array<MenuItemAction | SubmenuItemAction | string>>[])
-			.filter(action => action instanceof MenuItemAction && action.enabled) as MenuItemAction[];
 
 		// GEMINI-FORK: while upstream's AI features are off (`chat.disableAIFeatures`), leave out
 		// upstream's Chat commands, such as "Use AI Features with Copilot for free...".
 		const hideUpstreamChat = scopedContextKeyService.getContextKeyValue<boolean>(ChatEntitlementContextKeys.Setup.hidden.key) === true;
 
-		for (const action of globalCommandsMenuActions) {
-			if (hideUpstreamChat && isUpstreamChatCommand(action)) {
+		// The commands only, creating menu actions for thousands of them on every query is expensive
+		for (const { command } of getEnabledMenuItems(MenuId.CommandPalette, scopedContextKeyService)) {
+			if (hideUpstreamChat && isUpstreamChatCommand(command)) {
 				continue;
 			}
 
 			// Label
-			let label = (typeof action.item.title === 'string' ? action.item.title : action.item.title.value) || action.item.id;
+			let label = (typeof command.title === 'string' ? command.title : command.title.value) || command.id;
 
 			// Category
-			const category = typeof action.item.category === 'string' ? action.item.category : action.item.category?.value;
+			const category = typeof command.category === 'string' ? command.category : command.category?.value;
 			if (category) {
 				label = localize('commandWithCategory', "{0}: {1}", category, label);
 			}
 
 			// Alias
-			const aliasLabel = typeof action.item.title !== 'string' ? action.item.title.original : undefined;
-			const aliasCategory = (category && action.item.category && typeof action.item.category !== 'string') ? action.item.category.original : undefined;
+			const aliasLabel = typeof command.title !== 'string' ? command.title.original : undefined;
+			const aliasCategory = (category && command.category && typeof command.category !== 'string') ? command.category.original : undefined;
 			const commandAlias = (aliasLabel && category) ?
 				aliasCategory ? `${aliasCategory}: ${aliasLabel}` : `${category}: ${aliasLabel}` :
 				aliasLabel;
 
-			const metadataDescription = action.item.metadata?.description;
+			const metadataDescription = command.metadata?.description;
 			const commandDescription = metadataDescription === undefined || isLocalizedString(metadataDescription)
 				? metadataDescription
 				// TODO: this type will eventually not be a string and when that happens, this should simplified.
 				: { value: metadataDescription, original: metadataDescription };
 			globalCommandPicks.push({
-				commandId: action.item.id,
-				commandWhen: action.item.precondition?.serialize(),
+				commandId: command.id,
+				commandWhen: command.precondition?.serialize(),
 				commandAlias,
 				label: stripIcons(label),
 				commandDescription,
@@ -278,10 +275,10 @@ export class CommandsQuickAccessProvider extends AbstractEditorCommandsQuickAcce
 
 // GEMINI-FORK: upstream's Chat commands; GeminiCode's own commands use the Gemini category.
 // Commands that extensions contribute carry a `source`, so another extension's Chat commands stay.
-function isUpstreamChatCommand(action: MenuItemAction): boolean {
-	const category = action.item.category;
+function isUpstreamChatCommand(command: ICommandAction): boolean {
+	const category = command.category;
 	const original = typeof category === 'string' ? category : category?.original;
-	return (original === 'Chat' && !action.item.source) || action.item.id.startsWith('workbench.action.chat.') || action.item.id.startsWith('github.copilot.');
+	return (original === 'Chat' && !command.source) || command.id.startsWith('workbench.action.chat.') || command.id.startsWith('github.copilot.');
 }
 
 //#region Actions

@@ -1,0 +1,31 @@
+diff --git a/src/vs/workbench/browser/parts/editor/modalEditorPart.ts b/src/vs/workbench/browser/parts/editor/modalEditorPart.ts
+index 48fde516cbbd8967fb8fd4d47608be5b1d981e54..bc76355f898b480f5bce585abc9d94b51ded0fc9 100644
+--- a/src/vs/workbench/browser/parts/editor/modalEditorPart.ts
++++ b/src/vs/workbench/browser/parts/editor/modalEditorPart.ts
+@@ -1202,6 +1202,14 @@ class ModalEditorPartImpl extends EditorPart implements IModalEditorPart {
+ 		return options?.canResize !== false && !options?.fitToContent;
+ 	}
+ 
++	/**
++	 * GEMINI-FORK: set while the modal holds a page expanded from an agent's side
++	 * group (geminiAgentGroups.ts). Closing the modal then puts the page back
++	 * beside its agent, and returns true, instead of closing it, so a half-written
++	 * review comment or form is not lost to Escape or a click outside.
++	 */
++	geminiOnClose: (() => boolean) | undefined;
++
+ 	private _size: IDimension | undefined;
+ 	get size(): IDimension | undefined { return this._size; }
+ 	set size(value: IDimension | undefined) { this._size = value; }
+@@ -1424,6 +1432,11 @@ class ModalEditorPartImpl extends EditorPart implements IModalEditorPart {
+ 
+ 	async close(options?: { mergeAllEditorsToMainPart?: boolean }): Promise<boolean> {
+ 
++		// GEMINI-FORK: an expanded agent page goes back beside its agent (geminiOnClose).
++		if (this.geminiOnClose?.()) {
++			return true;
++		}
++
+ 		// Merge all editors to main part (editors stay open, no confirmation needed)
+ 		if (options?.mergeAllEditorsToMainPart) {
+ 			const result = this.mergeGroupsToMainPart();

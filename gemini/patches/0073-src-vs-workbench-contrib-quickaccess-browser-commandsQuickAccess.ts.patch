@@ -1,0 +1,52 @@
+diff --git a/src/vs/workbench/contrib/quickaccess/browser/commandsQuickAccess.ts b/src/vs/workbench/contrib/quickaccess/browser/commandsQuickAccess.ts
+index 17eb0168f24ac93584d18b5f19c5282bb39d1988..c9d55b5d309f601cc97c9476a7a50433a0b2e5b1 100644
+--- a/src/vs/workbench/contrib/quickaccess/browser/commandsQuickAccess.ts
++++ b/src/vs/workbench/contrib/quickaccess/browser/commandsQuickAccess.ts
+@@ -14,7 +14,7 @@ import { ThemeIcon } from '../../../../base/common/themables.js';
+ import { IEditor } from '../../../../editor/common/editorCommon.js';
+ import { AbstractEditorCommandsQuickAccessProvider } from '../../../../editor/contrib/quickAccess/browser/commandsQuickAccess.js';
+ import { localize, localize2 } from '../../../../nls.js';
+-import { isLocalizedString } from '../../../../platform/action/common/action.js';
++import { ICommandAction, isLocalizedString } from '../../../../platform/action/common/action.js'; // GEMINI-FORK: ICommandAction, for isUpstreamChatCommand
+ import { Action2, MenuId } from '../../../../platform/actions/common/actions.js';
+ import { getEnabledMenuItems } from '../../../../platform/actions/common/menuService.js';
+ import { ICommandService } from '../../../../platform/commands/common/commands.js';
+@@ -41,6 +41,7 @@ import { CHAT_OPEN_ACTION_ID } from '../../chat/browser/actions/chatActions.js';
+ import { ASK_QUICK_QUESTION_ACTION_ID } from '../../chat/browser/actions/chatQuickInputActions.js';
+ import { IChatAgentService } from '../../chat/common/participants/chatAgents.js';
+ import { ChatAgentLocation } from '../../chat/common/constants.js';
++import { ChatEntitlementContextKeys } from '../../../services/chat/common/chatEntitlementService.js'; // GEMINI-FORK
+ 
+ export class CommandsQuickAccessProvider extends AbstractEditorCommandsQuickAccessProvider {
+ 
+@@ -227,8 +228,15 @@ export class CommandsQuickAccessProvider extends AbstractEditorCommandsQuickAcce
+ 		const globalCommandPicks: ICommandQuickPick[] = [];
+ 		const scopedContextKeyService = this.editorService.activeEditorPane?.scopedContextKeyService || this.editorGroupService.activeGroup.scopedContextKeyService;
+ 
++		// GEMINI-FORK: while upstream's AI features are off (`chat.disableAIFeatures`), leave out
++		// upstream's Chat commands, such as "Use AI Features with Copilot for free...".
++		const hideUpstreamChat = scopedContextKeyService.getContextKeyValue<boolean>(ChatEntitlementContextKeys.Setup.hidden.key) === true;
++
+ 		// The commands only, creating menu actions for thousands of them on every query is expensive
+ 		for (const { command } of getEnabledMenuItems(MenuId.CommandPalette, scopedContextKeyService)) {
++			if (hideUpstreamChat && isUpstreamChatCommand(command)) {
++				continue;
++			}
+ 
+ 			// Label
+ 			let label = (typeof command.title === 'string' ? command.title : command.title.value) || command.id;
+@@ -265,6 +273,14 @@ export class CommandsQuickAccessProvider extends AbstractEditorCommandsQuickAcce
+ 	}
+ }
+ 
++// GEMINI-FORK: upstream's Chat commands; GeminiCode's own commands use the Gemini category.
++// Commands that extensions contribute carry a `source`, so another extension's Chat commands stay.
++function isUpstreamChatCommand(command: ICommandAction): boolean {
++	const category = command.category;
++	const original = typeof category === 'string' ? category : category?.original;
++	return (original === 'Chat' && !command.source) || command.id.startsWith('workbench.action.chat.') || command.id.startsWith('github.copilot.');
++}
++
+ //#region Actions
+ 
+ export class ShowAllCommandsAction extends Action2 {

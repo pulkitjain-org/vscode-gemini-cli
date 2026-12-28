@@ -1,0 +1,27 @@
+diff --git a/resources/linux/snap/snapcraft.yaml b/resources/linux/snap/snapcraft.yaml
+index 83704d3ad59afa98649514ffad638ace6998e67a..cf4abe275e03dbfddfa41a22b039ff85d2cdac10 100644
+--- a/resources/linux/snap/snapcraft.yaml
++++ b/resources/linux/snap/snapcraft.yaml
+@@ -1,15 +1,13 @@
+ name: @@NAME@@
+ version: '@@VERSION@@'
+-title: Visual Studio Code
+-summary: Code editing. Redefined.
++title: GeminiCode
++summary: Code editor with the Gemini agent built in.
+ description: |
+-  Visual Studio Code is a new choice of tool that combines the
+-  simplicity of a code editor with what developers need for the core
+-  edit-build-debug cycle.
+-contact: https://github.com/microsoft/vscode
+-issues: https://github.com/microsoft/vscode/issues
+-source-code: https://github.com/microsoft/vscode
+-website: https://code.visualstudio.com/
++  GeminiCode is a code editor built on Code - OSS, with the Gemini CLI
++  agent built in.
++contact: https://github.com/pulkitjain-org/vscode-gemini-cli
++issues: https://github.com/pulkitjain-org/vscode-gemini-cli/issues
++source-code: https://github.com/pulkitjain-org/vscode-gemini-cli
+ 
+ platforms:
+   @@ARCHITECTURE@@:

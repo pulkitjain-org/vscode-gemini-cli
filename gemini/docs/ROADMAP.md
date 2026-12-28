@@ -109,7 +109,7 @@ Reword the rest of upstream's welcome text. Only the product name in its setup w
 
 At each upstream move, check whether `src/vs/sessions` has gained an extension API for agent providers. If it has, move the Agents pane onto it.
 
-1.148.0 has the first one, as a proposed API: `chat.registerRemoteAgentHost` (`src/vscode-dts/vscode.proposed.remoteAgentHost.d.ts`). An extension adds an agent host, and the Agents window connects to it and lists its sessions. The host must serve upstream's Agent Host Protocol over a WebSocket. The Gemini CLI speaks ACP, so the Agents pane could move onto this only behind a bridge between the two protocols. Not started; weigh it once the API is no longer proposed.
+1.148.0 has the first one, as a proposed API: `chat.registerRemoteAgentHost` (`src/vscode-dts/vscode.proposed.remoteAgentHost.d.ts`). An extension adds an agent host, and the Agents window connects to it and lists its sessions. The host must serve upstream's Agent Host Protocol over a WebSocket. The Gemini CLI speaks ACP, so the Agents pane could move onto this only behind a bridge between the two protocols. Not started; weigh it once the API is no longer proposed. It still is in 1.151.1.
 
 ### Workspace folder locations
 

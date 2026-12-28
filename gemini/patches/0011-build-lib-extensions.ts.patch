@@ -1,8 +1,8 @@
 diff --git a/build/lib/extensions.ts b/build/lib/extensions.ts
-index b2f0b9141c67d8b5b833664d17cbfead97e829c4..a652a253821af21eef6e0760357714912e19a65d 100644
+index 987968060a6476a9b27281ec11e082a9361c42dd..d1d66b686663de088e312849ba26e79680d25913 100644
 --- a/build/lib/extensions.ts
 +++ b/build/lib/extensions.ts
-@@ -368,6 +368,8 @@ const nativeExtensions = [
+@@ -360,6 +360,8 @@ const nativeExtensions = [
  
  const excludedExtensions = [
  	'copilot',
@@ -11,9 +11,9 @@ index b2f0b9141c67d8b5b833664d17cbfead97e829c4..a652a253821af21eef6e076035771491
  	'vscode-api-tests',
  	'vscode-colorize-tests',
  	'vscode-colorize-perf-tests',
-@@ -748,6 +750,7 @@ const esbuildMediaScripts: { script: string; tsconfig: string }[] = [
- 	{ script: 'mermaid-markdown-features/esbuild.webview.mts', tsconfig: 'mermaid-markdown-features/preview-src/tsconfig.json' },
+@@ -739,6 +741,7 @@ const esbuildMediaScripts: { script: string; tsconfig: string }[] = [
  	{ script: 'notebook-renderers/esbuild.notebook.mts', tsconfig: 'notebook-renderers/tsconfig.json' },
+ 	{ script: 'pdf-preview/esbuild.webview.mts', tsconfig: 'pdf-preview/preview-src/tsconfig.json' },
  	{ script: 'simple-browser/esbuild.webview.mts', tsconfig: 'simple-browser/preview-src/tsconfig.json' },
 +	{ script: 'gemini/esbuild.webview.mts', tsconfig: 'gemini/webview-src/tsconfig.json' }, // GEMINI-FORK: chat view webview
  ];

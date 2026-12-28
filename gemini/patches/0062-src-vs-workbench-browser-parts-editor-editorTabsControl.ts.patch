@@ -1,0 +1,17 @@
+diff --git a/src/vs/workbench/browser/parts/editor/editorTabsControl.ts b/src/vs/workbench/browser/parts/editor/editorTabsControl.ts
+index 85927197f1e5455f15b3bdcda3ab11812135c02b..3313e057f56deecef463a2b74545ac96b62843de 100644
+--- a/src/vs/workbench/browser/parts/editor/editorTabsControl.ts
++++ b/src/vs/workbench/browser/parts/editor/editorTabsControl.ts
+@@ -404,6 +404,12 @@ export abstract class EditorTabsControl extends Themable implements IEditorTabsC
+ 			return;
+ 		}
+ 
++		// GEMINI-FORK: a control without a tab row (NoEditorTabsControl, which the agents' group gets in
++		// Agents mode) never creates this toolbar, and the assertion below then failed on every editor open.
++		if (!this.editorActionsToolbar) {
++			return;
++		}
++
+ 		this.editorActionsDisposables.clear();
+ 
+ 		const editorActions = this.groupView.createEditorActions(this.editorActionsDisposables, this.menuIds?.editorActions ?? MenuId.EditorTitle, { useEditorTitleMenu: true });

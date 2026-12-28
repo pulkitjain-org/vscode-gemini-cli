@@ -1,0 +1,16 @@
+diff --git a/src/vs/workbench/browser/layout.ts b/src/vs/workbench/browser/layout.ts
+index c8c2fbadea8e2e3f6abd8882eaac37ae3659c81d..fae56c62b92e29dbcf8a7d898c24b07a9d303bad 100644
+--- a/src/vs/workbench/browser/layout.ts
++++ b/src/vs/workbench/browser/layout.ts
+@@ -2368,7 +2368,10 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
+ 	private setActivityBarHidden(hidden: boolean): void {
+ 		this.stateModel.setRuntimeValue(LayoutStateKeys.ACTIVITYBAR_HIDDEN, hidden);
+ 		this.mainContainer.classList.toggle(LayoutClasses.ACTIVITYBAR_HIDDEN, hidden);
+-		this.workbenchGrid.setViewVisible(this.activityBarPartView, !hidden);
++		// GEMINI-FORK: GeminiCode's Agents mode hides the activity bar before the grid exists; the grid is then built from the state above.
++		if (this.workbenchGrid) {
++			this.workbenchGrid.setViewVisible(this.activityBarPartView, !hidden);
++		}
+ 	}
+ 
+ 	private setBannerHidden(hidden: boolean): void {
