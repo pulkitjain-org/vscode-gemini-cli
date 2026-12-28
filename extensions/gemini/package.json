@@ -2065,8 +2065,8 @@
     "test": "vitest run"
   },
   "bundledCli": {
-    "version": "0.71.1",
-    "integrity": "sha512-FYDTjU+9BFPYKBcFS3vCjJol8pFyV0iHVigUNr2wZqk4vYNFgacGB5ubyrySFGM5jWxCK+1EFdcDJiEQjNomaw=="
+    "version": "0.74.1",
+    "integrity": "sha512-QeBEtT+qh/1nqv+MxV6gGlGNzitJ0X5B2cy77vmAz35vlcwxYYGua1H7KsSn38MUsEceL7IqV7Ok/kgoAb/ZJg=="
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.7.0",
