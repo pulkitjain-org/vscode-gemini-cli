@@ -59,9 +59,9 @@ A thread's chat has a bar back to its project chat and a fork's chat a "Forked f
 
 An agent's browser page can fetch from any site its policy allows; the platform's fetch gives no way to pin a request to the address the policy checked, so a site that redirects elsewhere is checked by its first address only.
 
-### Sessions are never closed
+### Sessions are closed only by gemini-cli 0.73.0 and later
 
-gemini-cli 0.71.1 offers no `session/close`, so a long-lived agent process keeps every session it opened, a few MB each. That includes Enhance prompt's fallback sessions and hidden command sessions. GeminiCode closes sessions as soon as a CLI advertises `sessionCapabilities.close`. Until a CLI does, a process holding eight or more sessions that has served no prompt for half an hour is restarted (`agentService.ts`, `recycleIfIdle`); its chats reopen their sessions by id on their next prompt, and the status bar's menu shows the count and the last such restart.
+Since 0.73.0 the CLI answers `session/close` and advertises `sessionCapabilities.close`, so with the bundled CLI GeminiCode frees every session it leaves, Enhance prompt's fallback sessions and hidden command sessions included. An older CLI, which a user can still point GeminiCode at, keeps every session its process opened, a few MB each. With one, a process holding eight or more sessions that has served no prompt for half an hour is restarted (`agentService.ts`, `recycleIfIdle`); its chats reopen their sessions by id on their next prompt, and the status bar's menu shows the count and the last such restart.
 
 ### Stopping one shell command
 

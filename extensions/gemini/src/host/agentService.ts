@@ -32,7 +32,7 @@ import { extensionChunk } from './lazyFeature';
 import { agentFileAccessPolicy, WorkspaceFileSystem } from './workspaceFileSystem';
 import { withoutContainment } from '../acp/containment';
 
-/** A process holding this many sessions, idle this long, is restarted to free them (`recycleIfIdle`). */
+/** A process that cannot close sessions, holding this many and idle this long, is restarted to free them (`recycleIfIdle`). */
 const recycleSessions = 8;
 const recycleIdleMs = 30 * 60 * 1000;
 const recycleCheckMs = 60 * 1000;
@@ -252,15 +252,19 @@ export class AgentService implements vscode.Disposable {
 	}
 
 	/**
-	 * gemini-cli 0.66 has no `session/close`, so every session a process
-	 * opened (spares, Enhance prompt's, closed chats') stays in it, a few MB
-	 * each (FINDINGS.md, sessions). A process holding `recycleSessions` or
-	 * more that has served no prompt for `recycleIdleMs` is restarted: its
-	 * live chats reopen their sessions by id on their next prompt, as after
-	 * a crash, and the spare is opened again.
+	 * A gemini-cli before 0.73.0 has no `session/close`, so every session a
+	 * process opened (spares, Enhance prompt's, closed chats') stays in it, a
+	 * few MB each (FINDINGS.md, sessions). Such a process holding
+	 * `recycleSessions` or more that has served no prompt for `recycleIdleMs`
+	 * is restarted: its live chats reopen their sessions by id on their next
+	 * prompt, as after a crash, and the spare is opened again. A CLI that
+	 * closes sessions holds only those its chats use, so it is left running.
 	 */
 	private recycleIfIdle(): void {
 		const sessions = this.runtime.sessionCount;
+		if (this.runtime.closesSessions) {
+			return;
+		}
 		if (!this.started || !this.runtime.idle || sessions < recycleSessions || Date.now() - this.idleSince < recycleIdleMs) {
 			return;
 		}

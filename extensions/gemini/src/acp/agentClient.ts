@@ -930,7 +930,7 @@ export class AgentClient {
 		this.replay.received();
 	}
 
-	/** Frees a session the agent keeps in memory, when it can close sessions (gemini-cli 0.64 cannot); never throws. */
+	/** Frees a session the agent keeps in memory, when it can close sessions (gemini-cli 0.73.0 and later); never throws. */
 	private newAdapter(): SessionUpdateAdapter {
 		return new SessionUpdateAdapter(() => this.state.kind === 'ready' ? this.options.explainFileError?.(this.state.savedSessionId) : undefined);
 	}

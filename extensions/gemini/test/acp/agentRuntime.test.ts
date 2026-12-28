@@ -454,6 +454,17 @@ describe('AgentRuntime', () => {
 		expect(a.texts).toEqual([`session:${ids[0]}:/work/a`]);
 	});
 
+	it('says whether the running agent closes sessions', async () => {
+		start({});
+		expect(runtime!.closesSessions).toBe(false);
+		await ready(runtime!);
+		expect(runtime!.closesSessions).toBe(false);
+		runtime!.dispose();
+		start({ initialize: { agentCapabilities: { sessionCapabilities: { close: {} } } } });
+		await ready(runtime!);
+		expect(runtime!.closesSessions).toBe(true);
+	});
+
 	it('closes a spare it replaces when the agent can close sessions', async () => {
 		start({ initialize: { agentCapabilities: { sessionCapabilities: { close: {} } } }, turns: [[{ step: 'closed' }]] });
 		await ready(runtime!);
