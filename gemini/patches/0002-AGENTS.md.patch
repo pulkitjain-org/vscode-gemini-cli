@@ -1,8 +1,8 @@
 diff --git a/AGENTS.md b/AGENTS.md
-index 60e93c4cc64a5034f05693dffe83739d29e6f4ce..3cd9e81b2d50188b65efa20a0ec09ee3fb901612 100644
+index 60e93c4cc64a5034f05693dffe83739d29e6f4ce..56912d211139c6513e0933aab1f2e93640136874 100644
 --- a/AGENTS.md
 +++ b/AGENTS.md
-@@ -1,3 +1,60 @@
+@@ -1,3 +1,61 @@
 +# GeminiCode fork
 +
 +This repository is GeminiCode, a fork of VS Code with the Gemini CLI built in. Before changing anything, read [gemini/README.md](gemini/README.md) and the [design rules](gemini/docs/ARCHITECTURE.md#design-rules). In short:
@@ -30,6 +30,7 @@ index 60e93c4cc64a5034f05693dffe83739d29e6f4ce..3cd9e81b2d50188b65efa20a0ec09ee3
 +- **Author and committer are the repository owner, `er.pulkit@gmail.com`.** Commit with the git identity already configured (`git config user.name` and `user.email`). Never pass `--author`, never set `GIT_AUTHOR_*` or `GIT_COMMITTER_*`, and never commit as an AI tool, a bot or a `noreply` address.
 +- **No AI attribution anywhere.** Commit messages, pull request titles and descriptions, review comments, code comments and checked-in docs never name an AI tool or model, and never carry its trailer or footer. That includes `Co-Authored-By:` lines for a tool, `Claude-Session:` or other session links, and "Generated with ..." lines. Write the way a developer on the team would: what changed and why, nothing about how it was written.
 +- **Every new branch starts with `task/`, `feature/` or `bugfix/`**, followed by what the work is, such as `bugfix/home-comment-tabs` or `feature/jira-rich-comments`. New sessions get `task/` by default. Before the first push, rename the branch to `feature/` or `bugfix/` when that fits better: `git branch -m feature/<name>`. Never use a tool's name (`claude/`, `copilot/`, `codex/`). Branches that already exist on GitHub keep their names.
++- **Pull requests go to `pulkitjain-org/vscode-gemini-cli`** (https://github.com/pulkitjain-org/vscode-gemini-cli), against its `main`, unless the request names another repository. Never open one against upstream (`microsoft/vscode`) or any other fork: pass `--repo pulkitjain-org/vscode-gemini-cli` to `gh pr create`.
 +- **Check before every push.** This must print nothing and succeed:
 +
 +  ```sh
