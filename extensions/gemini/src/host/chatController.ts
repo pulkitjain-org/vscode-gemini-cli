@@ -141,7 +141,8 @@ export class ChatController implements vscode.Disposable {
 	private readonly usage: ChatUsage;
 	private readonly attachments: ChatAttachments;
 	private readonly sharedPage: SharedPageChip;
-	private readonly sideLinks: SideLinksColumn;
+	/** The side column; the agent's Side Chat page refreshes it when it opens or closes. */
+	readonly sideLinks: SideLinksColumn;
 	private readonly settings: ChatSettings;
 	private readonly enhance: ChatEnhance;
 	private readonly commands: ChatCommands;
@@ -149,7 +150,8 @@ export class ChatController implements vscode.Disposable {
 	private readonly checkpoints: ChatCheckpoints;
 	private readonly compacting: ChatCompact;
 	private readonly forks: ChatFork;
-	private readonly side: ChatSide;
+	/** Side questions: `/btw`'s panel, and what the agent's Side Chat page asks through. */
+	readonly side: ChatSide;
 	private readonly project: ChatProjectView;
 	private readonly runs: ChatRun;
 	/** Plan mode's plan and Approve Plan. */
@@ -217,7 +219,7 @@ export class ChatController implements vscode.Disposable {
 			isBusy,
 			title: () => options.title?.() ?? '',
 		}, post);
-		this.side = new ChatSide(options, this.transcript, isBusy, post);
+		this.side = new ChatSide(options, this.transcript, isBusy, post, message => this.forks.onMessage({ type: 'requestFork', message }));
 		this.project = new ChatProjectView(options, isViewReady, post);
 		this.runs = new ChatRun(options, isAttached, post, attachments => void this.addAttachments(attachments),
 			() => this.transcript.items.flatMap(item => item.kind === 'agent' || item.kind === 'user' ? [item.text] : []));

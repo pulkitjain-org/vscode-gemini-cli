@@ -101,6 +101,8 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	'media/projectSettings.js': 13_000,
 	// The side question panel (/btw), about 4 KB, loaded the first time a side question is asked.
 	'media/sideChat.js': 5_000,
+	// An agent's Side Chat page: its thread, the Earlier list and the message box, about 7 KB; its Markdown comes from draftMarkdown.js.
+	'media/sideChatPage.js': 8_000,
 	// Debug mode's bar and its reproduce, verify, rounds and clean-up cards, about 5 KB, loaded the first time a chat enters Debug mode.
 	'media/debugCard.js': 7_000,
 	// Debug mode's Evidence page, about 11 KB: its table and filters, about 4 KB, and the themed select menus with the menu class.
@@ -141,6 +143,7 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// shares (worktrees.ts), wider redaction (redact.ts), and the marks and sweeps that keep copies from being lost or
 	// left (copyBusy.ts, setupLeftovers.ts, verifyScratch.ts). The contained agent's turn guard (gitGuard.ts, about 5 KB
 	// with its messages) went to dist/onDemand.js. The budget went up by 14 KB for the rest.
+	// How a side question is answered moved to dist/onDemand.js, about 2.3 KB: about 987.6 KB.
 	'dist/extension.js': 990_000,
 	// The agent's connection with the ACP SDK and zod (English messages only), and the benchmark's own ACP client,
 	// about 254 KB (src/connection.ts), loaded when the first agent process starts, seconds after activation.
@@ -161,7 +164,9 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// took it to about 160.3 KB. The team tools' table (teamTools.ts), about 9 KB, which only its server's name was
 	// needed from, is left out: about 153 KB. Make It Yours (appearance.ts), about 10 KB, moved here from
 	// dist/extension.js, which was at its budget: about 165 KB.
-	'dist/pages.js': 172_000,
+	// An agent's Side Chat page (sideChatPage.ts, sideChats.ts), about 7 KB with its strings, loaded the first time one
+	// opens: about 177 KB. The budget went up by 7 KB for it.
+	'dist/pages.js': 179_000,
 	// Confluence, about 27 KB, loaded the first time an agent or a page uses it (src/confluence.ts): its client, the
 	// agents' calls, the drafts and the Review Page's host, with publishing only the changes kept (draftReview.ts,
 	// blockMerge.ts) and the page's localized strings.
@@ -196,7 +201,10 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// first contained agent; Clean Up's second reading and the other windows' in-use marks, the checks' detached checkout
 	// and this bundle's copy of the git helpers they use added about 5.8 KB more. The budget went up by 8 KB for them.
 	// The merge request panel moved here from the extension's own bundle, about 8 KB: about 224 KB.
-	'dist/onDemand.js': 228_000,
+	// How a side question is answered (chat/sideAnswer.ts with sideChat.ts' prompt and the workers' progress lines), about
+	// 4 KB, moved here from the extension's own bundle, which was 105 bytes from its budget, and loads with the first
+	// side question: about 231 KB. The budget went up by 4 KB for it.
+	'dist/onDemand.js': 232_000,
 	// An agent's finished work, about 72 KB, loaded the first time it is previewed, taken, merged or checked
 	// (src/agentWork.ts): agentTries.ts, agentMerge.ts and agentVerify.ts with worktreeApply.ts, tryState.ts, verifyRun.ts
 	// and its own copies of the git helpers they share with dist/onDemand.js, about 15 KB. It moved out of

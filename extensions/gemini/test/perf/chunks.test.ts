@@ -21,13 +21,13 @@ const root = path.join(__dirname, '..', '..');
 
 /** The modules each chunk exists to keep out of the extension bundle. */
 const moved: Readonly<Record<string, readonly string[]>> = {
-	'src/pages.ts': ['src/host/indexPage.ts', 'src/host/settingsPage.ts', 'src/host/connectionsPage.ts', 'src/host/siteConnections.ts', 'src/host/planReviewPage.ts', 'src/acp/planReview.ts', 'src/acp/planReviewStore.ts', 'src/host/teamFlowPanel.ts', 'src/host/agentFilesPage.ts', 'src/acp/agentFiles.ts', 'src/host/appearance.ts'],
+	'src/pages.ts': ['src/host/indexPage.ts', 'src/host/settingsPage.ts', 'src/host/connectionsPage.ts', 'src/host/siteConnections.ts', 'src/host/planReviewPage.ts', 'src/acp/planReview.ts', 'src/acp/planReviewStore.ts', 'src/host/teamFlowPanel.ts', 'src/host/agentFilesPage.ts', 'src/acp/agentFiles.ts', 'src/host/sideChatPage.ts', 'src/host/appearance.ts'],
 	'src/confluence.ts': ['src/host/confluenceFeature.ts', 'src/host/confluenceReviewPage.ts', 'src/acp/confluence.ts', 'src/acp/confluenceDrafts.ts', 'src/acp/blockMerge.ts', 'src/acp/draftReview.ts'],
 	'src/connection.ts': ['src/acp/agentConnection.ts'],
 	'src/debug.ts': ['src/host/debug/debugFeature.ts', 'src/host/debug/debugMode.ts', 'src/host/debug/debugBridge.ts', 'src/host/debug/debugEditor.ts', 'src/host/debug/evidencePage.ts', 'src/host/debug/debugStrings.ts', 'src/acp/debug/debugBridgeLogic.ts', 'src/acp/debug/debugMcp.ts', 'src/acp/debug/debugState.ts', 'src/acp/debug/evidenceStore.ts', 'src/acp/debug/ingest.ts', 'src/acp/debug/logTail.ts', 'src/acp/debug/debugRecord.ts', 'src/acp/debug/templates.ts', 'src/acp/debug/regions.ts'],
 	'src/agentWork.ts': ['src/host/agents/agentRun.ts', 'src/host/agents/agentRunView.ts', 'src/host/agents/agentRemoval.ts', 'src/host/agents/agentMerge.ts', 'src/host/agents/agentTries.ts', 'src/host/agents/agentVerify.ts', 'src/acp/verifyRun.ts', 'src/acp/worktreeApply.ts', 'src/acp/tryState.ts'],
 	'src/review.ts': ['src/host/reviewSession.ts'],
-	'src/onDemand.ts': ['src/host/teamFlows.ts', 'src/acp/checksBranch.ts', 'src/host/auditPage.ts', 'src/host/benchmarkCommand.ts', 'src/host/designSystemSync.ts', 'src/host/editorToolsHost.ts', 'src/host/traceRecorder.ts', 'src/host/reviewClone.ts', 'src/acp/cloneSearch.ts', 'src/host/chat/projectStrings.ts', 'src/host/assigneePicker.ts', 'src/host/checkAgent.ts', 'src/acp/cli/contract.ts', 'src/acp/sessionReplay.ts'],
+	'src/onDemand.ts': ['src/host/teamFlows.ts', 'src/acp/checksBranch.ts', 'src/host/auditPage.ts', 'src/host/benchmarkCommand.ts', 'src/host/designSystemSync.ts', 'src/host/editorToolsHost.ts', 'src/host/traceRecorder.ts', 'src/host/reviewClone.ts', 'src/acp/cloneSearch.ts', 'src/host/chat/projectStrings.ts', 'src/host/assigneePicker.ts', 'src/host/checkAgent.ts', 'src/acp/cli/contract.ts', 'src/acp/sessionReplay.ts', 'src/host/chat/sideAnswer.ts'],
 };
 
 interface Built {

@@ -188,7 +188,7 @@ In a project's thread, notes from the coordinator wait in the same place, as **F
 
 ## Side questions
 
-To ask about the conversation without stopping the agent, type `/btw` and your question, such as `/btw why did it add axios?`, or press <kbd>⌥⌘;</kbd> (<kbd>Ctrl+Alt+;</kbd> on Windows and Linux) to open the side panel above the message box. **Side Chat**, the last link in the column beside an agent's chat, opens the same panel.
+To ask about the conversation without stopping the agent, type `/btw` and your question, such as `/btw why did it add axios?`, or press <kbd>⌥⌘;</kbd> (<kbd>Ctrl+Alt+;</kbd> on Windows and Linux) to open the side panel above the message box. For questions you want to keep, open the [Side Chat](#side-chat) beside the chat instead.
 
 A fast model answers from the chat as it stands, in a second or two, while the agent keeps working. The question and its answer never enter the agent's conversation, so they don't slow its later steps or change what it does. The answer sees your messages, Gemini's replies, plans and tool calls, with long tool outputs cut short. It has no tools of its own, so it says when the chat doesn't hold the answer.
 
@@ -197,6 +197,7 @@ Under an answer:
 - **Send to Agent** puts the question and the answer in the message box, for you to edit and send as a steering message.
 - **Fork into Agent** opens Fork Agent with the question as the fork's first message, for a question that needs files read or commands run.
 - **Copy** copies the answer.
+- **Open in Side Chat** continues the question in the agent's [Side Chat](#side-chat), where it is kept. A project's coordinator chat has no Side Chat, so it doesn't offer this.
 
 Earlier side questions stay in the panel until the chat closes. <kbd>⇧←</kbd> and <kbd>⇧→</kbd> step through them, and later questions can build on them. Side questions use the quick requests' model (`gemini.inlineEdit.model`). If your sign-in can't make quick requests, a session of their own on the Gemini CLI answers instead.
 
@@ -210,6 +211,17 @@ For a broad question about the code, such as "where are auth tokens read, stored
 4. A report answers the question, with each finding's `path:line`. Findings the rereading confirmed are marked verified, and ones it disproved are left out.
 
 The panel shows each part as it is read. **Stop** ends every worker and reports what was done so far. The report is the answer, so **Send to Agent**, **Fork into Agent** and **Copy** work on it as on any side answer, and later side questions can build on it. It is slower than an answer from the chat and uses more of your quota. A project's coordinator chat doesn't offer it, since the project's threads do the reading there.
+
+### Side Chat
+
+**Side Chat**, the last link in the column beside an agent's chat, opens a page beside the chat for side questions you want to keep. It answers the same way as `/btw`, with the same **Read the code too**, and the agent keeps working.
+
+- Questions and answers stay on the page as one thread, and each question sees the ones before it.
+- **New Side Chat** (the + in the page's heading) starts another thread. **Earlier Side Chats** (the clock beside it) lists the agent's threads, newest first, to open or delete. An agent keeps its 20 newest threads, and each thread its 50 newest questions.
+- Under each answer are **Send to Agent**, **Fork into Agent** and **Copy**, as in the panel. A question that fails says why, with **Try Again**.
+- The threads are kept with the agent in this workspace and removed with it. Closing the page or restarting GeminiCode keeps them.
+
+While the page is open, the **Side Chat** link is highlighted. **Close Side Chat** (the × in the page's heading) closes it, as closing its tab does; the threads stay.
 
 ## Replies
 

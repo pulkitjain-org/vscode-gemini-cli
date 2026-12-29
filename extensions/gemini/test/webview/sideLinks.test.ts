@@ -5,8 +5,8 @@
 
 // @vitest-environment happy-dom
 
-// The side column of an agent's chat: its links in order, and Side Chat,
-// which opens the view's own side question panel and asks the host for nothing.
+// The side column of an agent's chat: its links in order, each opened through
+// the host, and Side Chat marked while its page is open beside the chat.
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { HTMLButtonElement } from 'happy-dom';
@@ -27,11 +27,21 @@ describe('the side column', () => {
 		expect(links().map(link => link.getAttribute('aria-label'))).toEqual(['Changes', 'Browser', 'Terminal', 'Files', 'Side Chat']);
 	});
 
-	it('opens a link of the agent\'s through the host, and Side Chat in the view', () => {
+	it('opens each link through the host', () => {
 		const before = posted.length;
 		const [, , , files, sideChat] = links();
 		files.click();
 		sideChat.click();
-		expect(posted.slice(before)).toEqual([{ type: 'openSideLink', link: 'files' }]);
+		expect(posted.slice(before)).toEqual([{ type: 'openSideLink', link: 'files' }, { type: 'openSideLink', link: 'sideChat' }]);
+	});
+
+	it('marks Side Chat while its page is open', () => {
+		const sideChat = links()[4];
+		const marks = () => [sideChat.classList.contains('current'), sideChat.getAttribute('aria-pressed')];
+		const closed = marks();
+		sendToPage({ type: 'sideLinks', links: { place: 'shop', added: 3, removed: 1, sideChat: true } });
+		const open = marks();
+		sendToPage({ type: 'sideLinks', links: { place: 'shop', added: 3, removed: 1 } });
+		expect({ closed, open, after: marks() }).toEqual({ closed: [false, 'false'], open: [true, 'true'], after: [false, 'false'] });
 	});
 });

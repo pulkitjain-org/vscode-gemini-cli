@@ -22,6 +22,8 @@ export { checkAgent } from './host/checkAgent';
 export { DesignSystemSync } from './host/designSystemSync';
 export { EditorToolsHost } from './host/editorToolsHost';
 export { ResearchRun } from './acp/research';
+// How a side question is answered, for /btw's panel and the Side Chat page: loaded with the first one.
+export { sideAnswer } from './host/chat/sideAnswer';
 export { crawl } from './acp/docs/crawler';
 export { designSystemNoteFor } from './acp/designSystem';
 export { figmaDesignSystem } from './acp/designTokens';

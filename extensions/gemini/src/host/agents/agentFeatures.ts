@@ -25,6 +25,8 @@ import { agentColumn } from '../editorPlacement';
 import { extensionChunk } from '../lazyFeature';
 import type { Projects } from '../projects';
 import type { AgentFilesPages } from '../agentFilesPage';
+import type { SideChatPages } from '../sideChatPage';
+import { sideChatsKey } from '../../acp/sideChats';
 import type { PlanReviews } from '../planReviewPage';
 import type { AgentMerge } from './agentMerge';
 import type { AgentTries } from './agentTries';
@@ -82,6 +84,7 @@ export class AgentFeatures {
 	private readonly pages = extensionChunk<typeof import('../../pages')>('pages');
 	private planReviewsLoaded: PlanReviews | undefined;
 	private agentFilesLoaded: AgentFilesPages | undefined;
+	private sideChatsLoaded: SideChatPages | undefined;
 	/** What Verify knows of each agent; what runs the checks loads from dist/agentWork.js the first time they run. */
 	readonly verifyState = new AgentVerifyState();
 	private verifyLoaded: AgentVerify | undefined;
@@ -120,6 +123,36 @@ export class AgentFeatures {
 			this.host.disposables.push(this.agentFilesLoaded);
 		}
 		return this.agentFilesLoaded;
+	}
+
+	/** The agents' Side Chat pages, when loaded. */
+	get loadedSideChats(): SideChatPages | undefined {
+		return this.sideChatsLoaded;
+	}
+
+	/** The agents' Side Chat pages, from dist/pages.js the first time one opens. */
+	get sideChats(): SideChatPages {
+		if (!this.sideChatsLoaded) {
+			this.sideChatsLoaded = new (this.pages().SideChatPages)({
+				extensionUri: this.host.context.extensionUri,
+				state: this.host.context.workspaceState,
+				column: async id => {
+					const live = this.host.live.get(id);
+					return live ? agentColumn(id, live.panel) : vscode.ViewColumn.Active;
+				},
+				chat: id => this.host.live.get(id)?.controller.side,
+				showChat: id => void this.host.view.open(id),
+				changed: id => this.host.live.get(id)?.controller.sideLinks.refresh(),
+			});
+			this.host.disposables.push(this.sideChatsLoaded);
+		}
+		return this.sideChatsLoaded;
+	}
+
+	/** Closes agent `id`'s Side Chat page and forgets its side chats, when the agent goes. */
+	forgetSideChats(id: string): void {
+		this.sideChatsLoaded?.close(id);
+		void this.host.context.workspaceState.update(sideChatsKey(id), undefined);
 	}
 
 	get planReviews(): PlanReviews {

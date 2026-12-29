@@ -212,16 +212,9 @@ export interface SideStrings {
 	/** The Read the code too switch: workers read the folder before answering. */
 	readonly readCode: string;
 	readonly readCodeTip: string;
-	/** The progress a code-reading answer shows while the workers read. */
-	readonly research: {
-		readonly readOnly: string;
-		readonly states: Readonly<Record<'planning' | 'reading' | 'verifying' | 'merging' | 'done' | 'stopped' | 'failed', string>>;
-		readonly slice: Readonly<Record<'queued' | 'reading' | 'done' | 'failed', string>>;
-		/** `{0}` files read so far. */
-		readonly reading: string;
-		/** `{0}` findings. */
-		readonly findings: string;
-	};
+	/** On the panel of a chat with a side column: continues the question in the agent's Side Chat page. */
+	readonly openPage: string;
+	readonly openPageTip: string;
 }
 
 /** The reaction button, quick reactions, chips and picker. */

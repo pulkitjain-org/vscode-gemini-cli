@@ -4,15 +4,14 @@
  *--------------------------------------------------------------------------------------------*/
 
 // The side column of an agent's or thread's chat, in the margin right of the
-// centred transcript: where the agent works, links to its Changes (with the
-// lines added and removed), Browser, Terminal and Files, and Side Chat, which
-// opens the side question panel as /btw does. It never moves the chat; a narrow view shows the links as icons, and one too narrow for
-// those hides them (chat.css).
+// centred transcript: where the agent works, and links to its Changes (with
+// the lines added and removed), Browser, Terminal, Files and Side Chat, which
+// is marked while its page is open. It never moves the chat; a narrow view
+// shows the links as icons, and one too narrow for those hides them (chat.css).
 
 import type { SideLink, ViewSideLinks } from '../src/host/chatProtocol';
 import { format } from './chatLogic';
 import { button, el, setTip } from './dom';
-import { onSide } from './sideChatLoader';
 import { strings, ui, vscode } from './view';
 
 const column = ui.sideLinks;
@@ -27,15 +26,8 @@ function link(name: SideLink, iconName: string, label: string, tip: string): HTM
 	return node;
 }
 
-/** Opens the side question panel in this view, empty; the host is not asked, since the panel is the view's own. */
-function sideChat(): HTMLButtonElement {
-	const node = button('side-link side-chat-link', strings.sideChat, () => onSide({ type: 'side', id: 0, state: 'open' }), 'comment');
-	node.setAttribute('aria-label', strings.sideChat);
-	setTip(node, strings.sideChatTip);
-	return node;
-}
-
 const changes = link('changes', 'diff-multiple', strings.sideChanges, strings.sideChanges);
+const sideChat = link('sideChat', 'comment', strings.sideChat, strings.sideChatTip);
 const counts = el('span', 'side-counts');
 counts.append(added, removed);
 changes.append(counts);
@@ -46,7 +38,7 @@ column.append(
 	link('browser', 'globe', strings.sideBrowser, strings.sideBrowserTip),
 	link('terminal', 'terminal', strings.sideTerminal, strings.sideTerminalTip),
 	link('files', 'files', strings.sideFiles, strings.sideFilesTip),
-	sideChat(),
+	sideChat,
 );
 
 /** Shows the column for `links`, or hides it (a project's chat has none). */
@@ -62,4 +54,6 @@ export function setSideLinks(links: ViewSideLinks | undefined): void {
 	removed.textContent = `\u2212${links.removed}`;
 	counts.hidden = !links.added && !links.removed;
 	setTip(changes, format(strings.sideChangesTip, String(links.added), String(links.removed)));
+	sideChat.classList.toggle('current', !!links.sideChat);
+	sideChat.setAttribute('aria-pressed', String(!!links.sideChat));
 }

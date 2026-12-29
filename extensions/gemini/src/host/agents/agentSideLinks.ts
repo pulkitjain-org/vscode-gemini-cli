@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 // An agent's side column beside its chat: the links to its changes, page,
-// terminal and files, Open Terminal (one terminal per repository of a
+// terminal, files and side chat, Open Terminal (one terminal per repository of a
 // thread), and Run on the agent's replies in its own terminals.
 
 import * as path from 'node:path';
@@ -16,6 +16,7 @@ import { agentColumn } from '../editorPlacement';
 import type { AgentsView } from '../agentsView';
 import type { AgentFeatures } from './agentFeatures';
 import type { SideLink } from '../chatProtocol';
+import type { SideExchange } from '../../acp/sideChat';
 
 /** What the side column's links reach into the Agents pane for. */
 export interface AgentSideLinksHost {
@@ -27,7 +28,7 @@ export interface AgentSideLinksHost {
 	/** The pane's own surface: its browser (set by activate, so read when a link is opened), and opening an agent's tab or changes. */
 	readonly view: Pick<AgentsView, 'browser' | 'open' | 'openChanges'>;
 	/** The agents' Files pages, from dist/pages.js once first needed. */
-	readonly features: Pick<AgentFeatures, 'agentFiles'>;
+	readonly features: Pick<AgentFeatures, 'agentFiles' | 'sideChats' | 'loadedSideChats'>;
 }
 
 export class AgentSideLinks {
@@ -61,8 +62,8 @@ export class AgentSideLinks {
 	}
 
 	/** Open Terminal: the agent's terminal in its folder, or in each of a thread's repositories. */
-	/** A link in an agent's side column: its changes, page, terminal or files, beside its chat. */
-	openSideLink(id: string, link: SideLink): void {
+	/** A link in an agent's side column: its changes, page, terminal, files or side chat, beside its chat. */
+	openSideLink(id: string, link: SideLink, exchange?: SideExchange): void {
 		switch (link) {
 			case 'changes':
 				void this.host.view.openChanges(id);
@@ -76,7 +77,15 @@ export class AgentSideLinks {
 			case 'files':
 				void this.openFiles(id);
 				break;
+			case 'sideChat':
+				void this.host.features.sideChats.open(id, exchange);
+				break;
 		}
+	}
+
+	/** Whether the agent's Side Chat page is open, which its link shows. */
+	sideChatOpen(id: string): boolean {
+		return !!this.host.features.loadedSideChats?.isOpen(id);
 	}
 
 	/** The Files link: the agent's Files page, in its side group. */

@@ -19,6 +19,7 @@ import type { AgentStatus } from '../../acp/status';
 import type { OtherAgentChanges, TranscriptItem } from '../../acp/chatTranscript';
 import type { ConversationEntry, MessageRecord } from '../../acp/cliSessions';
 import type { FinishedCommand, RunPlace } from '../../acp/runCommands';
+import type { SideExchange } from '../../acp/sideChat';
 import type { RunOutcome } from '../agentTerminals';
 import type { ForkAction, ForkRequest, NewThread, ProjectSettingsAction, ProjectSettingsSave, SideLink, ThreadAction, ViewContextBreakdown, ViewSideLinks } from '../chatProtocol';
 import type { TryChoice } from '../panelProtocol';
@@ -110,7 +111,7 @@ export interface ChatControllerOptions {
 	readonly project?: ChatProject;
 	/** A project thread's chat: names its project, and opens the project chat. */
 	readonly parentProject?: { name(): string; open(): void };
-	/** The side column's links (Changes, Browser, Terminal, Files); unset in chats without one, such as a project's. */
+	/** The side column's links (Changes, Browser, Terminal, Files, Side Chat); unset in chats without one, such as a project's. */
 	readonly sideLinks?: ChatSideLinks;
 	/** The page the user shared with this agent in the GeminiCode browser; unset in chats that never have one. */
 	readonly sharedPage?: ChatSharedPage;
@@ -160,9 +161,10 @@ export interface ChatControllerOptions {
 /** What the side column shows and opens. */
 export interface ChatSideLinks {
 	view(): ViewSideLinks;
-	/** Fires when the totals change. */
+	/** Fires when the totals change, or the Side Chat page opens or closes. */
 	onDidChange(listener: () => void): { dispose(): void };
-	open(link: SideLink): void;
+	/** `exchange`: a side question already answered, for the Side Chat page to continue. */
+	open(link: SideLink, exchange?: SideExchange): void;
 }
 
 /** A definition the workspace index found, for the @ picker. */
