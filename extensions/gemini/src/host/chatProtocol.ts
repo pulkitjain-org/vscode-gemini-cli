@@ -25,9 +25,9 @@ import type { DebugAction, DebugBarView } from './debug/debugProtocol';
  * Bumped when the messages change, so the host can tell when the webview
  * bundle in media/ is older than the extension (a stale development build).
  */
-export const chatProtocolVersion = 60;
+export const chatProtocolVersion = 61;
 /** The hash of the messages below (sourceHash.ts); test/acp/chatProtocolHash.test.ts fails when they change without a bump, and names the new value. */
-export const chatProtocolHash = '0c4a151a46b2';
+export const chatProtocolHash = '339d071466c5';
 
 /** Commands the status line may offer; the host runs only these. */
 export const statusCommands = ['gemini.restartAgent', 'gemini.signIn', 'gemini.completeSetupInTerminal', 'gemini.setProjectId', 'gemini.showLog', 'gemini.agents.openTerminal', 'gemini.designSystem.sync'] as const;
@@ -355,7 +355,7 @@ export type FromWebview =
 	/** The user picked one of a permission request's options. */
 	| { readonly type: 'permission'; readonly id: string; readonly optionId: string }
 	/** Retry or Continue on a failed or cut-short turn's notice (`itemId`). */
-	| { readonly type: 'noticeAction'; readonly itemId: string; readonly action: 'retry' | 'continue' | 'newSession' | 'fixErrors' }
+	| { readonly type: 'noticeAction'; readonly itemId: string; readonly action: 'retry' | 'continue' | 'newSession' | 'fixErrors' | 'resumeAtReset' | 'cancelResume' }
 	/** Show All on a long tool output: the host answers with `output`. */
 	| { readonly type: 'showOutput'; readonly itemId: string; readonly part: number }
 	/** Show Its Changes on an edit another agent is changing the file too: opens that agent's changes. */

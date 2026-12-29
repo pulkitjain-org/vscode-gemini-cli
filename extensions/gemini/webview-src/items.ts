@@ -64,7 +64,7 @@ export function render(item: TranscriptItem, toggleToolCall: ToggleToolCall): HT
 		case 'other':
 			return renderNotice(format(strings.unknownUpdate, item.type), 'info');
 		case 'notice':
-			return item.actions?.length ? renderActionNotice(item.text, item.severity, item.actions, item.id) : renderNotice(item.text, item.severity, item.retry ? item.id : undefined);
+			return item.actions?.length ? renderActionNotice(item.text, item.severity, item.actions, item.id, item.note) : renderNotice(item.text, item.severity, item.retry ? item.id : undefined);
 		case 'cutOff':
 			return renderCutOff(item);
 		case 'compact':
@@ -726,8 +726,15 @@ export function renderNotice(text: string, severity: 'info' | 'error', retryId?:
  * primary button, Show Log a link. Retry and Continue ask the host, which
  * checks the notice still offers them; the rest act here or run a command.
  */
-function renderActionNotice(text: string, severity: 'info' | 'error', actions: readonly NoticeAction[], itemId: string): HTMLElement {
-	return actionNotice(`notice ${severity} has-actions`, severity === 'error' ? 'error' : 'info', text, actions, true, itemId);
+function renderActionNotice(text: string, severity: 'info' | 'error', actions: readonly NoticeAction[], itemId: string, note?: string): HTMLElement {
+	const node = actionNotice(`notice ${severity} has-actions`, severity === 'error' ? 'error' : 'info', text, actions, true, itemId);
+	if (note) {
+		// What the notice waits for, under its text and above its buttons.
+		const line = el('div', 'notice-note', note);
+		line.setAttribute('role', 'status');
+		node.querySelector('.notice-line')?.after(line);
+	}
+	return node;
 }
 
 /** The stall notice, shown at the end of the running turn (transcript.ts): Stop and Show Log. */
@@ -760,6 +767,8 @@ function runNoticeAction(action: NoticeAction, itemId: string | undefined): void
 		case 'continue':
 		case 'newSession':
 		case 'fixErrors':
+		case 'resumeAtReset':
+		case 'cancelResume':
 			if (itemId) {
 				vscode.postMessage({ type: 'noticeAction', itemId, action });
 			}

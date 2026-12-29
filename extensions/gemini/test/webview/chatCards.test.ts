@@ -66,6 +66,24 @@ beforeEach(() => {
 	posted.length = 0;
 });
 
+describe('a quota notice', () => {
+	it('offers Resume at Reset first, and while it waits says until when and offers Cancel Resume; both ask the host', () => {
+		const notice = { id: 'n1', kind: 'notice' as const, severity: 'error' as const, text: 'Quota used up for gemini-3-pro. It resets at 3:00 PM.' };
+		reset([prompt, { ...notice, actions: ['resumeAtReset', 'retry', 'switchModel'] }]);
+		const offered = { buttons: buttons(only('.notice.has-actions')).map(node => [node.textContent, node.className]), note: document.querySelectorAll('.notice-note').length };
+		byText(only('.notice.has-actions'), 'Resume at Reset').click();
+		const asked = posted.filter(message => message.type === 'noticeAction');
+		reset([prompt, { ...notice, actions: ['cancelResume', 'retry', 'switchModel'], note: 'Sends your message again at 3:00 PM, while this window stays open.' }]);
+		const waiting = { buttons: buttons(only('.notice.has-actions')).map(node => node.textContent), note: only('.notice-note').textContent };
+		byText(only('.notice.has-actions'), 'Cancel Resume').click();
+		expect({ offered, waiting, posted: [...asked, ...posted.filter(message => message.type === 'noticeAction')] }).toEqual({
+			offered: { buttons: [['Resume at Reset', 'primary'], ['Retry', 'secondary'], ['Switch Model…', 'secondary']], note: 0 },
+			waiting: { buttons: ['Cancel Resume', 'Retry', 'Switch Model…'], note: 'Sends your message again at 3:00 PM, while this window stays open.' },
+			posted: [{ type: 'noticeAction', itemId: 'n1', action: 'resumeAtReset' }, { type: 'noticeAction', itemId: 'n1', action: 'cancelResume' }],
+		});
+	});
+});
+
 describe('a failed turn\'s notice', () => {
 	it('offers its ways out: Retry and Continue ask the host, Sign In and Show Log run commands', () => {
 		reset([prompt, { id: 'n1', kind: 'notice', severity: 'error', text: 'Quota used up for gemini-3.8-flash.', actions: ['retry', 'switchModel', 'signIn', 'showLog'] }, { id: 'n2', kind: 'notice', severity: 'info', text: 'The turn reached the request limit.', actions: ['continue'] }]);

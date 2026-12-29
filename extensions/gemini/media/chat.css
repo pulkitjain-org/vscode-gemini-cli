@@ -1632,6 +1632,12 @@ body.vscode-high-contrast-light {
 	align-items: flex-start;
 }
 
+.notice-note {
+	margin: 4px 0 0 24px;
+	color: var(--gemini-muted);
+	font-size: var(--gc-text-sm);
+}
+
 .notice.error .notice-line > .codicon {
 	color: var(--gemini-error);
 }

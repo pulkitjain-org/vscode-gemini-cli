@@ -220,6 +220,34 @@ describe('ChatTranscript notice actions', () => {
 	});
 });
 
+describe('ChatTranscript, a notice that waits', () => {
+	it('swaps Resume at Reset for Cancel Resume with a note and back, rewords a notice only while it offers what was asked, and drops the wait when the next turn starts', () => {
+		const transcript = new ChatTranscript();
+		transcript.addNotice('Quota used up.', 'error', ['retry', 'switchModel']);
+		const id = transcript.items[0].id;
+		const notice = () => transcript.items.flatMap(item => item.kind === 'notice' ? [{ text: item.text, actions: item.actions, note: item.note }] : [])[0];
+		const steps = [
+			[transcript.setNoticeWaiting(id, 'Sends again at 3:00 PM.'), notice()],
+			[transcript.updateNotice(id, 'retry', 'Quota used up. It resets at 3:00 PM.', ['resumeAtReset', 'retry', 'switchModel']), notice()],
+			[transcript.setNoticeWaiting(id, 'Sends again at 3:00 PM.'), notice()],
+			[transcript.setNoticeWaiting(id, 'Sends again at 4:00 PM.'), notice()],
+			[transcript.setNoticeWaiting(id, undefined), notice()],
+			[transcript.setNoticeWaiting(id, 'Sends again at 3:00 PM.'), (transcript.clearNoticeActions(), notice())],
+			[transcript.updateNotice(id, 'retry', 'Other words.', ['retry']), transcript.setNoticeWaiting(id, undefined), notice()],
+		];
+		const known = 'Quota used up. It resets at 3:00 PM.';
+		expect(steps).toEqual([
+			[false, { text: 'Quota used up.', actions: ['retry', 'switchModel'], note: undefined }],
+			[true, { text: known, actions: ['resumeAtReset', 'retry', 'switchModel'], note: undefined }],
+			[true, { text: known, actions: ['cancelResume', 'retry', 'switchModel'], note: 'Sends again at 3:00 PM.' }],
+			[false, { text: known, actions: ['cancelResume', 'retry', 'switchModel'], note: 'Sends again at 3:00 PM.' }],
+			[true, { text: known, actions: ['resumeAtReset', 'retry', 'switchModel'], note: undefined }],
+			[true, { text: known, actions: undefined, note: undefined }],
+			[false, false, { text: known, actions: undefined, note: undefined }],
+		]);
+	});
+});
+
 describe('ChatTranscript tool outputs', () => {
 	const lines = (count: number) => Array.from({ length: count }, (_, i) => `line ${i + 1}`).join('\n');
 	const call = (text: string, status: 'in_progress' | 'completed' = 'completed') => ({ kind: 'toolCall' as const, call: { id: 't1', title: 'git log', kind: 'execute' as const, status, locations: [], content: [{ type: 'content' as const, content: { type: 'text' as const, text } }] } });

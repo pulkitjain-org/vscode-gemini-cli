@@ -162,6 +162,8 @@ export function chatHtml(webview: vscode.Webview, mediaUri: vscode.Uri, project:
 			stop: vscode.l10n.t("Stop"),
 			newSession: vscode.l10n.t("Continue in a New Session"),
 			fixErrors: vscode.l10n.t("Fix"),
+			resumeAtReset: vscode.l10n.t("Resume at Reset"),
+			cancelResume: vscode.l10n.t("Cancel Resume"),
 		},
 		outputHidden: vscode.l10n.t("{0} lines hidden"),
 		outputShowAll: vscode.l10n.t("Show All"),

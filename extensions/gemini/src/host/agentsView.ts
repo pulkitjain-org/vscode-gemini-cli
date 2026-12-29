@@ -105,6 +105,8 @@ export interface AgentSummary {
 	readonly state: AgentStateKind;
 	/** A plain status line, such as "Needs you: Shell npm test". */
 	readonly status: string;
+	/** When it sends its failed turn again by itself, at the quota's reset, in ms since the epoch. */
+	readonly resumesAt?: number;
 	readonly changes?: ChangeTotals;
 	readonly worktree?: AgentWorktree;
 	readonly updatedAt: number;
@@ -579,6 +581,7 @@ export class AgentsView implements vscode.Disposable {
 				summaries.push({
 					id: record.id, title: record.title, folder: workspace.folder, state: state.kind, status: state.status,
 					...(changes?.files ? { changes } : {}), ...(record.worktree ? { worktree: record.worktree } : {}), updatedAt: record.updatedAt,
+					...(live?.activity.resumesAt !== undefined && state.kind === 'idle' ? { resumesAt: live.activity.resumesAt } : {}),
 					...(record.archivedAt !== undefined && !live && isArchived(record, Date.now()) ? { archived: true } : {}),
 					...(record.tried?.state === 'trying' ? { trying: true } : {}),
 					...(state.kind !== 'working' && state.kind !== 'waiting' && idleCopy({ ...record, changes }, now, idleDays) ? { idle: true } : {}),

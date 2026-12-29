@@ -44,7 +44,9 @@ import { ChatPlan } from './chat/chatPlan';
 import { ChatProjectView } from './chat/chatProject';
 import { ChatQueue } from './chat/chatQueue';
 import { ChatReactions } from './chat/chatReactions';
-import { chatRouter } from './chat/chatRouter';
+import { chatRouter, retryLastPrompt } from './chat/chatRouter';
+import type { ChatResume } from './chat/chatResume';
+import { extensionChunk } from './lazyFeature';
 import { ChatRun } from './chat/chatRun';
 import { ChatSessions, chatCommand, resumeCommand } from './chat/chatSessions';
 import { ChatSettings, onDidChangeSendWith, sendsWithCmdEnter } from './chat/chatSettings';
@@ -67,6 +69,8 @@ export interface ChatActivity {
 	readonly step?: string;
 	/** When the running turn started, in ms since the epoch. */
 	readonly startedAt?: number;
+	/** When the chat sends its failed turn again by itself, at the quota's reset (quotaResume.ts), in ms since the epoch. */
+	readonly resumesAt?: number;
 }
 
 /**
@@ -160,6 +164,8 @@ export class ChatController implements vscode.Disposable {
 	private readonly queue: ChatQueue;
 	/** A prompt's turn, from its send to its end line. */
 	private readonly turn: ChatTurn;
+	private readonly resume: () => ChatResume;
+	private resumeLoaded: ChatResume | undefined;
 	private readonly reactions: ChatReactions;
 	/** Routes the view's messages to the features. */
 	private readonly route: (message: FromWebview) => void;
@@ -252,6 +258,7 @@ export class ChatController implements vscode.Disposable {
 		this.turn = new ChatTurn(service, this.transcript, options, features, {
 			isBusy,
 			setBusy,
+			turnFailed: (id, notice) => notice.error.kind === 'quota' && void this.resume().turnFailed(id, notice),
 			isQuiet: () => this.quiet,
 			promptSent: text => this.onDidSendPromptEmitter.fire(text),
 			editedFiles: diffs => this.onDidEditFilesEmitter.fire(diffs),
@@ -268,7 +275,14 @@ export class ChatController implements vscode.Disposable {
 			isBusy,
 			restoring: () => this.restoring,
 		}, post);
-		this.route = chatRouter(service, this.transcript, options, { ...features, reactions: this.reactions, turn: this.turn }, {
+		// Resume at Reset loads from dist/onDemand.js with the first quota failure: most chats never have one.
+		const resume = () => this.resumeLoaded ??= new (extensionChunk<typeof import('../onDemand')>('onDemand')().ChatResume)(this.transcript, {
+			isBusy,
+			retry: () => retryLastPrompt(this.turn, { send: (text, attachments) => this.send(text, attachments) }),
+			fireActivity: () => this.fireActivity(),
+		}, options);
+		this.resume = resume;
+		this.route = chatRouter(service, this.transcript, options, { ...features, reactions: this.reactions, turn: this.turn, resume }, {
 			isBusy,
 			ready: message => this.onReady(message),
 			send: (text, attachments, from, when, extras) => this.send(text, attachments, from, when, extras),
@@ -326,7 +340,8 @@ export class ChatController implements vscode.Disposable {
 	get activity(): ChatActivity {
 		const [permission] = this.service.permissions.pendingPermissions;
 		const step = permission ? permission.request.toolCall.title ?? undefined : this.busy ? runningStep(this.transcript.items) : undefined;
-		return { busy: this.busy, needsPermission: !!permission, ...(step ? { step } : {}), ...(this.busy && this.turnStartedAt !== undefined ? { startedAt: this.turnStartedAt } : {}) };
+		const resumesAt = this.busy ? undefined : this.resumeLoaded?.resumesAt;
+		return { busy: this.busy, needsPermission: !!permission, ...(step ? { step } : {}), ...(this.busy && this.turnStartedAt !== undefined ? { startedAt: this.turnStartedAt } : {}), ...(resumesAt !== undefined ? { resumesAt } : {}) };
 	}
 
 	/** The conversation, as shown. */
@@ -748,6 +763,7 @@ export class ChatController implements vscode.Disposable {
 	dispose(): void {
 		this.disposed = true;
 		this.turn.abortWait();
+		this.resumeLoaded?.dispose();
 		this.queue.dispose();
 		for (const done of [...this.onDispose]) {
 			done();

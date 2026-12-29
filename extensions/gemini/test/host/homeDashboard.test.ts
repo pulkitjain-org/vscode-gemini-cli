@@ -37,6 +37,20 @@ describe('Home\'s Gemini card', () => {
 	});
 });
 
+describe('Home\'s agents', () => {
+	it('lists an agent that waits for the quota\'s reset as waiting until then, though it is idle and changed nothing', () => {
+		const agent = (id: string, more: object) => ({ id, title: id, folder: '/w', state: 'idle' as const, status: '', updatedAt: new Date(2026, 10, 25, 14).getTime(), ...more });
+		const dashboard = buildDashboard({
+			now: new Date(2026, 10, 25, 15), connected: new Set(), state: () => ({ kind: 'off' }), data: {},
+			agents: [agent('Waits', { resumesAt: new Date(2026, 10, 25, 20, 39).getTime() }), agent('Quiet', {})],
+			versions: { app: '2.0.0', cli: '0.74.1' }, signedIn: true, projectsOn: false, refreshing: false, hideUnconnected: false,
+		});
+		// The quiet one is under Earlier, in the full list only.
+		const card = dashboard.cards.find(each => each.id === 'agents');
+		expect([card?.rows.map(row => [row.title, row.pill?.text, row.pill?.tone]), card?.total]).toEqual([[['Waits', 'Waiting for quota until 8:39 PM', 'info']], 2]);
+	});
+});
+
 describe('Home\'s Unfinished card', () => {
 	it('lists a Run that was cut off, with Resume, in a window with no team tools', () => {
 		const dashboard = buildDashboard({
