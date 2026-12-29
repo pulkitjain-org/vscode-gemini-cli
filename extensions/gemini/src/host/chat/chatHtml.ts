@@ -496,7 +496,7 @@ export function chatHtml(webview: vscode.Webview, mediaUri: vscode.Uri, project:
 		sharedPage: vscode.l10n.t("Shared page: {0}"),
 		showSharedPage: vscode.l10n.t("Show the page ({0})"),
 		sideOn: vscode.l10n.t("On {0}"),
-		sideLinks: vscode.l10n.t("The agent's changes, browser, terminal and files"),
+		sideLinks: vscode.l10n.t("The agent's changes, browser, terminal, files and side chat"),
 		sideChanges: vscode.l10n.t("Changes"),
 		sideChangesTip: vscode.l10n.t("Review the agent's changes: {0} lines added, {1} removed"),
 		sideBrowser: vscode.l10n.t("Browser"),
@@ -505,6 +505,8 @@ export function chatHtml(webview: vscode.Webview, mediaUri: vscode.Uri, project:
 		sideTerminalTip: vscode.l10n.t("Open a terminal in the agent's folder"),
 		sideFiles: vscode.l10n.t("Files"),
 		sideFilesTip: vscode.l10n.t("Browse the agent's files"),
+		sideChat: vscode.l10n.t("Side Chat"),
+		sideChatTip: vscode.l10n.t("Ask about this chat beside it, in a thread that is kept"),
 		stopSharing: vscode.l10n.t("Stop sharing this page"),
 		fileTooLarge: vscode.l10n.t("{0} is too large to send."),
 		attachFiles: vscode.l10n.t("Attach files. You can also drop files here; hold Shift when dragging from the Explorer."),
@@ -624,6 +626,11 @@ function reactionStrings(): ReactionStrings {
 	};
 }
 
+/** What a side question is, for `/btw` in the "/" menu and the side column's Side Chat link. */
+export function sideAbout(): string {
+	return vscode.l10n.t("Ask about this chat without stopping the agent");
+}
+
 export function sideStrings(): SideStrings {
 	return {
 		title: vscode.l10n.t("Side question"),
@@ -645,21 +652,8 @@ export function sideStrings(): SideStrings {
 		hint: vscode.l10n.t("Esc closes · /btw or ⌥⌘; asks from anywhere in the chat"),
 		readCode: vscode.l10n.t("Read the code too"),
 		readCodeTip: vscode.l10n.t("Read-only workers read the agent's folder in parallel and report with sources. Slower than an answer from the chat, and uses more of your quota."),
-		research: {
-			readOnly: vscode.l10n.t("Read-only"),
-			states: {
-				planning: vscode.l10n.t("Splitting the question"),
-				reading: vscode.l10n.t("Reading"),
-				verifying: vscode.l10n.t("Checking the serious findings"),
-				merging: vscode.l10n.t("Writing the report"),
-				done: vscode.l10n.t("Done"),
-				stopped: vscode.l10n.t("Stopped"),
-				failed: vscode.l10n.t("Failed"),
-			},
-			slice: { queued: vscode.l10n.t("queued"), reading: vscode.l10n.t("reading"), done: vscode.l10n.t("done"), failed: vscode.l10n.t("not finished") },
-			reading: vscode.l10n.t("{0} files read"),
-			findings: vscode.l10n.t("{0} findings"),
-		},
+		openPage: vscode.l10n.t("Open in Side Chat"),
+		openPageTip: vscode.l10n.t("Continue this question in the Side Chat beside the chat, where it is kept"),
 	};
 }
 

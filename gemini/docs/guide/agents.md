@@ -91,6 +91,7 @@ The right margin of an agent's or a thread's chat has a column of links, so what
 - **Browser** shows the page the agent has open, or opens a new one in its group.
 - **Terminal** opens the agent's terminal. See [The agent's terminal](terminal.md#the-agents-terminal).
 - **Files** opens the agent's Files page.
+- **Side Chat** opens a page beside the chat to ask about the conversation without stopping the agent, in threads that are kept with the agent. See [Side Chat](chat.md#side-chat).
 
 The column never moves the chat. In a narrower chat it becomes a row of icons, and it hides when there is no room. A project's coordinator has none, since it changes no files itself.
 

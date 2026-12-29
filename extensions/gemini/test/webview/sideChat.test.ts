@@ -24,7 +24,7 @@ const announced: string[] = [];
 const strings = {
 	title: 'Side question', note: 'The agent keeps working', placeholder: 'Ask about the chat', ask: 'Ask', close: 'Close', earlier: 'Earlier', later: 'Later',
 	empty: 'Nothing asked yet', answering: 'Answering', stop: 'Stop', sendToAgent: 'Send to Agent', sendToAgentTip: 'Puts the answer in the message box', fork: 'Fork', forkTip: 'A chat of its own',
-	copy: 'Copy', copied: 'Copied', hint: 'Enter asks', readCode: 'Read the code too', readCodeTip: 'Workers read the folder first',
+	copy: 'Copy', copied: 'Copied', hint: 'Enter asks', readCode: 'Read the code too', readCodeTip: 'Workers read the folder first', openPage: 'Open in Side Chat', openPageTip: 'Continues beside the chat',
 };
 
 beforeAll(async () => {
@@ -76,5 +76,14 @@ describe('the side question panel', () => {
 			titled: 0,
 			actions: ['Send to Agent', 'Fork', 'Copy'],
 		});
+	});
+
+	it('offers Open in Side Chat where the chat has a side column, handing over the exchange and closing', () => {
+		const opened: unknown[] = [];
+		onSide({ type: 'side', id: 2, state: 'asked', question: 'What is left?' }, { ...host as object, openPage: (exchange: unknown) => opened.push(exchange) });
+		onSide({ type: 'side', id: 2, state: 'done', text: 'The tests.' }, { ...host as object, openPage: (exchange: unknown) => opened.push(exchange) });
+		const open = [...document.querySelectorAll('.side-chat-actions button')].find(button => button.textContent === 'Open in Side Chat') as HTMLElement;
+		open.click();
+		expect({ opened, panel: document.querySelector('.side-chat') }).toEqual({ opened: [{ question: 'What is left?', answer: 'The tests.' }], panel: null });
 	});
 });

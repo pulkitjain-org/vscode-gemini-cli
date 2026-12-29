@@ -48,7 +48,7 @@ export interface AgentRemovalHost {
 	/** The pane's own surface: what activate sets on it (the browser, the team tools, the index), read when an agent goes. */
 	readonly view: Pick<AgentsView, 'browser' | 'teamTools' | 'index' | 'endReadingFor'>;
 	/** The agents' Files pages, once loaded, and Try in Workspace, loaded once first needed. */
-	readonly features: Pick<AgentFeatures, 'loadedAgentFiles' | 'tries'>;
+	readonly features: Pick<AgentFeatures, 'loadedAgentFiles' | 'loadedSideChats' | 'forgetSideChats' | 'tries'>;
 	readonly worktrees: Pick<AgentWorktrees, 'stopSetups'>;
 	/** Keeps `folder`, which could not be removed, to try again at the next start (worktreeCleanup.ts). */
 	rememberLeftover(folder: string): void;
@@ -72,6 +72,7 @@ export class AgentRemoval {
 		void host.checkpointFiles.delete(id);
 		host.view.browser?.closeAgent(id);
 		host.features.loadedAgentFiles?.close(id);
+		host.features.forgetSideChats(id);
 		host.terminals.closeAgent(id);
 		host.view.teamTools?.forgetAgent(id);
 		host.view.index?.forgetAgent(id);
@@ -184,6 +185,7 @@ export class AgentRemoval {
 		this.archiveAgent(id);
 		host.view.browser?.closeAgent(id);
 		host.features.loadedAgentFiles?.close(id);
+		host.features.loadedSideChats?.close(id);
 		host.terminals.closeAgent(id);
 		// The second reader of its changes read a copy that is going: it goes too, with the review it saved.
 		void host.view.endReadingFor?.(id).catch(() => undefined);

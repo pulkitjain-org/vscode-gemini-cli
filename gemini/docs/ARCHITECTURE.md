@@ -329,7 +329,18 @@ From two prompts on, the chat draws a tick per prompt down its left edge, centre
 
 #### The side column
 
-An agent's or thread's chat has a column in its right margin (`webview-src/sideLinks.ts`, fed by `chat/chatSideLinks.ts`): where the agent works, **Changes** with the lines added and removed, **Browser**, **Terminal** and **Files**. It sits outside the centred transcript, so it never moves the chat. `chat.css` turns it into icons below 1128px and hides it below 856px. A project's coordinator has none, since its folder is empty. The host's `sideLinks` option gives the view and opens each link in the agent's side group: Browser shows the agent's page, or opens a blank one of the user's there (`_gemini.browser.openBlank`); Terminal is the agent's terminal; Files is the Files page.
+An agent's or thread's chat has a column in its right margin (`webview-src/sideLinks.ts`, fed by `chat/chatSideLinks.ts`): where the agent works, **Changes** with the lines added and removed, **Browser**, **Terminal**, **Files** and **Side Chat**. It sits outside the centred transcript, so it never moves the chat. `chat.css` turns it into icons below 1128px and hides it below 856px. A project's coordinator has none, since its folder is empty. The host's `sideLinks` option gives the view and opens each link in the agent's side group: Browser shows the agent's page, or opens a blank one of the user's there (`_gemini.browser.openBlank`); Terminal is the agent's terminal; Files is the Files page. Side Chat is the agent's Side Chat page (below), and its link is marked while that page is open (`ViewSideLinks.sideChat`).
+
+#### The Side Chat page
+
+Side questions have two surfaces. `/btw` and <kbd>⌥⌘;</kbd> open a small panel above the message box (`webview-src/sideChat.ts`, `chat/chatSide.ts`) for one question at a time, forgotten when the chat closes. The **Side Chat** link opens a page in the agent's side group (`sideChatPage.ts` in `dist/pages.js`, `webview-src/sideChatPage.ts`) that keeps them as threads.
+
+- **One way to answer.** Both ask through `ChatSide.answer`, which calls `sideAnswer` (`chat/sideAnswer.ts`, in `dist/onDemand.js`, loaded with the first side question): the quick request with the conversation as the chat shows it, or the read-only workers of Read the code too. The page reaches it as `controller.side` of the agent's live chat, and says to open the chat when the agent isn't running in this window.
+- **Threads.** `src/acp/sideChats.ts` is the pure model: one current thread, a new one only once the current has a question, 20 threads of 50 exchanges at most. The page's host keeps them in the workspace's state under `gemini.sideChats.<agent id>`, and `AgentFeatures.forgetSideChats` removes them with the agent, whether or not the page's bundle ever loaded.
+- **From the panel to the page.** The panel's Open in Side Chat posts `openSideLink` with the exchange, which the page adds to its current thread once.
+- **The answer's Markdown** is drawn by `draftMarkdown.js` with the `composer-preview` styles, as Agent Home's Preview is, so the page carries no parser.
+
+`sideAnswer` tells a cancelled request by the error's name, not `instanceof`: its bundle has no copy of the enhancer's error class.
 
 #### Markdown files the agent writes
 
@@ -1053,7 +1064,7 @@ How files are written (`src/acp/fsUtil.ts`):
 
 ## Direct requests
 
-Inline edit, commit messages, Enhance prompt and side questions (`/btw`, `src/acp/sideChat.ts`) don't need a whole agent turn. They skip the agent and send one request to a fast model from `src/acp/directRequest.ts`. A side question goes with the conversation as the chat shows it, while the agent keeps working, and neither it nor its answer is added to the agent's history. The model is `gemini.inlineEdit.model`; by default it is the newest Flash model the installed CLI names, falling back to the previous one for accounts that can't use it yet.
+Inline edit, commit messages, Enhance prompt and side questions (`/btw` and the Side Chat page, `src/acp/sideChat.ts`) don't need a whole agent turn. They skip the agent and send one request to a fast model from `src/acp/directRequest.ts`. A side question goes with the conversation as the chat shows it, while the agent keeps working, and neither it nor its answer is added to the agent's history. The model is `gemini.inlineEdit.model`; by default it is the newest Flash model the installed CLI names, falling back to the previous one for accounts that can't use it yet.
 
 Direct requests use the sign-in the CLI saved, read only, and never change the CLI or its files:
 

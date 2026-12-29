@@ -165,6 +165,12 @@ export async function showPlanReviewPage(): Promise<void> {
 	showPage(`<body class="plan-page"><main id="page"></main><script type="module" data-strings='${JSON.stringify(strings).replace(/'/g, '&#39;')}'></script></body>`);
 }
 
+/** An agent's Side Chat page with its real strings, without the Markdown chunk (answers show as text); start `webview-src/sideChatPage` after it. */
+export async function showSideChatPage(): Promise<void> {
+	const strings = (await hostExport<() => unknown>('src/host/sideChatPage.ts', 'sideChatStrings'))();
+	showPage(`<body class="side-chat-page"><main id="page"></main><script type="module" data-strings='${JSON.stringify(strings).replace(/'/g, '&#39;')}'></script></body>`);
+}
+
 /** Home's page, as `AgentHome` draws it; start `webview-src/home` after it. */
 export async function showHomePage(): Promise<void> {
 	// The page's HTML is built by a static method, so Home can show before its instance has what the rest needs.

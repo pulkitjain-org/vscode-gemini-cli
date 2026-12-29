@@ -245,6 +245,12 @@ body.has-parent-project .side-links {
 	color: var(--vscode-foreground);
 }
 
+/* Side Chat while its page is open beside the chat. */
+.side-link.current {
+	background: var(--gemini-selected);
+	color: var(--vscode-foreground);
+}
+
 .side-link > span {
 	overflow: hidden;
 	text-overflow: ellipsis;

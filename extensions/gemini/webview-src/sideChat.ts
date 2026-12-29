@@ -4,7 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 // The side question panel (/btw, ⌥⌘;): a question about the chat, answered
-// while the agent keeps working, above the message box. Its own chunk
+// while the agent keeps working, above the message box. Open in Side Chat
+// continues an answered one in the agent's Side Chat page (sideChatPage.ts). Its own chunk
 // (media/sideChat.js), loaded the first time a side question is asked
 // (sideChatLoader.ts); everything it shares with the chat comes in `SideHost`.
 
@@ -21,6 +22,8 @@ export interface SideHost {
 	/** Whether Read the code too is offered: the chat can run read-only workers in its folder. */
 	readonly readsCode: boolean;
 	renderMarkdown(text: string): Node[];
+	/** Continues an answered question in the agent's Side Chat page; unset in a chat without a side column. */
+	readonly openPage?: (exchange: SideExchange) => void;
 	/** Puts text in the message box, to edit and send. */
 	setDraft(text: string): void;
 	setLabel(node: HTMLElement, label: string): void;
@@ -223,6 +226,13 @@ function draw(): void {
 			button('secondary', text.fork, () => host.post({ type: 'requestFork', message: entry.question }), text.forkTip),
 			button('secondary', text.copy, () => void navigator.clipboard.writeText(entry.text).then(() => host.announce(text.copied), () => undefined)),
 		);
+		const openPage = host.openPage;
+		if (openPage) {
+			actions.append(button('secondary', text.openPage, () => {
+				openPage(exchange);
+				closePanel();
+			}, text.openPageTip));
+		}
 	}
 }
 

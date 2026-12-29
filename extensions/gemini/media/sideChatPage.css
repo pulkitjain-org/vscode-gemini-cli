@@ -1,0 +1,219 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pulkit Jain. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* An agent's Side Chat page (webview-src/sideChatPage.ts): a heading, the thread or the Earlier list, and the message box. */
+
+body.side-chat-page {
+	margin: 0;
+	padding: 0;
+	height: 100vh;
+	overflow: hidden;
+	background: var(--vscode-editor-background);
+	color: var(--vscode-foreground);
+	font-family: var(--vscode-font-family);
+	font-size: var(--gc-text-md);
+}
+
+.side-chat-page #page {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	max-width: 760px;
+	margin-inline: auto;
+}
+
+.sc-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: none;
+	padding: 8px 16px;
+	border-bottom: 1px solid var(--gemini-border);
+}
+
+.sc-title {
+	margin: 0;
+	font-size: var(--gc-text-md);
+	font-weight: var(--gc-weight-semibold);
+}
+
+.sc-note {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	color: var(--gemini-muted);
+	font-size: var(--gc-text-sm);
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.sc-body {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	flex: 1;
+	min-height: 0;
+	padding: 16px;
+	overflow-y: auto;
+}
+
+/* A question: the user's words, set to the right as in the chat. */
+.sc-question {
+	align-self: flex-end;
+	max-width: 85%;
+	margin-top: 8px;
+	padding: 8px 16px;
+	border: 1px solid var(--gemini-contrast-border);
+	border-radius: var(--gc-radius-lg);
+	background: color-mix(in srgb, var(--vscode-editor-foreground) 7%, var(--gemini-surface));
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.sc-question:first-child {
+	margin-top: 0;
+}
+
+/* The preview's own height limit and scrolling are the composer's: here the thread scrolls. */
+.sc-answer.composer-preview {
+	flex: none;
+	max-height: none;
+	overflow: visible;
+	font-size: var(--gc-text-md);
+}
+
+.sc-error {
+	color: var(--gemini-error);
+}
+
+.sc-thinking,
+.sc-thread-meta {
+	color: var(--gemini-muted);
+	font-size: var(--gc-text-sm);
+}
+
+.sc-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.sc-empty {
+	margin: auto 0;
+	color: var(--gemini-muted);
+}
+
+.sc-empty h2 {
+	margin: 0 0 4px;
+	color: var(--vscode-foreground);
+	font-size: var(--gc-text-lg);
+	font-weight: var(--gc-weight-semibold);
+}
+
+.sc-empty p {
+	margin: 0;
+}
+
+.sc-threads {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.sc-thread {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+button.sc-thread-open {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+	flex: 1;
+	min-width: 0;
+	height: auto;
+	padding: 4px 8px;
+	border: none;
+	background: transparent;
+	font-size: var(--gc-text-md);
+	text-align: left;
+}
+
+button.sc-thread-open.current {
+	background: var(--gemini-selected);
+}
+
+.sc-thread-title {
+	max-width: 100%;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.sc-form {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	flex: none;
+	margin: 0 16px 16px;
+	padding: 8px;
+	border: 1px solid var(--gemini-border-strong);
+	border-radius: var(--gemini-radius);
+	background: var(--gemini-composer);
+}
+
+.sc-input {
+	min-width: 0;
+	padding: 0;
+	resize: none;
+	border: none;
+	/* The box around it shows focus (below): the shared ring's outline and shadow would draw a second one inside it. */
+	outline: none;
+	box-shadow: none;
+	background: transparent;
+	color: var(--vscode-input-foreground);
+	font: inherit;
+}
+
+.sc-form:focus-within {
+	border-color: var(--vscode-focusBorder);
+}
+
+.sc-form-foot {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.sc-read-code {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	color: var(--gemini-muted);
+	font-size: var(--gc-text-sm);
+}
+
+.sc-read-code[hidden] {
+	display: none;
+}
+
+.sc-ask {
+	margin-left: auto;
+}
+
+/* Said to screen readers only. */
+.sc-announce {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}

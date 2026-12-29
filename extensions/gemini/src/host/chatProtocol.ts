@@ -25,9 +25,9 @@ import type { DebugAction, DebugBarView } from './debug/debugProtocol';
  * Bumped when the messages change, so the host can tell when the webview
  * bundle in media/ is older than the extension (a stale development build).
  */
-export const chatProtocolVersion = 59;
+export const chatProtocolVersion = 60;
 /** The hash of the messages below (sourceHash.ts); test/acp/chatProtocolHash.test.ts fails when they change without a bump, and names the new value. */
-export const chatProtocolHash = 'abf7afb6db87';
+export const chatProtocolHash = '0c4a151a46b2';
 
 /** Commands the status line may offer; the host runs only these. */
 export const statusCommands = ['gemini.restartAgent', 'gemini.signIn', 'gemini.completeSetupInTerminal', 'gemini.setProjectId', 'gemini.showLog', 'gemini.agents.openTerminal', 'gemini.designSystem.sync'] as const;
@@ -202,7 +202,7 @@ export interface SharedPageView {
 }
 
 /** A link in an agent's or thread's side column, which opens that part of the agent beside its chat. */
-export type SideLink = 'changes' | 'browser' | 'terminal' | 'files';
+export type SideLink = 'changes' | 'browser' | 'terminal' | 'files' | 'sideChat';
 
 /** The side column's heading and the agent's change totals. */
 export interface ViewSideLinks {
@@ -210,6 +210,8 @@ export interface ViewSideLinks {
 	readonly place: string;
 	readonly added: number;
 	readonly removed: number;
+	/** Whether the agent's Side Chat page is open, which marks its link. */
+	readonly sideChat?: boolean;
 }
 
 export interface ViewContext {
@@ -430,7 +432,8 @@ export type FromWebview =
 	/** A Shared page chip was clicked: show the page's tab. */
 	| { readonly type: 'openSharedPage' }
 	/** A link in the side column was clicked. */
-	| { readonly type: 'openSideLink'; readonly link: SideLink }
+	/** `exchange`: a side question the /btw panel answered, to continue in the Side Chat page. */
+	| { readonly type: 'openSideLink'; readonly link: SideLink; readonly exchange?: { readonly question: string; readonly answer: string } }
 	/** Esc twice in an empty message box: pick a prompt to rewind to. */
 	| { readonly type: 'pickRewind' }
 	/** Send the prompt of the turn ending with `itemId` again; only the latest turn offers it. */

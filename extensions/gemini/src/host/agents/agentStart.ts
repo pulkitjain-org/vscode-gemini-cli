@@ -102,7 +102,7 @@ export interface AgentStartHost {
 	readonly features: Pick<AgentFeatures, 'tries' | 'planReviews' | 'onDemand' | 'openMarkdown' | 'verifyTurn' | 'verifyEdited' | 'waitingChanged' | 'planApproved'>;
 	readonly tabs: Pick<AgentTabs, 'reveal'>;
 	/** The side column's links, and Run on the agent's replies. */
-	readonly sideLinks: Pick<AgentSideLinks, 'openSideLink' | 'chatTerminal'>;
+	readonly sideLinks: Pick<AgentSideLinks, 'openSideLink' | 'chatTerminal' | 'sideChatOpen'>;
 	/** Saves the agent's conversation and checkpoints. */
 	readonly persistence: Pick<AgentPersistence, 'scheduleSave' | 'checkpointFiles'>;
 	/** Redraws the list, or agent `id`'s row. */
@@ -342,9 +342,9 @@ export class AgentStarter {
 				// A coordinator works in an empty folder of its own: it has no changes, terminal or files to link to.
 				...(project?.role === 'coordinator' ? {} : {
 					sideLinks: {
-						view: () => ({ place: path.basename(workspace()?.folder ?? folder), added: changes.totals.added, removed: changes.totals.removed }),
+						view: () => ({ place: path.basename(workspace()?.folder ?? folder), added: changes.totals.added, removed: changes.totals.removed, sideChat: host.sideLinks.sideChatOpen(record.id) }),
 						onDidChange: listener => changes.onDidChange(listener),
-						open: link => host.sideLinks.openSideLink(record.id, link),
+						open: (link, exchange) => host.sideLinks.openSideLink(record.id, link, exchange),
 					},
 				}),
 				terminal: host.sideLinks.chatTerminal(record.id, workspace, project?.role === 'coordinator'),

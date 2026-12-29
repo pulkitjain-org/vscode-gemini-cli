@@ -5,9 +5,9 @@
 
 // The side column of an agent's or thread's chat, in the margin right of the
 // centred transcript: where the agent works, and links to its Changes (with
-// the lines added and removed), Browser, Terminal and Files. It never moves
-// the chat; a narrow view shows the links as icons, and one too narrow for
-// those hides them (chat.css).
+// the lines added and removed), Browser, Terminal, Files and Side Chat, which
+// is marked while its page is open. It never moves the chat; a narrow view
+// shows the links as icons, and one too narrow for those hides them (chat.css).
 
 import type { SideLink, ViewSideLinks } from '../src/host/chatProtocol';
 import { format } from './chatLogic';
@@ -27,6 +27,7 @@ function link(name: SideLink, iconName: string, label: string, tip: string): HTM
 }
 
 const changes = link('changes', 'diff-multiple', strings.sideChanges, strings.sideChanges);
+const sideChat = link('sideChat', 'comment', strings.sideChat, strings.sideChatTip);
 const counts = el('span', 'side-counts');
 counts.append(added, removed);
 changes.append(counts);
@@ -37,6 +38,7 @@ column.append(
 	link('browser', 'globe', strings.sideBrowser, strings.sideBrowserTip),
 	link('terminal', 'terminal', strings.sideTerminal, strings.sideTerminalTip),
 	link('files', 'files', strings.sideFiles, strings.sideFilesTip),
+	sideChat,
 );
 
 /** Shows the column for `links`, or hides it (a project's chat has none). */
@@ -52,4 +54,6 @@ export function setSideLinks(links: ViewSideLinks | undefined): void {
 	removed.textContent = `\u2212${links.removed}`;
 	counts.hidden = !links.added && !links.removed;
 	setTip(changes, format(strings.sideChangesTip, String(links.added), String(links.removed)));
+	sideChat.classList.toggle('current', !!links.sideChat);
+	sideChat.setAttribute('aria-pressed', String(!!links.sideChat));
 }

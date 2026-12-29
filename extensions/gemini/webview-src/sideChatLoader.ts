@@ -25,6 +25,8 @@ function host(): import('./sideChat').SideHost | undefined {
 		post: message => vscode.postMessage(message),
 		readsCode: state.research,
 		renderMarkdown: text => renderBlocks(text),
+		// The Side Chat page opens from the side column, which a project's chat has none of.
+		...document.body.classList.contains('has-side-links') ? { openPage: exchange => vscode.postMessage({ type: 'openSideLink', link: 'sideChat', exchange }) } : {},
 		setDraft: replaceInput,
 		setLabel,
 		announce: text => ui.announce.textContent = text,

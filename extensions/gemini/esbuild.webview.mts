@@ -38,6 +38,8 @@ run({
 		'threadCard': path.join(srcDir, 'threadCard.ts'),
 		'projectSettings': path.join(srcDir, 'projectSettings.ts'),
 		'sideChat': path.join(srcDir, 'sideChat.ts'),
+		// An agent's Side Chat page (src/host/sideChatPage.ts).
+		'sideChatPage': path.join(srcDir, 'sideChatPage.ts'),
 		// Debug mode's bar and cards in the chat, loaded with the first one, and its Evidence page (src/host/debug/evidencePage.ts).
 		'debugCard': path.join(srcDir, 'debugCard.ts'),
 		'evidence': path.join(srcDir, 'evidence.ts'),
