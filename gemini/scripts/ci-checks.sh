@@ -137,6 +137,14 @@ if touches '^build/lib/(nodeCompileCache\.ts|test/geminiNodeCompileCacheTag\.tes
 fi
 
 # The scripts' project (extensions/gemini/tsconfig.scripts.json) reads the site's and gemini/scripts' .mts files too.
+# A page or chunk added to a build without its line in knip.json fails CI's Checks job; the script rewrites the
+# file, so a failure here leaves the fix in the working tree, to commit.
+if touches '^extensions/gemini/'; then
+	step "knip.json matches the bundlers' entries (if not, commit the rewritten extensions/gemini/knip.json)" sh -c '
+		node extensions/gemini/scripts/knip-config.mts > /dev/null &&
+		git diff --exit-code --stat extensions/gemini/knip.json'
+fi
+
 if touches '^(extensions/gemini/|gemini/site/|gemini/scripts/.*\.mts$)'; then
 	step 'Type check the extension, tests, webview and scripts' sh -c '
 		pnpm -C extensions/gemini exec tsc -p tsconfig.json --noEmit &&

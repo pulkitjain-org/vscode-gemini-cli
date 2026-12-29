@@ -78,7 +78,7 @@ To run the dev build on the bundled CLI, as a release does, run `pnpm -C extensi
 Before a pull request, run Gemini CI's checks for what your branch changes. The pre-push hook runs the quick set, once the hooks are installed (`gemini/scripts/git-hooks/install.sh`); CI runs the full set on every push:
 
 ```sh
-gemini/scripts/ci-checks.sh                        # quick: workflow files, lint of the changed files, hygiene, patch series, type checks
+gemini/scripts/ci-checks.sh                        # quick: workflow files, lint of the changed files, hygiene, patch series, knip.json's entries, type checks
 GEMINI_FULL_CHECKS=1 gemini/scripts/ci-checks.sh   # full: adds both bundles, the unit tests, the site's build and SEO check when gemini/site changed, and the compile when an upstream file changed
 ```
 
