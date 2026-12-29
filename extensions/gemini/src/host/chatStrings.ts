@@ -452,6 +452,9 @@ export interface ChatStrings {
 	readonly sideTerminalTip: string;
 	readonly sideFiles: string;
 	readonly sideFilesTip: string;
+	/** The link that opens the side question panel, as /btw does. */
+	readonly sideChat: string;
+	readonly sideChatTip: string;
 	/** Tooltip of a prompt's Rewind button. */
 	readonly rewindPrompt: string;
 	/** `{0}` is a number of files. */

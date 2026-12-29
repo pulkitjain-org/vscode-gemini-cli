@@ -12,7 +12,7 @@ import { sideChatPrompt, type SideExchange, sideHistory } from '../../acp/sideCh
 import type { SlashCommand } from '../../acp/slashCommands';
 import type { FromWebview, ToWebview } from '../chatProtocol';
 import { extensionChunk } from '../lazyFeature';
-import { sideStrings } from './chatHtml';
+import { sideAbout, sideStrings } from './chatHtml';
 import type { ChatControllerOptions } from './chatOptions';
 
 /** The research engine (src/acp/research.ts), from dist/onDemand.js the first time a side question reads the code. */
@@ -27,7 +27,7 @@ function format(text: string, ...values: (string | number)[]): string {
 
 /** The `/btw` command in the "/" menu. */
 export function sideCommand(): SlashCommand {
-	return { name: 'btw', description: vscode.l10n.t("Ask about this chat without stopping the agent"), source: 'app' };
+	return { name: 'btw', description: sideAbout(), source: 'app' };
 }
 
 /**

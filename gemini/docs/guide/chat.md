@@ -188,7 +188,7 @@ In a project's thread, notes from the coordinator wait in the same place, as **F
 
 ## Side questions
 
-To ask about the conversation without stopping the agent, type `/btw` and your question, such as `/btw why did it add axios?`, or press <kbd>⌥⌘;</kbd> (<kbd>Ctrl+Alt+;</kbd> on Windows and Linux) to open the side panel above the message box.
+To ask about the conversation without stopping the agent, type `/btw` and your question, such as `/btw why did it add axios?`, or press <kbd>⌥⌘;</kbd> (<kbd>Ctrl+Alt+;</kbd> on Windows and Linux) to open the side panel above the message box. **Side Chat**, the last link in the column beside an agent's chat, opens the same panel.
 
 A fast model answers from the chat as it stands, in a second or two, while the agent keeps working. The question and its answer never enter the agent's conversation, so they don't slow its later steps or change what it does. The answer sees your messages, Gemini's replies, plans and tool calls, with long tool outputs cut short. It has no tools of its own, so it says when the chat doesn't hold the answer.
 

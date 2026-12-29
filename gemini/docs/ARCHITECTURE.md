@@ -329,7 +329,7 @@ From two prompts on, the chat draws a tick per prompt down its left edge, centre
 
 #### The side column
 
-An agent's or thread's chat has a column in its right margin (`webview-src/sideLinks.ts`, fed by `chat/chatSideLinks.ts`): where the agent works, **Changes** with the lines added and removed, **Browser**, **Terminal** and **Files**. It sits outside the centred transcript, so it never moves the chat. `chat.css` turns it into icons below 1128px and hides it below 856px. A project's coordinator has none, since its folder is empty. The host's `sideLinks` option gives the view and opens each link in the agent's side group: Browser shows the agent's page, or opens a blank one of the user's there (`_gemini.browser.openBlank`); Terminal is the agent's terminal; Files is the Files page.
+An agent's or thread's chat has a column in its right margin (`webview-src/sideLinks.ts`, fed by `chat/chatSideLinks.ts`): where the agent works, **Changes** with the lines added and removed, **Browser**, **Terminal**, **Files** and **Side Chat**. It sits outside the centred transcript, so it never moves the chat. `chat.css` turns it into icons below 1128px and hides it below 856px. A project's coordinator has none, since its folder is empty. The host's `sideLinks` option gives the view and opens each link in the agent's side group: Browser shows the agent's page, or opens a blank one of the user's there (`_gemini.browser.openBlank`); Terminal is the agent's terminal; Files is the Files page. Side Chat is the view's own: it opens the side question panel (`sideChatLoader.ts`) as `/btw` does, and sends the host nothing.
 
 #### Markdown files the agent writes
 
