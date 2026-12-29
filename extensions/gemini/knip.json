@@ -34,6 +34,7 @@
 		"webview-src/threadCard.ts",
 		"webview-src/projectSettings.ts",
 		"webview-src/sideChat.ts",
+		"webview-src/sideChatPage.ts",
 		"webview-src/debugCard.ts",
 		"webview-src/evidence.ts",
 		"scripts/*.mts",
