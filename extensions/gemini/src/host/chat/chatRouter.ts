@@ -35,6 +35,7 @@ import type { SharedPageChip } from './chatSharedPage';
 import type { ChatSide } from './chatSide';
 import type { SideLinksColumn } from './chatSideLinks';
 import type { ChatTurn } from './chatTurn';
+import type { ChatResume } from './chatResume';
 import type { ChatUsage } from './chatUsage';
 
 /** The messages of type `K`; a member whose `type` is a union of names (`retryCutOff | dismissCutOff`) answers to each. */
@@ -67,6 +68,8 @@ export interface RouterFeatures {
 	readonly reactions: ChatReactions;
 	readonly plan: ChatPlan;
 	readonly turn: ChatTurn;
+	/** Resume at Reset, loaded when first needed. */
+	readonly resume: () => ChatResume;
 }
 
 /** What the messages need of the chat itself. */
@@ -81,6 +84,17 @@ export interface RouterHost {
 	post(message: ToWebview): void;
 }
 
+/** Sends the failed turn's prompt again: a notice's Retry, and Resume at Reset when its time comes. */
+export function retryLastPrompt(turn: Pick<ChatTurn, 'lastPrompt' | 'startPrompt'>, host: Pick<RouterHost, 'send'>): void {
+	const lastPrompt = turn.lastPrompt;
+	if (lastPrompt?.reactions) {
+		void turn.startPrompt(lastPrompt.text, lastPrompt.attachments, undefined, lastPrompt.reactions);
+	} else if (lastPrompt) {
+		// A session that failed to open is opened again first (`ensureReady`, `AgentClient.retryOpen`).
+		void host.send(lastPrompt.text, lastPrompt.attachments);
+	}
+}
+
 /** Routes each of the view's messages to its handler. */
 export function chatRouter(
 	service: Pick<ChatHost, 'open' | 'writeLog'>,
@@ -92,7 +106,13 @@ export function chatRouter(
 	const f = features;
 
 	/** A failed or cut-short turn's Retry or Continue, from its notice, while that notice still offers it. */
-	const noticeAction = (itemId: string, action: 'retry' | 'continue' | 'newSession' | 'fixErrors'): void => {
+	const noticeAction = (itemId: string, action: 'retry' | 'continue' | 'newSession' | 'fixErrors' | 'resumeAtReset' | 'cancelResume'): void => {
+		if (action === 'resumeAtReset' || action === 'cancelResume') {
+			if (!host.isBusy()) {
+				f.resume()[action === 'resumeAtReset' ? 'start' : 'cancel'](itemId);
+			}
+			return;
+		}
 		const notice = host.isBusy() ? undefined : transcript.noticeOffering(itemId, action);
 		if (!notice) {
 			return;
@@ -105,11 +125,8 @@ export function chatRouter(
 		} else if (action === 'continue') {
 			// Carries on where the request limit stopped the turn, as the CLI's own "continue" does.
 			void host.send('Continue.');
-		} else if (lastPrompt?.reactions) {
-			void f.turn.startPrompt(lastPrompt.text, lastPrompt.attachments, undefined, lastPrompt.reactions);
-		} else if (lastPrompt) {
-			// A session that failed to open is opened again first (`ensureReady`, `AgentClient.retryOpen`).
-			void host.send(lastPrompt.text, lastPrompt.attachments);
+		} else {
+			retryLastPrompt(f.turn, host);
 		}
 	};
 

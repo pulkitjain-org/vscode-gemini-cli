@@ -102,6 +102,8 @@ export interface TurnHost {
 	isDisposed(): boolean;
 	/** Settles when the chat is no longer busy, or is disposed. */
 	untilNotBusy(): Promise<void>;
+	/** A turn failed, and notice `id` in the transcript says so. */
+	turnFailed?(id: string, notice: TurnErrorNotice): void;
 }
 
 export class ChatTurn {
@@ -468,6 +470,10 @@ export class ChatTurn {
 				this.service.writeLog?.(`The turn failed (${notice.error.kind}): ${errorMessage(err)}`);
 				// A project's chat retries its wake its own way (`offerRetry`).
 				this.transcript.addNotice(notice.text, 'error', this.options.project ? [] : notice.actions);
+				const shown = this.transcript.items.at(-1);
+				if (shown && !this.options.project) {
+					this.host.turnFailed?.(shown.id, notice);
+				}
 				failed = true;
 			}
 		} finally {

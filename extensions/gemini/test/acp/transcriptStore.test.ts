@@ -35,6 +35,23 @@ describe('TranscriptStore', () => {
 		expect(await s.load('other')).toEqual({ items: [], changes: [] });
 	});
 
+	it('takes the wait for the quota\'s reset off a notice, since its timer and its prompt were the old window\'s', async () => {
+		const { store: s } = await store();
+		void s.save('a1', {
+			items: [
+				{ id: 'n1', kind: 'notice', severity: 'error', text: 'Quota used up.', actions: ['cancelResume', 'retry', 'switchModel'], note: 'Sends your message again at 3:00 PM.' },
+				{ id: 'n2', kind: 'notice', severity: 'error', text: 'Quota used up.', actions: ['resumeAtReset', 'retry'] },
+				{ id: 'n3', kind: 'notice', severity: 'info', text: 'Stopped.' },
+			],
+			changes: [],
+		});
+		expect((await s.load('a1')).items).toEqual([
+			{ id: 'n1', kind: 'notice', severity: 'error', text: 'Quota used up.', actions: ['retry', 'switchModel'] },
+			{ id: 'n2', kind: 'notice', severity: 'error', text: 'Quota used up.', actions: ['retry'] },
+			{ id: 'n3', kind: 'notice', severity: 'info', text: 'Stopped.' },
+		]);
+	});
+
 	it('settles requests and tool calls that were still open', async () => {
 		const { store: s } = await store();
 		void s.save('a1', {

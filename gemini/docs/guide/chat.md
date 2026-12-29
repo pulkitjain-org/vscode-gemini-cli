@@ -158,7 +158,7 @@ A failed turn says what went wrong in plain words and offers a way out:
 
 | Notice | Buttons |
 | --- | --- |
-| The quota is used up, for a model or for your account | **Retry** sends your message again; **Switch Model…** opens the model list. The reset time shows when the Gemini CLI reports one, which it usually doesn't. |
+| The quota is used up, for a model or for your account | **Retry** sends your message again; **Switch Model…** opens the model list. When the reset time is known, the notice names it and offers **Resume at Reset** first. See [Resume at the quota's reset](#resume-at-the-quotas-reset). |
 | **Can't reach Google.** Check your connection, VPN or proxy. | **Retry**, and **Show Log** for the Gemini log. |
 | **Your Gemini sign-in has expired.** | **Sign In** signs in again in the browser; then **Retry**. |
 | **Gemini's service had a problem**, with the service's message | **Retry** and **Show Log**. |
@@ -270,6 +270,19 @@ Messages you send show Markdown the way replies do. In the composer, <kbd>⌘B</
 In an empty message box, <kbd>↑</kbd> and <kbd>↓</kbd> step through the prompts you sent earlier, as in a terminal, and <kbd>esc</kbd> twice opens [Rewind](review.md#rewind).
 
 The composers underline misspelt words; right-click a word for suggestions or **Add to Dictionary**. The languages are the operating system's.
+
+## Resume at the quota's reset
+
+When a turn stops because a model's quota is used up and GeminiCode knows when it resets, the notice offers **Resume at Reset**. Press it and the chat sends your message again by itself shortly after the reset; until then the notice says when, and offers **Cancel Resume**.
+
+- **Where the time comes from.** From the error when the Gemini CLI's message names one, which it usually doesn't; otherwise from today's quota for your account, when that shows the failed model's quota used up. With a Google sign-in that is the usual case. With an API key, or when the chat's model is **Auto** and the error does not name the model that failed, there is no time to wait for, and the notice offers only Retry and Switch Model.
+- **Only while the window is open.** The wait is a timer in this window. Close or reload it and the wait is gone: the notice then offers Retry only, and nothing is sent later. A waiting chat does not keep the Mac awake; if it sleeps through the reset, the message goes out when it wakes.
+- **Nothing else starts it.** It sends once, the message that failed, and only because you pressed the button. Sending a message yourself, retrying or starting a new chat calls it off. If the quota is still used up at the reset, the new notice offers it again.
+- **A Run carries on from there.** The message that failed may be a Run's own, such as the checks' failures sent back; once it goes through, the Run continues as it would have.
+
+While it waits, the agent's row in the Agents pane shows a clock and **Waiting for the quota to reset**, and Home lists it under Agents as **Waiting for quota until** the time.
+
+A project's chat does not offer it: a project holds its new threads for the quota in its own way. See [Projects](projects.md).
 
 ## Usage and quota
 

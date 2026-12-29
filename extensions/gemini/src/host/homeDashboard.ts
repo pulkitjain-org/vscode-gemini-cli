@@ -14,6 +14,7 @@ import { type JiraIssueSummary, type JiraMyTicket, type JiraSiteTickets, type Ji
 import { teamBanners } from '../acp/homeBanners';
 import { ServerHealth, TeamToolId, teamToolIds, teamToolNames } from '../acp/teamHttp';
 import type { AgentSummary } from './agentsView';
+import { resetTime } from './chatStatus';
 import { relativeTime } from './displayText';
 import type { HomeAction, HomeBanner, HomeButton, HomeCard, HomeCardId, HomeDashboard, HomeList, HomeRow, HomeTone, HomeTypeColor } from './panelProtocol';
 import type { ConnectionState } from './teamConnections';
@@ -292,11 +293,11 @@ function agentsCard(input: DashboardInput, title: string): ListedCard {
 		],
 	}));
 	const own = input.agents.filter(a => !a.project && !a.idle);
-	const isLive = (a: AgentSummary) => a.state !== 'stopped' && a.state !== 'idle' && a.state !== 'kept' || !!a.changes?.files && a.state !== 'kept';
+	const isLive = (a: AgentSummary) => a.state !== 'stopped' && a.state !== 'idle' && a.state !== 'kept' || !!a.changes?.files && a.state !== 'kept' || a.resumesAt !== undefined;
 	const live = own.filter(isLive).map((agent): HomeRow => {
-		const tone: HomeTone = agent.state === 'working' ? 'info' : agent.state === 'waiting' ? 'warn' : agent.state === 'error' ? 'error' : 'ok';
+		const tone: HomeTone = agent.state === 'working' || agent.resumesAt !== undefined ? 'info' : agent.state === 'waiting' ? 'warn' : agent.state === 'error' ? 'error' : 'ok';
 		// Sentence case, as every pill of the app's own; Jira's status text stays as its server gives it.
-		const label = agent.state === 'working' ? vscode.l10n.t("Working") : agent.state === 'waiting' ? vscode.l10n.t("Needs you") : agent.state === 'error' ? vscode.l10n.t("Stopped with an error") : agent.changes?.files ? vscode.l10n.t("Ready to review") : vscode.l10n.t("Done");
+		const label = agent.resumesAt !== undefined ? vscode.l10n.t("Waiting for quota until {0}", resetTime(agent.resumesAt, now)) : agent.state === 'working' ? vscode.l10n.t("Working") : agent.state === 'waiting' ? vscode.l10n.t("Needs you") : agent.state === 'error' ? vscode.l10n.t("Stopped with an error") : agent.changes?.files ? vscode.l10n.t("Ready to review") : vscode.l10n.t("Done");
 		return {
 			icon: 'circle-filled',
 			title: agent.title,

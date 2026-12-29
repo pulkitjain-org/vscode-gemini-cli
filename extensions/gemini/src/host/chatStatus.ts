@@ -8,6 +8,7 @@
 import type * as acp from '@agentclientprotocol/sdk';
 import * as vscode from 'vscode';
 import type { TurnStall } from '../acp/agentClient';
+import { resumeTime } from '../acp/quotaResume';
 import type { NoticeAction } from '../acp/chatTranscript';
 import type { AgentErrorInfo, TurnErrorInfo } from '../acp/errors';
 import { AgentStatus } from '../acp/status';
@@ -76,7 +77,7 @@ export function stopReasonActions(stopReason: acp.StopReason): readonly TurnActi
 }
 
 /** When a quota resets, as a time today or a date and time later. */
-function resetTime(resetsAt: number, now: number): string {
+export function resetTime(resetsAt: number, now: number): string {
 	const at = new Date(resetsAt);
 	const sameDay = at.toDateString() === new Date(now).toDateString();
 	return sameDay
@@ -95,7 +96,8 @@ export function turnErrorNotice(error: TurnErrorInfo, now = Date.now()): TurnErr
 					: error.resetsAt !== undefined
 						? vscode.l10n.t("Gemini's quota is used up. It resets at {0}.", resetTime(error.resetsAt, now))
 						: vscode.l10n.t("Gemini's quota is used up. Try again later, or switch to another model.");
-			return { text, actions: ['retry', 'switchModel'], error };
+			// With a reset time ahead, the turn can wait for it (quotaResume.ts).
+			return { text, actions: resumeTime(error, now) !== undefined ? ['resumeAtReset', 'retry', 'switchModel'] : ['retry', 'switchModel'], error };
 		}
 		case 'spending-cap':
 			return { text: vscode.l10n.t("Your Google Cloud project has reached its spending cap. Raise the cap in the Google Cloud console's billing settings, then retry."), actions: ['retry', 'showLog'], error };

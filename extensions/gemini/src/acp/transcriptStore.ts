@@ -213,6 +213,11 @@ function settle(item: TranscriptItem): TranscriptItem {
 		// The app quit while it compacted: the chat stayed on its session.
 		return { ...item, state: 'failed' };
 	}
+	if (item.kind === 'notice' && (item.actions?.some(action => action === 'resumeAtReset' || action === 'cancelResume') || item.note !== undefined)) {
+		// The wait for the quota's reset was a timer in the window that is gone, and the prompt it would send lived there too.
+		const { note: _note, ...rest } = item;
+		return { ...rest, actions: (item.actions ?? []).filter(action => action !== 'resumeAtReset' && action !== 'cancelResume') };
+	}
 	if (item.kind === 'turnEnd' && (item.undo === 'available' || item.retry)) {
 		// Checkpoints and the last prompt live in memory, so another window cannot undo or retry.
 		const { undo, retry, ...rest } = item;

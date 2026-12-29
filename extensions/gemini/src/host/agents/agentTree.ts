@@ -10,6 +10,7 @@
 // in several repositories come first, in a Projects section of their own.
 
 import { runLabel } from './agentRunLabel';
+import { resetTime } from '../chatStatus';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { ChangeTotals, formatCounts } from '../../acp/agentChanges';
@@ -432,6 +433,10 @@ export function agentState(record: AgentRecord, live: LiveAgentView | undefined)
 	}
 	if (live?.activity.busy) {
 		return { kind: 'working', icon: new vscode.ThemeIcon('loading~spin'), status: step ?? vscode.l10n.t("Working") };
+	}
+	if (live?.activity.resumesAt !== undefined) {
+		// Not the user's move and not work either: it waits for the quota's reset, then sends its turn again.
+		return { kind: 'idle', icon: new vscode.ThemeIcon('clock'), status: vscode.l10n.t("Waiting for the quota to reset; resumes at {0}", resetTime(live.activity.resumesAt, Date.now())) };
 	}
 	if (live?.unread) {
 		return { kind: 'done', icon: new vscode.ThemeIcon('circle-filled', new vscode.ThemeColor('charts.green')), status: vscode.l10n.t("Done") };

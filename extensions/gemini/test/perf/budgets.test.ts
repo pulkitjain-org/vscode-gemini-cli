@@ -146,7 +146,10 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// How a side question is answered moved to dist/onDemand.js, about 2.3 KB: about 987.6 KB.
 	// Sandboxed mode (its entries in the mode picker, its policy file and settings, the switch into and out of it and
 	// its notices) added about 3.6 KB where 2.4 KB was left: the budget went up by 2 KB for it.
-	'dist/extension.js': 992_000,
+	// Resume at Reset: the wait itself loads from dist/onDemand.js; what stays here (the notice's two buttons and its
+	// note in the transcript, the agent's waiting state for the Agents pane and Home) added about 2 KB where 0.8 KB was
+	// left: the budget went up by 2 KB for it.
+	'dist/extension.js': 994_000,
 	// The agent's connection with the ACP SDK and zod (English messages only), and the benchmark's own ACP client,
 	// about 254 KB (src/connection.ts), loaded when the first agent process starts, seconds after activation.
 	// ACP SDK 2.7.0 took it to about 154 KB.
@@ -206,7 +209,9 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// How a side question is answered (chat/sideAnswer.ts with sideChat.ts' prompt and the workers' progress lines), about
 	// 4 KB, moved here from the extension's own bundle, which was 105 bytes from its budget, and loads with the first
 	// side question: about 231 KB. The budget went up by 4 KB for it.
-	'dist/onDemand.js': 232_000,
+	// Resume at Reset (chatResume.ts, quotaResume.ts and this bundle's copy of the failed turn's notices) added about
+	// 4 KB where 1.1 KB was left: the budget went up by 4 KB for it.
+	'dist/onDemand.js': 236_000,
 	// An agent's finished work, about 72 KB, loaded the first time it is previewed, taken, merged or checked
 	// (src/agentWork.ts): agentTries.ts, agentMerge.ts and agentVerify.ts with worktreeApply.ts, tryState.ts, verifyRun.ts
 	// and its own copies of the git helpers they share with dist/onDemand.js, about 15 KB. It moved out of

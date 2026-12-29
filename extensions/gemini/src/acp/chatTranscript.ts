@@ -45,7 +45,9 @@ export interface PromptAttachmentLabel {
  * open the Gemini log, or stop a stalled turn.
  */
 /** `newSession`: the chat moves to a new session given the conversation so far, for a session Gemini keeps refusing. */
-export type NoticeAction = 'retry' | 'switchModel' | 'signIn' | 'continue' | 'showLog' | 'stop' | 'newSession' | 'fixErrors';
+export type NoticeAction = 'retry' | 'switchModel' | 'signIn' | 'continue' | 'showLog' | 'stop' | 'newSession' | 'fixErrors'
+	/** A turn that stopped on quota: send it again when the quota resets, and call that off (quotaResume.ts). */
+	| 'resumeAtReset' | 'cancelResume';
 
 /** Another live agent in the same folder with changes still to review in a file this one edits. */
 export interface OtherAgentChanges {
@@ -108,7 +110,10 @@ export type TranscriptItem =
 	 * `retry`: a project's failed wake, which the hub can send again. `actions`: a failed
 	 * or cut-short turn's ways out, on the latest such notice only, until the next turn starts.
 	 */
-	| { readonly id: string; readonly kind: 'notice'; readonly text: string; readonly severity: 'info' | 'error'; readonly retry?: boolean; readonly actions?: readonly NoticeAction[] }
+	| { readonly id: string; readonly kind: 'notice'; readonly text: string; readonly severity: 'info' | 'error'; readonly retry?: boolean; readonly actions?: readonly NoticeAction[];
+		/** A quieter second line: what the notice waits for, while it does. */
+		readonly note?: string;
+	}
 	/** The saved chat's last turn never ended: GeminiCode quit while the agent worked. Offers to send the message again. */
 	| { readonly id: string; readonly kind: 'cutOff'; readonly prompt: string; readonly dismissed?: boolean }
 	/** Compact: the suggestion to compact this chat's session, then the switch to the compacted one. */
@@ -492,14 +497,37 @@ export class ChatTranscript {
 		return item?.kind === 'notice' && item.actions?.includes(action) ? item : undefined;
 	}
 
-	/** Takes the ways out off every notice that offers them, as the next turn starts. */
+	/** Takes the ways out off every notice that offers them, and what it says it waits for, as the next turn starts. */
 	clearNoticeActions(): void {
 		for (const item of this._items) {
 			if (item.kind === 'notice' && item.actions) {
-				const { actions: _actions, ...rest } = item;
-				this.upsert(rest);
+				this.upsert(withoutNoticeActions(item));
 			}
 		}
+	}
+
+	/** Rewords notice `id` and its ways out, while it still offers `while_`: more became known about the failure it reports. */
+	updateNotice(id: string, while_: NoticeAction, text: string, actions: readonly NoticeAction[]): boolean {
+		const item = this.noticeOffering(id, while_);
+		if (item) {
+			this.upsert({ ...item, text, actions });
+		}
+		return !!item;
+	}
+
+	/**
+	 * Notice `id` waits to send its turn again (`note` says until when), or no longer does: its
+	 * Resume at Reset becomes Cancel Resume and back. False when the notice does not offer that now.
+	 */
+	setNoticeWaiting(id: string, note: string | undefined): boolean {
+		const item = this.noticeOffering(id, note === undefined ? 'cancelResume' : 'resumeAtReset');
+		if (!item) {
+			return false;
+		}
+		const { note: _note, ...rest } = item;
+		const actions = item.actions?.map((action): NoticeAction => action === 'resumeAtReset' && note !== undefined ? 'cancelResume' : action === 'cancelResume' && note === undefined ? 'resumeAtReset' : action);
+		this.upsert({ ...rest, ...actions ? { actions } : {}, ...note !== undefined ? { note } : {} });
+		return true;
 	}
 
 	/** Offers Retry on the latest error, and on no other. */
@@ -777,6 +805,12 @@ export class ChatTranscript {
 	private newId(): string {
 		return `item-${this.nextId++}`;
 	}
+}
+
+/** A notice without its ways out and what it says it waits for: both are of the window that showed it. */
+export function withoutNoticeActions<T extends Extract<TranscriptItem, { readonly kind: 'notice' }>>(item: T): Omit<T, 'actions' | 'note'> {
+	const { actions: _actions, note: _note, ...rest } = item;
+	return rest;
 }
 
 export function toolCallItemId(toolCallId: string): string {
