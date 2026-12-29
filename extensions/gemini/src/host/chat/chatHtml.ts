@@ -432,6 +432,9 @@ export function chatHtml(webview: vscode.Webview, mediaUri: vscode.Uri, project:
 		modeChip: vscode.l10n.t("Mode: {0}. Click to change it."),
 		modeChipReset: vscode.l10n.t("Back to {0}"),
 		modeRecommended: vscode.l10n.t("Recommended here"),
+		modeFree: vscode.l10n.t("Runs commands without asking"),
+		ranInCopy: vscode.l10n.t("Ran in the copy"),
+		ranInCopyTip: vscode.l10n.t("Ran in the sandbox without asking: it could write only in this agent's copy, the temp folders and, for git, the repository's .git"),
 		modeDetails: {
 			default: vscode.l10n.t("Asks before every change and command"),
 			autoEdit: vscode.l10n.t("Edits apply at once; review them with Keep and Undo. Commands still ask."),

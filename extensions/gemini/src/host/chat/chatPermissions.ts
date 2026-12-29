@@ -16,7 +16,7 @@ import type { PendingPermission, PermissionBroker, PermissionEvent } from '../..
 import type { FromWebview } from '../chatProtocol';
 import type { ChatControllerOptions } from './chatOptions';
 import type { ChatFileLinks } from './chatFiles';
-import { asksWhenContained } from '../../acp/containment';
+import { asksWhenContained, wantsOutOfSandbox } from '../../acp/containment';
 import { knownModes } from '../../acp/sessionSettings';
 
 export type PermissionMessage = Extract<FromWebview, { readonly type: 'permission' }>;
@@ -31,6 +31,14 @@ export class ChatPermissions {
 		/** The session's mode, for what a request means there. */
 		private readonly mode: () => string | undefined = () => undefined,
 	) { }
+
+	/** The tool calls a request was made for: a contained agent's command among them may have run with more than the sandbox gives. */
+	private readonly asked = new Set<string>();
+
+	/** Whether tool call `id`, a shell command of a contained agent, ran with nothing asked: in the sandbox as it is. */
+	ranSandboxed(id: string): boolean {
+		return !!this.options.containment?.on() && !this.asked.has(id);
+	}
 
 	/** The other agents with unreviewed changes in any of `paths`, once each. */
 	othersChanging(paths: readonly string[]): readonly OtherAgentChanges[] {
@@ -50,10 +58,14 @@ export class ChatPermissions {
 	/** Shows a request, or how it was answered, in the transcript. */
 	apply(event: PermissionEvent): void {
 		if (event.kind === 'requested') {
+			this.asked.add(event.permission.request.toolCall.toolCallId);
 			const diffs = diffsOf(event.permission.request.toolCall.content);
 			this.files.remember(event.permission.id, diffs);
-			if (this.options.containment?.on() && this.mode() === knownModes.yolo && asksWhenContained(event.permission.request)) {
-				// The request itself does not say so: in a contained session in YOLO, a shell command asks only to reach further.
+			const containment = this.options.containment;
+			if ((containment?.on() && this.mode() === knownModes.yolo && asksWhenContained(event.permission.request))
+				|| (containment?.sandboxed() && this.mode() === knownModes.autoEdit && wantsOutOfSandbox(event.permission.request))) {
+				// The request itself does not say so: in a contained session in YOLO, a shell command asks only to reach further,
+				// and in a Sandboxed one the request with no session-wide Allow is that one.
 				this.transcript.addNotice(vscode.l10n.t("This command asks to reach outside the agent's copy, or the network: the sandbox refused it as it was. Allow it only if you know why it needs to."), 'info');
 			}
 			this.transcript.addPermission(event.permission, this.othersChanging(diffs.map(diff => diff.path)));

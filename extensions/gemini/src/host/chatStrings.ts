@@ -628,6 +628,11 @@ export interface ChatStrings {
 	readonly modeChipReset: string;
 	/** The mode menu's tag on the mode suggested for this folder. */
 	readonly modeRecommended: string;
+	/** The heading over the modes that run commands without asking. */
+	readonly modeFree: string;
+	/** On a shell command's row: it ran in the sandbox, and its tooltip. */
+	readonly ranInCopy: string;
+	readonly ranInCopyTip: string;
 	/** What each of the CLI's modes does, by mode id, in place of the CLI's own short descriptions. */
 	readonly modeDetails: Readonly<Record<string, string>>;
 	/** The context ring's tooltip; `{0}` is a percentage. */

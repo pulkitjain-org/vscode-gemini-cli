@@ -16,7 +16,7 @@ import { nextApprovalMode } from '../../acp/chatTurns';
 import { setCliDefaultModel } from '../../acp/cliPreferences';
 import { geminiDir } from '../../acp/directRequest';
 import { AgentError, errorMessage } from '../../acp/errors';
-import { containedModeId } from '../../acp/containment';
+import { containedModeId, sandboxedModeId } from '../../acp/containment';
 import { knownModes } from '../../acp/sessionSettings';
 import type { FromWebview, ToWebview } from '../chatProtocol';
 import { getApprovalPolicy } from '../configuration';
@@ -118,9 +118,18 @@ export class ChatSettings implements vscode.Disposable {
 		const client = this.service.client;
 		switch (message.type) {
 			case 'setMode':
-				// Containment is its own entry in the picker; plain YOLO, picked while contained, leaves it.
-				if (message.id === containedModeId || (message.id === knownModes.yolo && this.options.containment?.on())) {
-					void this.contain(message.id === containedModeId);
+				// Containment has its own entries in the picker, and the plain twin of each, picked while in it, leaves it.
+				if (message.id === sandboxedModeId) {
+					void this.contain(true, true, knownModes.autoEdit);
+					break;
+				}
+				if (message.id === containedModeId) {
+					// Whether commands ask in Auto Edit stays as it was: YOLO asks for nothing either way.
+					void this.contain(true, !!this.options.containment?.sandboxed(), knownModes.yolo);
+					break;
+				}
+				if ((message.id === knownModes.yolo && this.options.containment?.on()) || (message.id === knownModes.autoEdit && this.options.containment?.sandboxed())) {
+					void this.contain(false, false, message.id);
 					break;
 				}
 				void this.change(() => client.setMode(message.id).catch(err => this.offerFolderTrust(err, message.id)), err => refusalText('mode', this.nameOf('mode', message.id), err)).then(() => {
@@ -145,38 +154,46 @@ export class ChatSettings implements vscode.Disposable {
 	}
 
 	/**
-	 * The picker's "YOLO, contained" turns containment on, and plain YOLO
-	 * picked while contained turns it off. The CLI reads the sandbox setting
-	 * when a session opens, so either way the chat moves to a new session, in
-	 * YOLO. Every other mode leaves containment as it is.
+	 * The picker's "YOLO, contained" and "Sandboxed" turn containment on, the second with the policy
+	 * that runs commands without asking; plain YOLO picked while contained, and plain Auto Edit
+	 * picked while sandboxed, turn it off. The CLI reads both settings when a session opens, so a
+	 * change of either moves the chat to a new session, in `modeId`. Every other mode leaves
+	 * containment as it is.
 	 */
-	private async contain(on: boolean): Promise<void> {
+	private async contain(on: boolean, sandboxed: boolean, modeId: string): Promise<void> {
 		const containment = this.options.containment;
 		const client = this.service.client;
 		const resync = () => this.post({ type: 'settings', settings: client.settings });
 		if (!containment || !this.session) {
 			return resync();
 		}
-		if (on === containment.on()) {
-			// Contained already, and back to YOLO from another mode.
-			return this.change(() => client.setMode(knownModes.yolo));
+		const before = { on: containment.on(), sandboxed: containment.sandboxed() };
+		if (on === before.on && sandboxed === before.sandboxed) {
+			// In that state already, and back to its mode from another.
+			return this.change(() => client.setMode(modeId));
 		}
 		if (this.session.busy()) {
 			this.transcript.addNotice(vscode.l10n.t("Wait for the turn to end before you change containment: it starts a new session."), 'info');
 			return resync();
 		}
-		const refused = await containment.set(on);
+		const refused = await containment.set(on, sandboxed);
 		if (refused) {
 			this.transcript.addNotice(refused, 'error');
 			return resync();
 		}
-		client.setModeOnNextSession(knownModes.yolo);
-		const started = await this.session.restart(on
-			? vscode.l10n.t("Contained from here: shell commands can write only in this agent's copy, the temp folders and, for git, the repository's .git. Nothing else asks; a command that wants to reach further does. It does not limit what commands read, or the agent's own file edits. The chat continues in a new session that is given the conversation so far.")
-			: vscode.l10n.t("No longer contained from here: in YOLO, nothing asks. The chat continues in a new session that is given the conversation so far."));
+		client.setModeOnNextSession(modeId);
+		const started = await this.session.restart(sandboxed
+			? vscode.l10n.t("Sandboxed from here: edits and shell commands run without asking, and commands can write only in this agent's copy. One that wants to reach further asks. It does not limit what commands read. The chat continues in a new session that is given the conversation so far.")
+			: on
+				? modeId === knownModes.yolo
+					? vscode.l10n.t("Contained from here: shell commands can write only in this agent's copy, the temp folders and, for git, the repository's .git. Nothing else asks; a command that wants to reach further does. It does not limit what commands read, or the agent's own file edits. The chat continues in a new session that is given the conversation so far.")
+					: vscode.l10n.t("No longer sandboxed from here, and still contained: commands ask again, and can write only in this agent's copy. The chat continues in a new session that is given the conversation so far.")
+				: modeId === knownModes.yolo
+					? vscode.l10n.t("No longer contained from here: in YOLO, nothing asks. The chat continues in a new session that is given the conversation so far.")
+					: vscode.l10n.t("No longer sandboxed from here: commands ask again, and run without the sandbox. The chat continues in a new session that is given the conversation so far."));
 		if (!started) {
-			// Still the old session, which has the setting it opened with: put the record and the file back.
-			await containment.set(!on);
+			// Still the old session, which has the settings it opened with: put the record and the file back.
+			await containment.set(before.on, before.sandboxed);
 			this.transcript.addNotice(vscode.l10n.t("A new session could not start, so containment is as it was."), 'error');
 		}
 		resync();

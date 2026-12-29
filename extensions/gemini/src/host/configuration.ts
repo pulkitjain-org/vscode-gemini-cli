@@ -83,6 +83,14 @@ export function setStorageDirs(dirs: { readonly managedCli: string; readonly bun
 	toolPolicyDir = dirs.toolPolicy;
 }
 
+/**
+ * Where the Sandboxed policy file is kept (containment.ts): a folder beside the tool policy's, since the CLI
+ * gives every file of that one its highest tier. Undefined before activation set the folders.
+ */
+export function sandboxedPolicyDir(): string | undefined {
+	return toolPolicyDir && path.join(path.dirname(toolPolicyDir), 'sandboxed-policy');
+}
+
 /** The approval and shell settings, which the tool policy passes to the CLI. */
 export function getApprovalPolicy(): ApprovalPolicy {
 	const config = vscode.workspace.getConfiguration(configSection);

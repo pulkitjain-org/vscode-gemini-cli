@@ -21,7 +21,7 @@ import { createPreviewTabs, isPreviewShortcut } from './markdownPreview';
 import { renderUserMarkdown } from './items';
 import { closePicker, onPickerKey, updatePicker } from './picker';
 import { setCommit, setRepos, setWorkspace, updateModel } from './pickers';
-import { modeIcon } from './modeIcon';
+import { modeDetailOf, modeIcon } from './modeIcon';
 import { openPlusMenu, updatePlusMenu } from './plusMenu';
 import { setTranscriptBusy } from './transcript';
 import { state, strings, ui, vscode } from './view';
@@ -102,7 +102,7 @@ function updateModeChip(): void {
 	ui.modeChip.dataset.mode = current.id;
 	ui.modeChipLabel.querySelector('.codicon')!.className = `codicon codicon-${modeIcon(current.id)}`;
 	ui.modeChipLabel.querySelector('span')!.textContent = current.name;
-	const detail = strings.modeDetails[current.id] ?? current.description;
+	const detail = modeDetailOf(current, strings.modeDetails);
 	setLabel(ui.modeChipLabel, format(strings.modeChip, detail ? `${current.name}: ${detail}` : current.name));
 	setLabel(ui.modeChipReset, format(strings.modeChipReset, base.name));
 }

@@ -197,7 +197,20 @@ Because of that last point, GeminiCode guards what the sandbox leaves open:
 - **A session never opens in YOLO under a label that is not true.** If the sandbox setting cannot be written or read back when a session opens, the agent stops being contained, its session opens in Default, and a message says why.
 - **No answer from earlier covers the sandbox's request.** A contained agent's shell request always shows its card, with **Allow once** and **Reject**: what you allowed for the session does not answer it.
 
-Picking it, or picking plain **YOLO** to leave it, starts a new session that is given the conversation so far, because the Gemini CLI reads the setting when a session opens. Wait for a turn to end first. Every other mode keeps containment: the picker marks them **, contained**, and the agent's tooltip in the Agents view says **Contained**.
+### Sandboxed
+
+**Sandboxed** is the same sandbox without YOLO, for the usual case: let the agent edit, build and test in its copy without a card for each command, and still be asked before anything reaches further. It is offered below Auto Edit to the same agents (macOS, own branch, one repository) whenever Auto Edit is allowed; `gemini.approval.allowYolo` can stay off.
+
+- **Edits apply at once**, as in Auto Edit, and you review them with Keep and Undo.
+- **Shell commands in the copy run without asking**, pipes and redirection included, and can write only where a contained agent's can. Each such row in the chat says **Ran in the copy**.
+- **These still ask**: a command that wants to reach outside the copy or use the network (its card has **Allow once** and **Reject** only, under a line that says why), a build or test command after the agent edited a build file such as `package.json`, a command that runs another inside `$(...)`, an edit to a file that decides what runs, and every MCP tool that asks in Auto Edit.
+- **Everything above about a contained agent holds**: the guards on hooks, git settings and the copy's CLI settings, the sandboxed Verify, and the limit that commands can still read any file you can.
+
+The picker lists Sandboxed, YOLO and YOLO, contained under **Runs commands without asking**, with a lock on the two that are held to the copy. Picking plain **Auto Edit** leaves the sandbox; picking **YOLO, contained** keeps it and stops the remaining questions.
+
+Sandboxed is a policy file of GeminiCode's own, kept outside every copy, that the copy's settings name (`policyPaths`) beside the sandbox setting. It allows the shell tool in Auto Edit only, and only for sessions in that copy.
+
+Picking either mode, or picking its plain twin to leave it, starts a new session that is given the conversation so far, because the Gemini CLI reads the setting when a session opens. Wait for a turn to end first. Every other mode keeps containment: the picker marks them **, contained**, and the agent's tooltip in the Agents view says **Contained** or **Sandboxed**. A contained agent's sessions run in a Gemini CLI process of their own, started in the copy, since a session reopened on the window's shared process does not get the copy's settings.
 
 Containment is the Gemini CLI's own `security.toolSandboxing`, which GeminiCode writes into the copy's `.gemini/settings.json`. The file stays out of the agent's commits: when your repository tracks it, git is told to skip it in this copy (so the agent's own edits to that file are skipped too), and otherwise one line in the repository's `.git/info/exclude` hides it. That line is taken out again when you remove the last contained agent.
 

@@ -34,7 +34,7 @@ import { AgentSession } from '../agentSession';
 import type { CommitSettler } from '../commitSettler';
 import { toolChipsFor } from '../toolChips';
 import { ChatActivity, ChatController, ChatEnhancer, ChatWorkspace, FileSearch } from '../chatController';
-import { getApprovalPolicy, includedFolderPaths } from '../configuration';
+import { getApprovalPolicy, includedFolderPaths, sandboxedPolicyDir } from '../configuration';
 import { configuredDefaultMode } from '../defaultMode';
 import { isModeAllowed } from '../../acp/toolPolicy';
 import { effectiveStartMode } from '../../acp/chatTurns';
@@ -53,7 +53,7 @@ import type { AgentSideLinks } from './agentSideLinks';
 import type { AgentTabs } from './agentTabs';
 import { spareDelayMs, type SpareSession } from './spareSession';
 import { showError } from '../errorNotice';
-import { applyContainment, containmentInEffect, containmentSupported, restoreContainedSettings } from '../../acp/containment';
+import { applyContainment, containmentInEffect, containmentSupported, prepareSandboxedPolicy, restoreContainedSettings } from '../../acp/containment';
 import { clearBusy, markBusy } from '../../acp/copyBusy';
 import type { ContainedGuard } from './containedGuard';
 import { extensionChunk } from '../lazyFeature';
@@ -111,6 +111,12 @@ export interface AgentStartHost {
 	turnChanged(id: string): void;
 }
 
+/** The Sandboxed policy file, written when it is not there as it should be; undefined before activation set the storage folders. */
+async function sandboxedPolicyFile(): Promise<string | undefined> {
+	const dir = sandboxedPolicyDir();
+	return dir ? prepareSandboxedPolicy(dir) : undefined;
+}
+
 export class AgentStarter {
 
 	/** The model an agent's first session starts on, picked in the New thread dialog or the browser's New Agent. */
@@ -144,7 +150,7 @@ export class AgentStarter {
 
 	/** What holds a contained agent to its copy between sessions and turns: loaded with the first one. */
 	private get guard(): ContainedGuard {
-		return this.guardLoaded ??= new (extensionChunk<typeof import('../../onDemand')>('onDemand')().ContainedGuard)(this.host.model, { applyContainment, containmentInEffect, restoreContainedSettings }, message => this.host.service.writeLog(message));
+		return this.guardLoaded ??= new (extensionChunk<typeof import('../../onDemand')>('onDemand')().ContainedGuard)(this.host.model, { policyFile: sandboxedPolicyFile, applyContainment, containmentInEffect, restoreContainedSettings }, message => this.host.service.writeLog(message));
 	}
 
 	/**
@@ -299,13 +305,20 @@ export class AgentStarter {
 				openReview: () => host.view.openReview?.(record.id),
 				openMergeRequest: () => void vscode.commands.executeCommand('gemini.team.openMergeRequest', record.id),
 				verifyGoal: () => void host.view.verifyGoal(record.id),
-				// An agent in a copy of its own, in one repository, where the sandbox was measured and YOLO is allowed.
+				// An agent in a copy of its own, in one repository, where the sandbox was measured and the mode it runs in is allowed.
 				...record.worktree && !record.repos?.length && !project ? {
 					containment: {
 						offered: () => containmentSupported() && isModeAllowed(getApprovalPolicy(), 'yolo'),
 						on: contained,
-						set: async on => {
-							const refused = await applyContainment(cwd, on).catch(err => errorMessage(err));
+						// Sandboxed needs no YOLO: its session is in Auto Edit.
+						sandboxedOffered: () => containmentSupported() && isModeAllowed(getApprovalPolicy(), 'autoEdit'),
+						sandboxed: () => !!host.model.agent(record.id)?.sandboxed,
+						set: async (on, sandboxed = false) => {
+							const policy = await sandboxedPolicyFile().catch(() => undefined);
+							if (on && sandboxed && !policy) {
+								return vscode.l10n.t("Sandboxed could not be turned on: its policy file could not be written.");
+							}
+							const refused = await applyContainment(cwd, on, policy ? { file: policy, on: sandboxed } : undefined).catch(err => errorMessage(err));
 							if (refused) {
 								return refused === 'linked'
 									? vscode.l10n.t("This agent can't be contained: the .gemini folder in its copy is a link to another folder, and the setting would be written there.")
@@ -313,7 +326,7 @@ export class AgentStarter {
 										? vscode.l10n.t("This agent can't be contained: .gemini/settings.json in its copy is not valid JSON.")
 										: vscode.l10n.t("Containment could not be changed: {0}", refused);
 							}
-							host.model.setContained(record.id, on);
+							host.model.setContained(record.id, on, sandboxed);
 							setGitHardened(cwd, on);
 							return undefined;
 						},

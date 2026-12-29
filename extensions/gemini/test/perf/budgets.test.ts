@@ -144,7 +144,9 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// left (copyBusy.ts, setupLeftovers.ts, verifyScratch.ts). The contained agent's turn guard (gitGuard.ts, about 5 KB
 	// with its messages) went to dist/onDemand.js. The budget went up by 14 KB for the rest.
 	// How a side question is answered moved to dist/onDemand.js, about 2.3 KB: about 987.6 KB.
-	'dist/extension.js': 990_000,
+	// Sandboxed mode (its entries in the mode picker, its policy file and settings, the switch into and out of it and
+	// its notices) added about 3.6 KB where 2.4 KB was left: the budget went up by 2 KB for it.
+	'dist/extension.js': 992_000,
 	// The agent's connection with the ACP SDK and zod (English messages only), and the benchmark's own ACP client,
 	// about 254 KB (src/connection.ts), loaded when the first agent process starts, seconds after activation.
 	// ACP SDK 2.7.0 took it to about 154 KB.

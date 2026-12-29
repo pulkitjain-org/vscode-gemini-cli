@@ -52,7 +52,7 @@ import { SharedPageChip } from './chat/chatSharedPage';
 import { SideLinksColumn } from './chat/chatSideLinks';
 import { ChatTurn, type TurnOutcome } from './chat/chatTurn';
 import { ChatUsage, contextCommand, statsCommand } from './chat/chatUsage';
-import { withContainedMode } from '../acp/containment';
+import { withContainedMode, type ContainedWords } from '../acp/containment';
 
 export type { ChatControllerOptions, ChatEnhancer, ChatGit, ChatHost, ChatProject, ChatSharedPage, ChatTerminal, ChatWorkspace, FileSearch } from './chat/chatOptions';
 
@@ -183,6 +183,9 @@ export class ChatController implements vscode.Disposable {
 		// A long tool output is kept whole here for Show All; the transcript, and every reset, carries its first and last lines.
 		this.transcript.trimOutput = (itemId, part, text) => this.files.outputs.put(itemId, part, text);
 		this.permissions = new ChatPermissions(service.permissions, this.transcript, this.files, options, () => client.settings.mode?.currentId);
+		if (options.containment) {
+			this.transcript.ranSandboxed = id => this.permissions.ranSandboxed(id);
+		}
 		this.follow = new ChatFollow(client.cwd, options, post, file => this.files.opensItself(file));
 		this.git = new ChatGitControls(options, isBusy, isAttached, post);
 		this.usage = new ChatUsage(client, options, () => this.transcript.items.length > 0, isAttached, post, (used, limit) => this.compacting.contextChanged(used, limit));
@@ -920,8 +923,8 @@ export class ChatController implements vscode.Disposable {
 		}
 		const containment = this.options.containment;
 		if (containment && (message.type === 'settings' || message.type === 'reset')) {
-			// The pickers show containment as a mode of its own; the session's mode is YOLO.
-			message = { ...message, settings: withContainedMode(message.settings, { offered: containment.offered(), on: containment.on() }, containedEntry()) };
+			// The pickers show containment as modes of its own; the session's mode is YOLO, or Auto Edit for Sandboxed.
+			message = { ...message, settings: withContainedMode(message.settings, { offered: containment.offered(), on: containment.on(), sandboxedOffered: containment.sandboxedOffered(), sandboxed: containment.sandboxed() }, containedEntry()) };
 		}
 		void this.webview?.postMessage(message);
 	}
@@ -948,9 +951,13 @@ export async function openChatAsMarkdown(title: string, items: readonly Transcri
 	await vscode.window.showTextDocument(document, { preview: false, viewColumn: column });
 }
 
-/** The mode picker's entry for YOLO with containment. */
-function containedEntry(): { name: string; description: string; suffix: string; leaves: string } {
+/** The mode picker's words for containment: the entries for YOLO with it and for Sandboxed. */
+function containedEntry(): ContainedWords {
 	return {
+		sandboxed: {
+			name: vscode.l10n.t("Sandboxed"), description: vscode.l10n.t("Edits files and runs commands in this agent's copy without asking; asks before anything reaches outside it"),
+			leaves: vscode.l10n.t("Leaves the sandbox: edits apply at once, and commands ask"),
+		},
 		name: vscode.l10n.t("YOLO, contained"), description: vscode.l10n.t("Runs everything without asking; shell commands can write only in this agent's copy"),
 		suffix: vscode.l10n.t(", contained"), leaves: vscode.l10n.t("Leaves containment: runs everything without asking, anywhere"),
 	};

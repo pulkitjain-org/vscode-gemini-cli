@@ -51,6 +51,8 @@ export interface AgentRecord {
 	readonly checks?: { readonly summary: string; readonly at: number };
 	/** Its shell commands run in the CLI's sandbox, which lets them write only in its own copy (containment.ts). */
 	readonly contained?: boolean;
+	/** Contained, and its sessions' settings name the policy that runs shell commands without asking in Auto Edit: the Sandboxed mode (containment.ts). */
+	readonly sandboxed?: boolean;
 	/** The step its current session is for, when its work goes in steps (runPhase.ts): the session lists that step's team tools only. */
 	readonly phase?: RunPhase;
 	/** Started on a ticket with Test First: where it stands (testFirst.ts). */
@@ -543,9 +545,9 @@ export class AgentsModel {
 		this.update(id, a => ({ ...a, checks: { summary, at: this.now() } }));
 	}
 
-	/** Whether agent `id`'s sessions are contained. */
-	setContained(id: string, contained: boolean): void {
-		this.update(id, a => ({ ...a, contained: contained || undefined }));
+	/** Whether agent `id`'s sessions are contained, and whether they are in Sandboxed mode's state, which is never without containment. */
+	setContained(id: string, contained: boolean, sandboxed = false): void {
+		this.update(id, a => ({ ...a, contained: contained || undefined, sandboxed: (contained && sandboxed) || undefined }));
 	}
 
 	/** The step agent `id`'s session is for; undefined when its work no longer goes in steps. */
@@ -788,6 +790,7 @@ function isAgentRecord(value: unknown): value is AgentRecord {
 		&& (a.readerOf === undefined || typeof a.readerOf === 'string')
 		&& (a.phase === undefined || isRunPhase(a.phase))
 		&& (a.contained === undefined || typeof a.contained === 'boolean')
+		&& (a.sandboxed === undefined || typeof a.sandboxed === 'boolean')
 		&& (a.project === undefined || (a.project?.role === 'coordinator' && (a.project.model === undefined || typeof a.project.model === 'string')) || (a.project?.role === 'thread' && typeof a.project.coordinator === 'string'));
 }
 

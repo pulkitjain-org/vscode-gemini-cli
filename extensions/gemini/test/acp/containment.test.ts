@@ -7,12 +7,12 @@ import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { applyContainment, asksWhenContained, containedModeId, containmentInEffect, containmentSupported, restoreContainedSettings, setToolSandboxing, withContainedMode, withoutContainment } from '../../src/acp/containment';
+import { applyContainment, asksWhenContained, containedModeId, containmentInEffect, containmentSupported, prepareSandboxedPolicy, restoreContainedSettings, sandboxedModeId, sandboxedPolicy, setSandboxedPolicy, setToolSandboxing, wantsOutOfSandbox, withContainedMode } from '../../src/acp/containment';
 import { forgetContainment } from '../../src/acp/containmentExclude';
 import { cliModeList } from '../../src/acp/sessionSettings';
 import { commitAll, createWorktreeAt, git } from '../../src/acp/worktrees';
 
-const entry = { name: 'YOLO, contained', description: 'Contained', suffix: ', contained', leaves: 'Leaves containment' };
+const entry = { name: 'YOLO, contained', description: 'Contained', suffix: ', contained', leaves: 'Leaves containment', sandboxed: { name: 'Sandboxed', description: 'In the copy', leaves: 'Leaves the sandbox' } };
 const session = (currentId: string) => ({ mode: { currentId, available: cliModeList }, model: { currentId: 'pro', available: [] } });
 
 describe('containment in the mode picker', () => {
@@ -38,8 +38,37 @@ describe('containment in the mode picker', () => {
 			.toEqual([session('default'), noYolo, {}]);
 	});
 
+	it('offers Sandboxed after Auto Edit, with no YOLO needed, and marks its own descriptions for the pickers', () => {
+		const noYolo = { mode: { currentId: 'default', available: cliModeList.filter(choice => choice.id !== 'yolo') } };
+		const shown = withContainedMode(noYolo, { offered: false, on: false, sandboxedOffered: true }, entry);
+		const both = withContainedMode(session('default'), { offered: true, on: false, sandboxedOffered: true }, entry);
+		expect([shown.mode?.available.map(choice => [choice.id, choice.name, choice.described]), shown.mode?.currentId, both.mode?.available.map(choice => choice.name)]).toEqual([
+			[['default', 'Default', undefined], ['autoEdit', 'Auto Edit', undefined], [sandboxedModeId, 'Sandboxed', true], ['plan', 'Plan', undefined]], 'default',
+			['Default', 'Auto Edit', 'Sandboxed', 'YOLO', 'YOLO, contained', 'Plan'],
+		]);
+	});
+
+	it('is the current entry for a sandboxed agent in Auto Edit, whose plain Auto Edit and plain YOLO are the ways out', () => {
+		const state = { offered: true, on: true, sandboxedOffered: true, sandboxed: true };
+		const shown = withContainedMode(session('autoEdit'), state, entry);
+		expect([shown.mode?.currentId, shown.mode?.available.map(choice => [choice.id, choice.name, choice.description]), withContainedMode(session('default'), state, entry).mode?.currentId, withContainedMode(session('yolo'), state, entry).mode?.currentId]).toEqual([sandboxedModeId, [
+			['default', 'Default, contained', 'Prompts for approval'], ['autoEdit', 'Auto Edit', 'Leaves the sandbox'], [sandboxedModeId, 'Sandboxed', 'In the copy'],
+			['yolo', 'YOLO', 'Leaves containment'], [containedModeId, 'YOLO, contained', 'Contained'], ['plan', 'Plan, contained', 'Read-only mode'],
+		], 'default', containedModeId]);
+	});
+
 	it('is offered only where the sandbox was measured', () => {
 		expect([containmentSupported('darwin'), containmentSupported('linux'), containmentSupported('win32')]).toEqual([true, false, false]);
+	});
+});
+
+describe('what a Sandboxed session\'s request is', () => {
+	it('is the one that wants out of the sandbox when it is a shell request with no session-wide Allow, which only words the card', () => {
+		const request = (kind: string, ...options: string[]) => ({ toolCall: { kind }, options: options.map(each => ({ kind: each })) });
+		expect([
+			wantsOutOfSandbox(request('execute', 'allow_once', 'reject_once')), wantsOutOfSandbox(request('execute', 'allow_always', 'allow_once', 'reject_once')),
+			wantsOutOfSandbox(request('edit', 'allow_once', 'reject_once')),
+		]).toEqual([true, false, false]);
 	});
 });
 
@@ -66,9 +95,23 @@ describe('the setting', () => {
 		]);
 	});
 
-	it('does not make a copy\'s settings differ from its repository\'s', () => {
-		const repository = { model: { name: 'pro' } };
-		expect([withoutContainment({ model: { name: 'pro' }, security: { toolSandboxing: true } }), withoutContainment({ security: { toolSandboxing: true } }), repository]).toEqual([repository, {}, { model: { name: 'pro' } }]);
+	it('names the Sandboxed policy file among the settings\' policy files, and takes only that one out again', () => {
+		const settings: Record<string, unknown> = { policyPaths: ['/team/rules.toml'] };
+		setSandboxedPolicy(settings, '/gc/sandboxed.toml', true);
+		setSandboxedPolicy(settings, '/gc/sandboxed.toml', true);
+		const on = JSON.parse(JSON.stringify(settings));
+		setSandboxedPolicy(settings, '/gc/sandboxed.toml', false);
+		const alone: Record<string, unknown> = {};
+		setSandboxedPolicy(alone, '/gc/sandboxed.toml', true);
+		const aloneOn = JSON.parse(JSON.stringify(alone));
+		setSandboxedPolicy(alone, '/gc/sandboxed.toml', false);
+		expect([on, settings, aloneOn, alone]).toEqual([{ policyPaths: ['/team/rules.toml', '/gc/sandboxed.toml'] }, { policyPaths: ['/team/rules.toml'] }, { policyPaths: ['/gc/sandboxed.toml'] }, {}]);
+	});
+
+	it('allows shell commands in Auto Edit alone, redirection with them, with nothing the CLI\'s RE2 would skip', () => {
+		expect(sandboxedPolicy().split('\n').filter(line => line && !line.startsWith('#'))).toEqual([
+			'[[rule]]', 'toolName = "run_shell_command"', 'decision = "allow"', 'priority = 100', 'modes = ["autoEdit"]', 'allowRedirection = true',
+		]);
 	});
 });
 
@@ -165,6 +208,39 @@ describe('containing an agent\'s copy', () => {
 		const on = await containmentInEffect(copy);
 		await fs.writeFile(path.join(copy, '.gemini', 'settings.json'), '{ "security": { "toolSandboxing": "yes" } }');
 		expect([before, on, await containmentInEffect(copy)]).toEqual([false, true, false]);
+	});
+
+	it('writes the Sandboxed policy once, names it in the copy\'s settings, reads both back, and puts both back before a session opens', async () => {
+		const dir = path.join(root, 'storage', 'sandboxed-policy');
+		const file = await prepareSandboxedPolicy(dir);
+		const written = await fs.stat(file);
+		await prepareSandboxedPolicy(dir);
+		await fs.mkdir(path.join(repo, '.gemini'), { recursive: true });
+		await fs.writeFile(path.join(repo, '.gemini', 'settings.json'), '{ "policyPaths": ["/team/rules.toml"] }\n');
+		await commitAll(repo, 'Team settings');
+		const base = (await git(repo, ['rev-parse', 'HEAD'])).trim();
+		await createWorktreeAt(repo, 'agent', copy);
+		const settings = async () => JSON.parse(await fs.readFile(path.join(copy, '.gemini', 'settings.json'), 'utf8'));
+		await applyContainment(copy, true, { file, on: true });
+		const on = [await settings(), await containmentInEffect(copy, file), await containmentInEffect(copy)];
+		// As the agent's shell could: the policy's name taken out, so commands would ask again under the mode's name.
+		await fs.writeFile(path.join(copy, '.gemini', 'settings.json'), '{ "security": { "toolSandboxing": true } }');
+		const gone = await containmentInEffect(copy, file);
+		const restored = await restoreContainedSettings(copy, base, file);
+		const back = await settings();
+		// Contained and no longer sandboxed: the name goes, the sandbox and the team's own policy file stay.
+		await applyContainment(copy, true, { file, on: false });
+		const left = await settings();
+		await applyContainment(copy, false, { file, on: false });
+		expect({
+			content: await fs.readFile(file, 'utf8') === sandboxedPolicy(), sameFile: (await fs.stat(file)).mtimeMs === written.mtimeMs,
+			on, gone, restored, back, left, off: await settings(), status: await status(copy),
+		}).toEqual({
+			content: true, sameFile: true,
+			on: [{ policyPaths: ['/team/rules.toml', file], security: { toolSandboxing: true } }, true, true], gone: false,
+			restored: { settings: true, policies: [] }, back: { policyPaths: ['/team/rules.toml', file], security: { toolSandboxing: true } },
+			left: { policyPaths: ['/team/rules.toml'], security: { toolSandboxing: true } }, off: { policyPaths: ['/team/rules.toml'] }, status: '',
+		});
 	});
 
 	it('puts a contained copy\'s settings and policies back to what the copy started from, before a session opens', async () => {

@@ -389,6 +389,12 @@ function renderToolCall(item: ItemOf<'toolCall'>, toggleToolCall: ToggleToolCall
 	kindIcon.classList.add('kind-icon');
 	row.append(kindIcon, title);
 	setTip(row, item.title);
+	if (item.sandboxed) {
+		const mark = el('span', 'tool-sandboxed');
+		mark.append(icon('lock'), el('span', undefined, strings.ranInCopy));
+		setTip(mark, strings.ranInCopyTip);
+		row.append(mark);
+	}
 
 	for (const location of item.locations) {
 		// A file the title already names needs no chip of its own; the title opens it.
