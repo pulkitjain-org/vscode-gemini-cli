@@ -9,6 +9,13 @@
 // git command, the repository's .git. The session runs in YOLO, so nothing
 // asks but a command that wants to reach further, and that one always does.
 //
+// Sandboxed is the same sandbox for a session in Auto Edit: a policy file the
+// copy's settings name (`policyPaths`) lets the CLI run the session's shell
+// commands without asking. The CLI still asks for a command that wants to
+// reach further, for a build command after a build file was edited, and for
+// command substitution; GeminiCode answers none of them for the user, since
+// a request that widens the sandbox can look like any other (FINDINGS.md).
+//
 // The CLI turns this on from the settings file of the session's folder
 // (`security.toolSandboxing`), read when a session opens, so GeminiCode
 // writes that one setting into the copy and keeps the file out of the
@@ -22,34 +29,109 @@ import * as path from 'node:path';
 import { isRecord, writeFileAtomic } from './fsUtil';
 import { editSettingsText, readSettingsFile, stripJsonComments, updateSettingsFile } from './projectSettings';
 import { knownModes, type SessionChoice, type SessionSettings } from './sessionSettings';
+import { shellToolName } from './toolPolicy';
 import { excludeNote } from './containmentExclude';
 import { git } from './worktrees';
 
 /** The picker's entry for YOLO with containment. Not a mode of the CLI's: the session is in YOLO. */
 export const containedModeId = 'yolo-contained';
 
+/** The picker's entry for Sandboxed. Not a mode of the CLI's: the session is in Auto Edit, with the policy below. */
+export const sandboxedModeId = 'sandboxed';
+
+/** The file GeminiCode keeps the Sandboxed policy in, in a folder of its own outside every copy. */
+export const sandboxedPolicyName = 'sandboxed.toml';
+
+/**
+ * The policy a Sandboxed session's settings name: the CLI runs its shell commands without asking, in
+ * Auto Edit alone, so Default and Plan ask as ever. Redirection is allowed with it, since the sandbox
+ * bounds where a command writes however it writes. In the CLI's user tier: GeminiCode's own policy
+ * (toolPolicy.ts), which denies and asks, outranks it.
+ */
+export function sandboxedPolicy(): string {
+	return [
+		'# Written by GeminiCode for agents in Sandboxed mode. Changes are overwritten.',
+		'',
+		'[[rule]]',
+		`toolName = "${shellToolName}"`,
+		'decision = "allow"',
+		'priority = 100',
+		`modes = ["${knownModes.autoEdit}"]`,
+		'allowRedirection = true',
+		'',
+	].join('\n');
+}
+
+/** Writes the Sandboxed policy into `dir` when it is not there as it should be, and returns the file. */
+export async function prepareSandboxedPolicy(dir: string): Promise<string> {
+	const file = path.join(dir, sandboxedPolicyName);
+	const content = sandboxedPolicy();
+	if (await fs.readFile(file, 'utf8').catch(() => undefined) !== content) {
+		await fs.mkdir(dir, { recursive: true });
+		await writeFileAtomic(file, content);
+	}
+	return file;
+}
+
 /** Where the sandbox was measured. Elsewhere it is not offered. */
 export function containmentSupported(platform: NodeJS.Platform = process.platform): boolean {
 	return platform === 'darwin';
 }
 
+/** What the pickers are told about an agent's containment. `sandboxed` is never on without `on`. */
+export interface ContainedState {
+	/** Whether "YOLO, contained" is offered. */
+	readonly offered: boolean;
+	readonly on: boolean;
+	/** Whether "Sandboxed" is offered. */
+	readonly sandboxedOffered?: boolean;
+	readonly sandboxed?: boolean;
+}
+
+/** The pickers' words for containment. */
+export interface ContainedWords extends Pick<SessionChoice, 'name' | 'description'> {
+	/** After the name of a mode that stays contained. */
+	readonly suffix: string;
+	/** Plain YOLO's description while contained. */
+	readonly leaves: string;
+	/** The Sandboxed entry, and plain Auto Edit's description while sandboxed. */
+	readonly sandboxed: Pick<SessionChoice, 'name' | 'description'> & { readonly leaves: string };
+}
+
 /**
- * The session's settings as the pickers show them: with the contained entry
- * after YOLO when it is `offered`, and as the current one when the session
- * is in YOLO and contained. Containment stays through the other modes. A session without YOLO is offered neither.
+ * The session's settings as the pickers show them: with the Sandboxed entry after Auto Edit and
+ * the contained one after YOLO where each is offered, and as the current one when the session is
+ * in that mode and the agent in that state. Containment stays through the other modes, whose
+ * names then say so; the plain twin of each entry is the way out, and its description says that.
  */
-export function withContainedMode(settings: SessionSettings, state: { readonly offered: boolean; readonly on: boolean }, entry: Pick<SessionChoice, 'name' | 'description'> & { readonly suffix: string; readonly leaves: string }): SessionSettings {
+export function withContainedMode(settings: SessionSettings, state: ContainedState, words: ContainedWords): SessionSettings {
 	const mode = settings.mode;
-	const at = mode?.available.findIndex(choice => choice.id === knownModes.yolo) ?? -1;
-	if (!mode || at < 0 || !(state.offered || state.on)) {
+	const has = (id: string) => !!mode?.available.some(choice => choice.id === id);
+	const contained = has(knownModes.yolo) && (state.offered || state.on);
+	const sandboxed = has(knownModes.autoEdit) && (!!state.sandboxedOffered || !!state.sandboxed);
+	if (!mode || !(contained || sandboxed)) {
 		return settings;
 	}
-	// While contained, every mode's name says so, and plain YOLO says that it is the way out.
-	const named = state.on
-		? mode.available.map(choice => choice.id === knownModes.yolo ? { ...choice, description: entry.leaves } : { ...choice, name: `${choice.name}${entry.suffix}` })
-		: mode.available;
-	const available = [...named.slice(0, at + 1), { id: containedModeId, name: entry.name, description: entry.description }, ...named.slice(at + 1)];
-	return { ...settings, mode: { ...mode, available, currentId: state.on && mode.currentId === knownModes.yolo ? containedModeId : mode.currentId } };
+	const stays = (choice: SessionChoice): SessionChoice => state.on ? { ...choice, name: `${choice.name}${words.suffix}` } : choice;
+	const available = mode.available.flatMap((choice): SessionChoice[] => {
+		if (choice.id === knownModes.yolo) {
+			return [
+				state.on ? { ...choice, description: words.leaves, described: true } : choice,
+				...contained ? [{ id: containedModeId, name: words.name, description: words.description, described: true as const }] : [],
+			];
+		}
+		if (choice.id === knownModes.autoEdit) {
+			return [
+				state.sandboxed ? { ...choice, description: words.sandboxed.leaves, described: true } : stays(choice),
+				...sandboxed ? [{ id: sandboxedModeId, name: words.sandboxed.name, description: words.sandboxed.description, described: true as const }] : [],
+			];
+		}
+		return [stays(choice)];
+	});
+	const currentId = state.on && mode.currentId === knownModes.yolo ? containedModeId
+		: state.sandboxed && mode.currentId === knownModes.autoEdit ? sandboxedModeId
+			: mode.currentId;
+	return { ...settings, mode: { ...mode, available, currentId } };
 }
 
 /** `settings` with the per-command sandbox on or off, and nothing else touched. */
@@ -67,11 +149,30 @@ export function setToolSandboxing(settings: Record<string, unknown>, on: boolean
 	}
 }
 
-/** A folder's settings without what containment adds, so two folders that differ only in it compare equal. */
-export function withoutContainment(settings: Record<string, unknown>): Record<string, unknown> {
-	const copy = { ...settings };
-	setToolSandboxing(copy, false);
-	return copy;
+/** `settings` with the Sandboxed policy `file` among the policy files they name, or not, and no other entry touched. */
+export function setSandboxedPolicy(settings: Record<string, unknown>, file: string, on: boolean): void {
+	const others = Array.isArray(settings.policyPaths) ? settings.policyPaths.filter(each => each !== file) : [];
+	if (on || others.length) {
+		settings.policyPaths = on ? [...others, file] : others;
+	} else {
+		delete settings.policyPaths;
+	}
+}
+
+/** The Sandboxed policy file, and whether a copy's settings are to name it. Left out, the settings' policy files are not touched. */
+export interface SandboxedPolicy {
+	readonly file: string;
+	readonly on: boolean;
+}
+
+/**
+ * Whether a shell request in a Sandboxed session is the one that wants out of the sandbox. The
+ * CLI offers no "allow for the session" on that one, and does on its others (gemini-cli 0.74).
+ * It decides only what the card is told, never an answer: a command that widens the sandbox
+ * after a build file was edited carries the session-wide option too.
+ */
+export function wantsOutOfSandbox(request: { readonly toolCall: { readonly kind?: string | null }; readonly options: readonly { readonly kind: string }[] }): boolean {
+	return request.toolCall.kind === 'execute' && !request.options.some(option => option.kind === 'allow_always');
 }
 
 /**
@@ -100,9 +201,10 @@ export type ContainmentRefusal = 'linked' | 'invalid';
  * index, and one it does not is named in the repository's info/exclude.
  * Refuses, changing nothing, when `.gemini` there is a link (a project
  * thread's is the user's own folder) or the file is not one the CLI could
- * read. Safe to repeat: every session's open does.
+ * read. With `policy`, the settings also name the Sandboxed policy file, or
+ * no longer do. Safe to repeat: every session's open does.
  */
-export async function applyContainment(cwd: string, on: boolean): Promise<ContainmentRefusal | undefined> {
+export async function applyContainment(cwd: string, on: boolean, policy?: SandboxedPolicy): Promise<ContainmentRefusal | undefined> {
 	const folder = path.join(cwd, '.gemini');
 	const file = containedSettingsFile(cwd);
 	const link = async (target: string) => (await fs.lstat(target).catch(() => undefined))?.isSymbolicLink() ?? false;
@@ -114,7 +216,13 @@ export async function applyContainment(cwd: string, on: boolean): Promise<Contai
 		return undefined;
 	}
 	await fs.mkdir(folder, { recursive: true });
-	if (!await updateSettingsFile(file, settings => setToolSandboxing(settings, on))) {
+	const change = (settings: Record<string, unknown>) => {
+		setToolSandboxing(settings, on);
+		if (policy) {
+			setSandboxedPolicy(settings, policy.file, on && policy.on);
+		}
+	};
+	if (!await updateSettingsFile(file, change)) {
 		return 'invalid';
 	}
 	const tracked = await git(cwd, ['ls-files', '--error-unmatch', '--', file]).then(() => true, () => false);
@@ -158,11 +266,13 @@ export async function applyContainment(cwd: string, on: boolean): Promise<Contai
 /**
  * Whether the sandbox setting is in the file the CLI reads for a session in `cwd`. Read back
  * after it was written and before the session opens: a session opened without it runs in YOLO
- * with no sandbox, under a label that says otherwise.
+ * with no sandbox, under a label that says otherwise. With `policyFile`, a Sandboxed agent's: the
+ * settings must name it too.
  */
-export async function containmentInEffect(cwd: string): Promise<boolean> {
-	const security = (await readSettingsFile(containedSettingsFile(cwd))).security;
-	return isRecord(security) && security.toolSandboxing === true;
+export async function containmentInEffect(cwd: string, policyFile?: string): Promise<boolean> {
+	const settings = await readSettingsFile(containedSettingsFile(cwd));
+	return isRecord(settings.security) && settings.security.toolSandboxing === true
+		&& (!policyFile || (Array.isArray(settings.policyPaths) && settings.policyPaths.includes(policyFile)));
 }
 
 /** What `restoreContainedSettings` put back. */
@@ -179,9 +289,10 @@ export interface RestoredSettings {
  * reads both when a session opens and runs what they name (hooks, MCP servers, tool commands,
  * rules that allow without asking) outside the sandbox, and the sandbox lets the agent's shell
  * commands write them, as it does any file in the copy. So before each session of a contained
- * agent opens, they are what they were. Returns what it had to put back, for the user to be told.
+ * agent opens, they are what they were, plus the Sandboxed policy file (`policyFile`) for an agent
+ * in that mode. Returns what it had to put back, for the user to be told.
  */
-export async function restoreContainedSettings(cwd: string, base: string): Promise<RestoredSettings> {
+export async function restoreContainedSettings(cwd: string, base: string, policyFile?: string): Promise<RestoredSettings> {
 	const file = containedSettingsFile(cwd);
 	const isLink = async (target: string) => (await fs.lstat(target).catch(() => undefined))?.isSymbolicLink() ?? false;
 	if (await isLink(path.dirname(file)) || await isLink(file) || await isLink(path.join(cwd, '.gemini', 'policies'))) {
@@ -198,19 +309,25 @@ export async function restoreContainedSettings(cwd: string, base: string): Promi
 			return undefined;
 		}
 	};
+	const ours = (settings: Record<string, unknown>) => {
+		setToolSandboxing(settings, true);
+		if (policyFile) {
+			setSandboxedPolicy(settings, policyFile, true);
+		}
+	};
 	const expected = parsed(committed ?? '') ?? {};
-	setToolSandboxing(expected, true);
+	ours(expected);
 	const text = await fs.readFile(file, 'utf8').catch(() => '');
 	const current = parsed(text);
 	let settings = false;
 	if (!current || JSON.stringify(current) !== JSON.stringify(expected)) {
-		const restored = committed !== undefined ? editSettingsText(committed, each => setToolSandboxing(each, true)) : undefined;
+		const restored = committed !== undefined ? editSettingsText(committed, ours) : undefined;
 		await fs.mkdir(path.dirname(file), { recursive: true });
 		await writeFileAtomic(file, restored ?? `${JSON.stringify(expected, undefined, 2)}\n`);
 		// A file that was only missing the setting is the usual case (a new copy): nothing of the agent's was undone.
 		const before = current ? { ...current } : undefined;
 		if (before) {
-			setToolSandboxing(before, true);
+			ours(before);
 		}
 		settings = !before || JSON.stringify(before) !== JSON.stringify(expected);
 	}

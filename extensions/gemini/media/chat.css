@@ -5085,6 +5085,16 @@ textarea.new-thread-input {
 	color: var(--vscode-textLink-foreground);
 }
 
+.tool-sandboxed {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	flex: none;
+	margin-left: auto;
+	color: var(--gemini-faint);
+	white-space: nowrap;
+}
+
 .subagent-status {
 	flex: none;
 	color: var(--gemini-faint);

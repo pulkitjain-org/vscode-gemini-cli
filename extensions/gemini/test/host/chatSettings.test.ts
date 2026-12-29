@@ -6,13 +6,13 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('vscode', () => import('./vscodeStub'));
 import { AgentError } from '../../src/acp/errors';
-import { containedModeId } from '../../src/acp/containment';
+import { containedModeId, sandboxedModeId } from '../../src/acp/containment';
 import { ChatSettings, refusalText } from '../../src/host/chat/chatSettings';
 
 /** A chat's settings over a client in `mode`, with containment `on`; `log` gets what the picker did. */
-function contained(mode: string, on: boolean, session: { busy?: boolean; starts?: boolean; refuses?: string } = {}) {
+function contained(mode: string, on: boolean, session: { busy?: boolean; starts?: boolean; refuses?: string; sandboxed?: boolean } = {}) {
 	const log: string[] = [];
-	const state = { on, mode };
+	const state = { on, mode, sandboxed: on && !!session.sandboxed };
 	const client = {
 		settings: { get mode() { return { currentId: state.mode, available: [{ id: 'default', name: 'Default' }, { id: 'yolo', name: 'YOLO' }] }; } },
 		onDidChangeModeByAgent: () => ({ dispose() { } }),
@@ -26,12 +26,13 @@ function contained(mode: string, on: boolean, session: { busy?: boolean; starts?
 		transcript as never,
 		{
 			containment: {
-				offered: () => true, on: () => state.on, set: async next => {
+				offered: () => true, on: () => state.on, sandboxedOffered: () => true, sandboxed: () => state.sandboxed, set: async (next, sandboxed = false) => {
 					if (session.refuses && next) {
 						return session.refuses;
 					}
-					log.push(`contain ${next}`);
+					log.push(`contain ${next}${sandboxed ? ', sandboxed' : ''}`);
 					state.on = next;
+					state.sandboxed = next && sandboxed;
 					return undefined;
 				},
 			},
@@ -60,6 +61,33 @@ describe('the contained mode in the picker', () => {
 			off: ['contain false', 'next yolo', 'restart: No longer contained from here', 'post settings'],
 			otherMode: ['mode default', 'post settings'],
 			backToYolo: ['mode yolo', 'post settings'],
+		});
+	});
+
+	it('turns Sandboxed on in Auto Edit, leaves it by plain Auto Edit or plain YOLO, keeps the sandbox for YOLO, contained, and puts it back when the session cannot start', async () => {
+		const failed = contained('yolo', true, { starts: false });
+		expect({
+			on: await pick(contained('default', false), sandboxedModeId),
+			fromContained: await pick(contained('yolo', true), sandboxedModeId),
+			back: await pick(contained('default', true, { sandboxed: true }), sandboxedModeId),
+			autoEdit: await pick(contained('autoEdit', true, { sandboxed: true }), 'autoEdit'),
+			yolo: await pick(contained('autoEdit', true, { sandboxed: true }), 'yolo'),
+			yoloContained: await pick(contained('autoEdit', true, { sandboxed: true }), containedModeId),
+			otherMode: await pick(contained('autoEdit', true, { sandboxed: true }), 'default'),
+			plainAutoEditWhileContained: await pick(contained('yolo', true), 'autoEdit'),
+			failed: await pick(failed, sandboxedModeId),
+			stillContained: [failed.state.on, failed.state.sandboxed],
+		}).toEqual({
+			on: ['contain true, sandboxed', 'next autoEdit', 'restart: Sandboxed from here', 'post settings'],
+			fromContained: ['contain true, sandboxed', 'next autoEdit', 'restart: Sandboxed from here', 'post settings'],
+			back: ['mode autoEdit', 'post settings'],
+			autoEdit: ['contain false', 'next autoEdit', 'restart: No longer sandboxed from here', 'post settings'],
+			yolo: ['contain false', 'next yolo', 'restart: No longer contained from here', 'post settings'],
+			yoloContained: ['mode yolo', 'post settings'],
+			otherMode: ['mode default', 'post settings'],
+			plainAutoEditWhileContained: ['mode autoEdit', 'post settings'],
+			failed: ['contain true, sandboxed', 'next autoEdit', 'restart: Sandboxed from here', 'contain true', 'error: A new session could not start, so containment is as it was', 'post settings'],
+			stillContained: [true, false],
 		});
 	});
 

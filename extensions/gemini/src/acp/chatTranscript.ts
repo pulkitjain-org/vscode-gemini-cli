@@ -79,6 +79,8 @@ export type TranscriptItem =
 		readonly status: acp.ToolCallStatus; readonly locations: readonly ToolCallLocation[]; readonly details: readonly ToolCallDetail[];
 		/** An edit applied without a card (Auto Edit) to a file another agent has unreviewed changes in. */
 		readonly others?: readonly OtherAgentChanges[];
+		/** A shell command that ran in the CLI's sandbox as it was, with no request: it could write only in the agent's copy (containment.ts). */
+		readonly sandboxed?: true;
 	}
 	| { readonly id: string; readonly kind: 'plan'; readonly entries: readonly { readonly content: string; readonly status: acp.PlanEntryStatus }[] }
 	| {
@@ -303,6 +305,9 @@ export class ChatTranscript {
 	 */
 	trimOutput: ((itemId: string, part: number, text: string) => TrimmedOutput) | undefined;
 
+	/** Whether tool call `id`, a shell command, ran in the sandbox with nothing asked of the user; unset, none is marked. */
+	ranSandboxed: ((toolCallId: string) => boolean) | undefined;
+
 	constructor(private readonly now: () => number = Date.now) { }
 
 	get items(): readonly TranscriptItem[] {
@@ -367,7 +372,7 @@ export class ChatTranscript {
 				this.appendText(event.role, event.text, event.messageId);
 				break;
 			case 'toolCall': {
-				const item = toToolCallItem(event.call, this.trimOutput);
+				const item = toToolCallItem(event.call, this.trimOutput, this.ranSandboxed);
 				const shown = this._items.findLast(i => i.id === item.id);
 				const others = shown?.kind === 'toolCall' ? shown.others : undefined;
 				// An update of a finished call carries no content: it keeps what it showed.
@@ -778,7 +783,7 @@ export function toolCallItemId(toolCallId: string): string {
 	return `tool-${toolCallId}`;
 }
 
-function toToolCallItem(call: ToolCallModel, trim: ChatTranscript['trimOutput']): Extract<TranscriptItem, { readonly kind: 'toolCall' }> {
+function toToolCallItem(call: ToolCallModel, trim: ChatTranscript['trimOutput'], ranSandboxed?: ChatTranscript['ranSandboxed']): Extract<TranscriptItem, { readonly kind: 'toolCall' }> {
 	const id = toolCallItemId(call.id);
 	return {
 		id,
@@ -788,6 +793,7 @@ function toToolCallItem(call: ToolCallModel, trim: ChatTranscript['trimOutput'])
 		status: call.status,
 		locations: call.locations.map(l => l.line ? { path: l.path, line: l.line } : { path: l.path }),
 		details: call.content.map((content, part) => trim ? trimDetail(id, part, toToolCallDetail(content), trim) : toToolCallDetail(content)),
+		...call.kind === 'execute' && call.status === 'completed' && ranSandboxed?.(call.id) ? { sandboxed: true as const } : {},
 	};
 }
 

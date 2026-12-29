@@ -236,6 +236,17 @@ describe('ChatTranscript tool outputs', () => {
 		expect(transcript.items[0].kind === 'toolCall' && transcript.items[0].details[0]).toEqual({ type: 'text', text: 'done' });
 	});
 
+	it('marks a finished shell command the host says ran in the sandbox, and no edit, no running command and none it was asked about', () => {
+		const transcript = new ChatTranscript();
+		transcript.ranSandboxed = id => id !== 'asked';
+		const run = (id: string, kind: 'execute' | 'edit', status: 'in_progress' | 'completed') => transcript.apply({ kind: 'toolCall', call: { id, title: id, kind, status, locations: [], content: [] } });
+		run('ran', 'execute', 'completed');
+		run('running', 'execute', 'in_progress');
+		run('asked', 'execute', 'completed');
+		run('edit', 'edit', 'completed');
+		expect(transcript.items.map(item => item.kind === 'toolCall' && !!item.sandboxed)).toEqual([true, false, false, false]);
+	});
+
 	it('keeps the thread cards shown before a saved project chat is read, over the saved ones and after the conversation', () => {
 		const saved = new ChatTranscript();
 		saved.addPrompt('Start a thread');

@@ -15,6 +15,8 @@ export interface SessionChoice {
 	readonly description?: string;
 	/** The model's tier (auto, pro, flash…), sent only with gemini-cli's `experimental.dynamicModelConfiguration`. */
 	readonly tier?: string;
+	/** The description is GeminiCode's own for this session's state (containment.ts), so the pickers show it and not their usual words for the mode. */
+	readonly described?: true;
 }
 
 export interface SessionSelector {

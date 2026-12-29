@@ -51,6 +51,37 @@ describe('the mode menu', () => {
 		});
 		byId('plus').click();
 	});
+
+	it('puts the modes that run commands without asking in a group of their own, with a lock on the sandboxed ones and the host\'s words where it described a mode', () => {
+		const names: Record<string, string> = { default: 'Default', autoEdit: 'Auto Edit', sandboxed: 'Sandboxed', yolo: 'YOLO', 'yolo-contained': 'YOLO, contained', plan: 'Plan' };
+		const available = Object.keys(names).map(id => ({ id, name: names[id], description: `${id} from the host`, ...id === 'sandboxed' || id === 'autoEdit' ? { described: true as const } : {} }));
+		sendToPage({ type: 'settings', settings: { mode: { currentId: 'sandboxed', available } } });
+		byId('plus').click();
+		const menu = byId('plus-menu');
+		const modeRows = [...menu.querySelectorAll('.menu-row')].filter(row => Object.values(names).includes(row.querySelector('.menu-name')?.textContent ?? '')) as HTMLElement[];
+		const chip = byId('mode-chip');
+		expect({
+			headings: texts(menu.querySelectorAll('.menu-heading')).filter(text => text === 'Mode' || text === 'Runs commands without asking'),
+			rows: modeRows.map(row => [row.querySelector('.menu-name')?.textContent, [...row.querySelector('.codicon')!.classList].find(name => name.startsWith('codicon-')), row.querySelector('.menu-detail')?.textContent]),
+			badges: menu.querySelectorAll('.menu-badge').length,
+			chip: [chip.textContent?.trim(), !!chip.querySelector('.codicon-lock')],
+		}).toEqual({
+			headings: ['Mode', 'Runs commands without asking'],
+			rows: [
+				['Default', 'codicon-shield', 'Asks before every change and command'],
+				['Auto Edit', 'codicon-edit', 'autoEdit from the host'],
+				['Plan', 'codicon-checklist', 'Reads and plans; changes nothing'],
+				['Sandboxed', 'codicon-lock', 'sandboxed from the host'],
+				['YOLO', 'codicon-warning', 'Runs everything without asking'],
+				['YOLO, contained', 'codicon-lock', 'yolo-contained from the host'],
+			],
+			// Auto Edit is recommended in this folder, and is here the way out of the sandbox.
+			badges: 0,
+			chip: ['Sandboxed', true],
+		});
+		byId('plus').click();
+		sendToPage({ type: 'settings', settings });
+	});
 });
 
 describe('the model menu', () => {

@@ -305,6 +305,19 @@ The CLI has two sandboxes. Both use macOS's Seatbelt (`sandbox-exec`) and need n
 
 So containment for an agent in its own copy is per-command sandboxing, turned on by that folder's settings file, with the session in YOLO: shell commands write only in the copy, the temp folders and the repository's `.git`, and a command that wants more stops for a request. GeminiCode 2.0 builds exactly this, as **YOLO, contained** in the mode picker (`src/acp/containment.ts`).
 
+### Running a sandboxed session's commands without asking (gemini-cli 0.74.1)
+
+Measured for the **Sandboxed** mode, with the stand-in API and once with a real Google sign-in and model:
+
+- With `security.toolSandboxing` on and the session in Default or Auto Edit, every shell command asks. The request to widen the sandbox has the options `allow_once` and `reject_once`; an ordinary shell request also has `allow_always`.
+- That difference cannot be used to answer the ordinary ones automatically. A command that carries `additional_permissions` and that the CLI also warns about (a build or test command after `package.json` was edited, or flags it does not trust) arrives as an ordinary `exec` request, and allowing it wrote outside the copy.
+- Policy files in a folder's `.gemini/policies` have no effect: the CLI starts with workspace policies disabled. `--admin-policy` applies to the whole process. `tools.allowed: ["run_shell_command"]` in the folder's settings works per session but is deprecated, and does not allow redirection outside Auto Edit.
+- `policyPaths` in the folder's settings, naming a file outside the folder with a rule that allows `run_shell_command` (`priority = 100`, `allowRedirection = true`), works per session: another session on the same process, in a folder without it, still asks. `modes = ["autoEdit"]` on the rule limits it to Auto Edit; the same session asks again in Default.
+- With that rule, commands that stay in the copy run with no request: pipes, `2>&1`, a commit, `npm install`. Still asked: the request to widen the sandbox, a build command after a build file was edited, an edit to a build file, command substitution `$(...)`, and MCP tools.
+- `session/load` applies the session folder's settings only when the process was started in that folder. Loaded on a process started in the repository, a contained session in YOLO wrote outside its copy, and the policy was off as well. Started in the copy, the loaded session kept both.
+
+`test/acp/realSandboxed.test.ts` repeats the policy, the bounded write, the two-option request and the reload against the bundled CLI.
+
 ## The model list
 
 The CLI builds the models it sends in `session/new` (`buildAvailableModels`) separately from the terminal's `/model` dialog, from the same groups: Auto, the preview models, then 2.5 Pro and the default Flash and Flash-Lite. The real account's list:

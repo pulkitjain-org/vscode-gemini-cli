@@ -30,7 +30,6 @@ import { agentLaunchSettings, configSection, getAgentCommand, getApprovalPolicy,
 import { sessionModel, sessionModelList } from './modelPreference';
 import { extensionChunk } from './lazyFeature';
 import { agentFileAccessPolicy, WorkspaceFileSystem } from './workspaceFileSystem';
-import { withoutContainment } from '../acp/containment';
 
 /** A process that cannot close sessions, holding this many and idle this long, is restarted to free them (`recycleIfIdle`). */
 const recycleSessions = 8;
@@ -287,7 +286,8 @@ export class AgentService implements vscode.Disposable {
 		if (samePath(cwd, this.processFolder)) {
 			return false;
 		}
-		const settings = async (folder: string) => await this.trust.isTrusted(folder) ? JSON.stringify(withoutContainment(await readSettingsFile(path.join(folder, '.gemini', 'settings.json')))) : '{}';
+		// The sandbox setting counts: a contained agent's reopened session on the shared process ran with no sandbox (FINDINGS.md).
+		const settings = async (folder: string) => await this.trust.isTrusted(folder) ? JSON.stringify(await readSettingsFile(path.join(folder, '.gemini', 'settings.json'))) : '{}';
 		const [own, shared] = await Promise.all([settings(cwd), settings(this.processFolder)]);
 		return own !== shared;
 	}

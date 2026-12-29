@@ -40,6 +40,16 @@ beforeAll(async () => {
 	sendToPage({ type: 'foldWork', on: false });
 });
 
+describe('a command that ran in the sandbox', () => {
+	it('says so on its row, and no other row does', () => {
+		reset([prompt,
+			{ id: 't1', kind: 'toolCall', title: 'npm test', toolKind: 'execute', status: 'completed', locations: [], details: [], sandboxed: true },
+			{ id: 't2', kind: 'toolCall', title: 'npm run build', toolKind: 'execute', status: 'completed', locations: [], details: [] },
+		]);
+		expect([...document.querySelectorAll('.tool-call')].map(card => card.querySelector('.tool-sandboxed')?.textContent ?? null)).toEqual(['Ran in the copy', null]);
+	});
+});
+
 describe('an expandable tool row', () => {
 	it('is a plain line with one toggle button and the chips beside it, which Return opens and closes', () => {
 		reset([prompt, {

@@ -18,6 +18,7 @@ The modes and their descriptions come from the Gemini CLI: Default "Prompts for 
 | Default | Asks before every edit and every command. A proposed edit opens as a diff first. |
 | Auto Edit | Edits files without asking, but still asks before commands. Offered unless you turn off `gemini.approval.allowAutoEdit`. |
 | Plan | Reads the code and proposes a plan, without changing anything. |
+| Sandboxed | Auto Edit for an agent on its own branch, on macOS, whose shell commands also run without asking, held to the agent's copy; one that wants more asks. See [Sandboxed](agents.md#sandboxed). |
 | YOLO | Runs everything without asking. Offered only when you turn on `gemini.approval.allowYolo`. |
 | YOLO, contained | YOLO for an agent on its own branch, on macOS: shell commands write only in the agent's copy, and one that wants more asks. See [Contain an agent](agents.md#contain-an-agent). |
 

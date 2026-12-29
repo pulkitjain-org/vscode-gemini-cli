@@ -11,7 +11,7 @@
 import { format } from './chatLogic';
 import { setLabel } from './dom';
 import { Menu, type MenuRow, type MenuSection } from './menu';
-import { modeIcon } from './modeIcon';
+import { modeDetailOf, modeIcon, runsCommands } from './modeIcon';
 import { openFigmaDesign } from './figmaDesignLoader';
 import { closePicker, startCommand, startMention } from './picker';
 import { cliDefaultSection } from './pickers';
@@ -107,18 +107,22 @@ function sections(): MenuSection[] {
 	}
 	// Not in a project's coordinator chat: the coordinator never edits, and Plan mode would take away its project tools.
 	if (mode && !project) {
-		result.push({
-			heading: strings.mode,
-			// GeminiCode's words for the CLI's modes, and a tag on the one suggested for this folder; picking stays the user's.
-			rows: mode.available.map(choice => ({
-				icon: modeIcon(choice.id), name: choice.name, detail: strings.modeDetails[choice.id] ?? choice.description, checked: choice.id === mode.currentId,
-				...choice.id === state.recommendMode ? { badge: strings.modeRecommended } : {},
-				run: () => {
-					vscode.postMessage({ type: 'setMode', id: choice.id });
-					closePlusMenu();
-				},
-			})),
-		});
+		// GeminiCode's words for the CLI's modes, but where the host described one for this session's state, and a tag on the one suggested for this folder; picking stays the user's.
+		const rows = (choices: typeof mode.available) => choices.map(choice => ({
+			icon: modeIcon(choice.id), name: choice.name, detail: modeDetailOf(choice, strings.modeDetails), checked: choice.id === mode.currentId,
+			// Not on a mode the host described: there it is the way out of the session's state, not the suggestion.
+			...choice.id === state.recommendMode && !choice.described ? { badge: strings.modeRecommended } : {},
+			run: () => {
+				vscode.postMessage({ type: 'setMode', id: choice.id });
+				closePlusMenu();
+			},
+		}));
+		// The modes that run commands without asking are a group of their own, below the ones that ask.
+		const free = mode.available.filter(choice => runsCommands(choice.id));
+		result.push({ heading: strings.mode, rows: rows(mode.available.filter(choice => !runsCommands(choice.id))) });
+		if (free.length) {
+			result.push({ heading: strings.modeFree, rows: rows(free) });
+		}
 	}
 	result.push({
 		rows: [
