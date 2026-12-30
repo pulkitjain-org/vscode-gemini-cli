@@ -12,10 +12,13 @@ import { AgentCommand, cliHeapSizeMb, includeDirectoryArgs, resolveAgentCommand 
 import { CliResolution, resolveCli } from '../acp/cliResolution';
 import { AgentNetwork, buildAgentEnv } from '../acp/env';
 import { ProjectIdProblem, ResolvedProjectId, resolveProjectId, validateProjectId, workspaceOverride } from '../acp/projectId';
+import { geminiDir } from '../acp/directRequest';
 import { indexServerName } from '../acp/indexMcp';
 import { projectServerName } from '../acp/projectMcp';
 import { allowlistWith, settingsFiles } from '../acp/projectToolsCheck';
+import { hasSubagentsFolder } from '../acp/subagentFiles';
 import { confirmToolGroups, teamToolsServerName } from '../acp/teamTools';
+import { extensionChunk } from './lazyFeature';
 
 export const configSection = 'gemini';
 
@@ -103,6 +106,25 @@ export function getApprovalPolicy(): ApprovalPolicy {
 	};
 }
 
+/**
+ * The subagents the window's sessions load: yours, and each folder's that you approved. The tool policy allows
+ * handing them work, which the CLI refuses over ACP without a rule (toolPolicy.ts). The definitions are read
+ * only where there is an agents folder (dist/onDemand.js), so a start without subagents costs one stat a folder.
+ */
+async function subagentNames(): Promise<string[]> {
+	const dir = geminiDir();
+	const folders = workspaceFolderPaths();
+	const names = await Promise.all((folders.length ? folders : [os.homedir()]).map(async folder => {
+		if (!await hasSubagentsFolder(folder, dir).catch(() => false)) {
+			return [];
+		}
+		const chunk = extensionChunk<typeof import('../onDemand')>('onDemand')();
+		const agents = await chunk.availableSubagents(folder, dir, vscode.workspace.isTrusted).catch(() => []);
+		return chunk.subagentRuleNames(agents.map(agent => agent.name));
+	}));
+	return [...new Set(names.flat())].sort();
+}
+
 /** GeminiCode's own MCP servers, which the CLI always loads unless a settings file excludes them. */
 export const ownServers = [teamToolsServerName, projectServerName, 'geminicode-browser', indexServerName];
 
@@ -152,7 +174,7 @@ export async function getAgentCommand(options: { interactive?: boolean; cli?: Cl
 	const [cli, settings, policyArgs, mcpArgs] = await Promise.all([
 		options.cli ?? getCliResolution(),
 		readCliSettings(),
-		toolPolicyDir && !options.subcommand ? prepareToolPolicy(toolPolicyDir, getApprovalPolicy()) : [],
+		toolPolicyDir && !options.subcommand ? subagentNames().then(subagents => prepareToolPolicy(toolPolicyDir!, { ...getApprovalPolicy(), subagents })) : [],
 		// `allowedMcpServers` replaces the usual list, for measuring what each server costs (contextCost.ts).
 		options.subcommand ? [] : options.allowedMcpServers ? ['--allowed-mcp-server-names', options.allowedMcpServers.join(',')] : allowedMcpServerArgs(),
 	]);

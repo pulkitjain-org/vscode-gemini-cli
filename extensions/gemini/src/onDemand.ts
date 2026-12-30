@@ -35,6 +35,8 @@ export { FigmaDesktop } from './acp/figma';
 export { pickAssignee } from './host/assigneePicker';
 export { forkCardStrings, projectStrings } from './host/chat/projectStrings';
 export { rebuildSessionFile } from './acp/sessionReplay';
+// Subagents for the chat's @ menu and a message that names one: read where there is an agents folder.
+export { availableSubagents, mentionedSubagent, subagentPrompt, subagentRuleNames } from './acp/subagents';
 // The CLI installer: the streamed download and its tar reader, used only when a copy is installed.
 export { installCli } from './acp/cliInstall';
 // What Clean Up may offer of the agents' folders, and the folders a removal left behind: read by Settings' Storage section and after a removal that failed.

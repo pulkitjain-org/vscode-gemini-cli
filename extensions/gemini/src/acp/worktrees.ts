@@ -15,7 +15,9 @@ import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { comparablePath, samePath, writeFileAtomic } from './fsUtil';
+import { cliHome } from './cli/formats';
 import { stopProcessGroup } from './processStop';
+import { acknowledgementsFile, dropAcknowledgements } from './subagentFiles';
 import { testFirstRef } from './testFirst';
 
 /** An agent's own branch and folder. Plain data, kept with the agent. */
@@ -631,6 +633,8 @@ export async function removeWorktree(repository: string, worktree: AgentWorktree
 	if (deleteBranch) {
 		await forgetApprovedTests(repository, worktree.branch);
 	}
+	// The approvals of the project's subagents carried to this worktree go with it (subagents.ts).
+	await dropAcknowledgements(acknowledgementsFile(home === os.homedir() ? cliHome() : path.join(home, '.gemini')), folder).catch(() => undefined);
 }
 
 /** Drops what Test First kept for `branch`'s approved tests: the branch is gone, or the agent whose tests they were. Most branches have none. */

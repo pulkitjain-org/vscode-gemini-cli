@@ -26,6 +26,8 @@ export interface ApprovalPolicy {
 	readonly denyEnvironmentCommands?: boolean;
 	/** MCP tools that ask in every mode, YOLO included, whatever a user or workspace policy allows: every team tool that writes, the confirm class among them. */
 	readonly confirmTools?: readonly { readonly server: string; readonly tools: readonly string[] }[];
+	/** The custom subagents a session may hand work to, less the names a tool has or could have (`subagentRuleNames` in subagents.ts). */
+	readonly subagents?: readonly string[];
 }
 
 /**
@@ -125,6 +127,21 @@ export function buildToolPolicy(policy: ApprovalPolicy): string | undefined {
 			`toolName = [${group.tools.map(t => `"mcp_${group.server}_${t}"`).join(', ')}]`,
 			`decision = "ask_user"`,
 			`priority = 990`,
+		].join('\n'));
+	}
+	// Only the CLI's own slugs, so a name never ends the string it is written in.
+	const subagents = (policy.subagents ?? []).filter(name => /^[a-z0-9-_]+$/.test(name));
+	if (subagents.length) {
+		// Over ACP, gemini-cli 0.74 asks its policy about a subagent by the subagent's own name and refuses a name no rule
+		// allows, since no tool has it; its terminal interface asks about invoke_agent, which its agents.toml allows in
+		// these modes. Below the rule for a turned-off mode (900), so that one still wins.
+		rules.push([
+			`# Your subagents, and the project's you approved: handing them work is allowed, as in the CLI's own interface.`,
+			`[[rule]]`,
+			`toolName = [${subagents.map(name => `"${name}"`).join(', ')}]`,
+			`decision = "allow"`,
+			`priority = 100`,
+			`modes = ["default", "autoEdit", "yolo"]`,
 		].join('\n'));
 	}
 	if (!policy.allowShell) {

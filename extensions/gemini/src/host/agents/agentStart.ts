@@ -20,6 +20,7 @@ import * as vscode from 'vscode';
 import { AgentChanges } from '../../acp/agentChanges';
 import { cliHome, projectTempDirName } from '../../acp/cli/formats';
 import { attentionChange } from '../../acp/attention';
+import { acknowledgementsFile, carryAcknowledgements } from '../../acp/subagentFiles';
 import { branchNameFrom } from '../../acp/branchNames';
 import { writeCommitMessage } from '../../acp/commitMessage';
 import type { AgentRecord, AgentsModel } from '../../acp/agents';
@@ -193,7 +194,14 @@ export class AgentStarter {
 				spareKey: () => host.spare.key(folder),
 				// The CLI reads the sandbox setting when a session opens: written again each time, whatever became of the file since.
 				// Should that fail, the session does not open in YOLO under a label that says it is contained.
-				beforeOpen: () => this.prepareContained(record.id, cwd, modeId => session.client.setModeOnNextSession(modeId)),
+				beforeOpen: async () => {
+					// To the CLI an agent's worktree is a project of its own: the subagents approved for the workspace are approved there too.
+					const workspace = record.worktree && !record.repos?.length ? host.model.workspace(record.workspaceId)?.folder : undefined;
+					if (workspace) {
+						await carryAcknowledgements(acknowledgementsFile(cliHome()), workspace, cwd).catch(() => undefined);
+					}
+					await this.prepareContained(record.id, cwd, modeId => session.client.setModeOnNextSession(modeId));
+				},
 			}),
 			onDidOpenSession: servers => {
 				host.view.browser?.bindSession(record.id, folder, servers);

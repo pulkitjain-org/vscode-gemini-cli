@@ -12,7 +12,7 @@ import { basename } from '../src/acp/attachments';
 import { addAttachments } from './attachmentChips';
 import type { SlashCommand } from '../src/acp/slashCommands';
 import type { ViewMention } from '../src/host/chatProtocol';
-import { folderOf, format, groupCommands, matchCommands, mentionAt, mentionGroup, mentionInsertion, slashQuery, symbolIcon, withoutMention, wrapIndex } from './chatLogic';
+import { folderOf, format, groupCommands, matchCommands, mentionAt, mentionGroup, mentionInsertion, slashQuery, symbolIcon, withoutMention, withSubagentMention, wrapIndex } from './chatLogic';
 import { el, icon, setTip } from './dom';
 import { autoGrow, updateSendState } from './inputBox';
 import { strings, ui, vscode } from './view';
@@ -97,8 +97,10 @@ export function showFiles(requestId: number, files: readonly FileMatch[], mentio
 	if (pickerState?.kind === 'files' && requestId === lastSearchId) {
 		const query = pickerState.query.trim().toLowerCase();
 		// The Workspace rows are always offered; typing narrows them by name.
-		const shown = mentions.filter(mention => mentionGroup(mention.kind) !== 'workspace' || !query || mentionName(mention).toLowerCase().includes(query));
-		pickerState.files = [...files.map(file => ({ kind: 'file' as const, file })), ...shown];
+		// The Subagents rows too, which come first: a name is short, and the file list would bury it.
+		const narrowed = (mention: ViewMention) => (mention.kind !== 'subagent' && mentionGroup(mention.kind) !== 'workspace') || !query || mentionName(mention).toLowerCase().includes(query);
+		const shown = mentions.filter(narrowed);
+		pickerState.files = [...shown.filter(mention => mention.kind === 'subagent'), ...files.map(file => ({ kind: 'file' as const, file })), ...shown.filter(mention => mention.kind !== 'subagent')];
 		pickerState.active = 0;
 		renderPicker();
 	}
@@ -108,6 +110,7 @@ export function showFiles(requestId: number, files: readonly FileMatch[], mentio
 function mentionName(row: MentionRow): string {
 	const names = strings.mentions;
 	switch (row.kind) {
+		case 'subagent': return row.name;
 		case 'file': return basename(row.file.relative);
 		case 'folder': return row.relative;
 		case 'symbol': return row.name;
@@ -120,6 +123,7 @@ function mentionName(row: MentionRow): string {
 function mentionDetail(row: MentionRow): string {
 	const names = strings.mentions;
 	switch (row.kind) {
+		case 'subagent': return row.description;
 		case 'file': return folderOf(row.file.relative);
 		case 'folder': return '';
 		case 'symbol': return `${row.relative}:${row.line}`;
@@ -131,6 +135,7 @@ function mentionDetail(row: MentionRow): string {
 
 function mentionIcon(row: MentionRow): string {
 	switch (row.kind) {
+		case 'subagent': return 'hubot';
 		case 'file': return 'file';
 		case 'folder': return 'folder';
 		case 'symbol': return symbolIcon(row.symbolKind);
@@ -249,6 +254,16 @@ function pick(index: number): void {
 	}
 	const picked = state?.files[index];
 	if (!state || !picked) {
+		return;
+	}
+	if (picked.kind === 'subagent') {
+		// A subagent stays in the text as "@name": the request is sent with it.
+		const next = withSubagentMention(input.value, state.start, state.query, picked.name);
+		input.value = next.text;
+		input.setSelectionRange(next.caret, next.caret);
+		closePicker();
+		autoGrow();
+		updateSendState();
 		return;
 	}
 	// Replace the typed "@query" with nothing; the chip shows what was picked.

@@ -221,6 +221,14 @@ export interface SettingsPageStrings {
 	readonly skillsHint: string;
 	readonly newSkill: string;
 	readonly noSkills: string;
+	readonly subagents: string;
+	readonly subagentsHint: string;
+	readonly newSubagent: string;
+	readonly noSubagents: string;
+	readonly enableSubagent: string;
+	readonly needsApproval: string;
+	readonly approvalHint: string;
+	readonly approve: string;
 	readonly hooks: string;
 	readonly hooksHint: string;
 	readonly addHook: string;

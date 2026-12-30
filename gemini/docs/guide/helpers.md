@@ -41,6 +41,18 @@ Skills are folders with a `SKILL.md` that teaches Gemini a task, such as cutting
 
 Gemini loads a skill by itself when a task calls for it; to use one now, pick it from the `/` menu. Each skill has a switch, like the CLI's `/skills enable` and `/skills disable`, and a skill that is off leaves the `/` menu.
 
+## Subagents
+
+Subagents are the Gemini CLI's custom agents: a Markdown file with a name, a description and the instructions the subagent works by. An agent hands one a task and gets its report back, which keeps the reading and the dead ends out of the agent's own conversation. The page lists your own (`~/.gemini/agents`) and each trusted project's (`.gemini/agents`). **New Subagent** asks whether it is yours or the project's, a name and what it is for, then makes the file from a template and opens it. Everything else (the tools it may use, its model, its instructions) is edited in the file.
+
+To use one, type `@` in a chat and pick it from the **Subagents** group, or type `@name` yourself: the message goes with an instruction to hand the task to that subagent. Agents also hand over by themselves when a task matches a subagent's description.
+
+- **The switch** turns a subagent off for every agent, like `agents.overrides` in the CLI's settings. One that is off leaves the `@` menu.
+- **Needs approval.** A project's subagent comes from the repository, so agents do not load it until you press **Approve**, and again whenever its file changes. Read the file first: it becomes instructions an agent follows.
+- **Not loaded.** A file the CLI would refuse shows why, such as a missing description or a key the CLI does not know.
+
+A change reaches agents when the agent process restarts, which the page offers. Handing work to a subagent is allowed without asking in Default, Auto Edit and YOLO, as in the CLI's terminal interface; what the subagent then does asks as usual. The CLI's built-in subagents and remote agents are not listed.
+
 ## Hooks
 
 Hooks are commands the CLI runs at set points: before or after a tool, when a turn starts or ends, and so on. Each has a switch. **Add Hook** asks when it runs, which tools it applies to, the command and whether it's yours or the project's. A project's hooks run only in trusted folders.

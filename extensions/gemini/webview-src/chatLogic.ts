@@ -152,6 +152,12 @@ export function mentionInsertion(before: string): string {
 	return before && !/\s$/.test(before) ? ' @' : '@';
 }
 
+/** `text` with the "@query" at `start` completed to "@name ", and where the caret goes after it. */
+export function withSubagentMention(text: string, start: number, query: string, name: string): { readonly text: string; readonly caret: number } {
+	const head = `${text.slice(0, start)}@${name} `;
+	return { text: head + text.slice(start + 1 + query.length).replace(/^ /, ''), caret: head.length };
+}
+
 /** `text` without the "@query" at `start`. */
 export function withoutMention(text: string, start: number, query: string): string {
 	return text.slice(0, start) + text.slice(start + 1 + query.length);
@@ -601,9 +607,9 @@ export function symbolIcon(kind: string): string {
 }
 
 /** The @ picker's group a row is in, in the order the groups show. */
-export type MentionGroup = 'files' | 'folders' | 'symbols' | 'workspace';
+export type MentionGroup = 'subagents' | 'files' | 'folders' | 'symbols' | 'workspace';
 
 /** Which group a picker row of `kind` goes in. */
-export function mentionGroup(kind: 'file' | 'folder' | 'symbol' | 'problems' | 'changes' | 'terminal'): MentionGroup {
-	return kind === 'file' ? 'files' : kind === 'folder' ? 'folders' : kind === 'symbol' ? 'symbols' : 'workspace';
+export function mentionGroup(kind: 'subagent' | 'file' | 'folder' | 'symbol' | 'problems' | 'changes' | 'terminal'): MentionGroup {
+	return kind === 'subagent' ? 'subagents' : kind === 'file' ? 'files' : kind === 'folder' ? 'folders' : kind === 'symbol' ? 'symbols' : 'workspace';
 }

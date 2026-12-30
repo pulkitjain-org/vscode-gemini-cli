@@ -474,6 +474,7 @@ export function chatHtml(webview: vscode.Webview, mediaUri: vscode.Uri, project:
 			failed: vscode.l10n.t("Couldn't measure: {0}"),
 		},
 		mentions: {
+			subagents: vscode.l10n.t("Subagents"),
 			files: vscode.l10n.t("Files"),
 			folders: vscode.l10n.t("Folders"),
 			symbols: vscode.l10n.t("Symbols"),

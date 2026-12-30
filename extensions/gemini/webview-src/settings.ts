@@ -9,7 +9,7 @@
 // each view from the host patches the settings rows in place and redraws the
 // Loads sections, so a change never loses the search or the focused control.
 
-import type { CliReport, ContextCostView, ExtensionView, FromSettingsPage, HookView, McpServerView, MemoryFileView, PreferencesView, RulesFileView, SettingRowView, SettingSectionView, SettingsPageView, SkillView, ToSettingsPage, TrustRowView, TrustView } from '../src/host/panelProtocol';
+import type { CliReport, ContextCostView, ExtensionView, FromSettingsPage, HookView, McpServerView, MemoryFileView, PreferencesView, RulesFileView, SettingRowView, SettingSectionView, SettingsPageView, SkillView, SubagentView, ToSettingsPage, TrustRowView, TrustView } from '../src/host/panelProtocol';
 import type { SettingsPageStrings } from '../src/host/panelStrings';
 import { filterSettings, helpSegments, sameValue } from '../src/acp/settingsModel';
 import { button, el, format, icon } from './panelDom';
@@ -83,6 +83,36 @@ function skillRow(skill: SkillView): HTMLElement {
 	title.append(icon('mortar-board'), el('span', 'name', `/${skill.name}`), el('span', 'tag', skill.scope));
 	main.append(title, el('div', 'row-detail', skill.description));
 	row.append(toggle, main, button('icon-button', '', () => post({ type: 'openFile', path: skill.file }), 'go-to-file', strings.open));
+	return row;
+}
+
+function subagentRow(agent: SubagentView): HTMLElement {
+	const row = el('div', `row subagent${agent.enabled ? '' : ' off'}`);
+	const toggle = switchButton(agent.enabled, `${strings.enableSubagent}: ${agent.name}`, strings.enableSubagent, enabled => post({ type: 'toggleSubagent', file: agent.settingsFile, name: agent.name, enabled }));
+	// A file the CLI would not load has nothing to switch.
+	toggle.disabled = !!agent.problem;
+	const main = el('div', 'row-main');
+	const title = el('div', 'row-title');
+	title.append(icon('hubot'), el('span', 'name', agent.problem ? agent.name : `@${agent.name}`), el('span', 'tag', agent.scope));
+	if (agent.needsApproval) {
+		title.append(el('span', 'tag warn', strings.needsApproval));
+	}
+	main.append(title);
+	if (agent.description) {
+		main.append(el('div', 'row-detail', agent.description));
+	}
+	if (agent.problem) {
+		const problem = el('div', 'row-problem');
+		problem.append(icon('error'), el('span', undefined, agent.problem));
+		main.append(problem);
+	} else if (agent.needsApproval) {
+		main.append(el('div', 'row-detail', strings.approvalHint));
+	}
+	row.append(toggle, main);
+	if (agent.needsApproval) {
+		row.append(button('secondary', strings.approve, () => post({ type: 'approveSubagent', file: agent.file })));
+	}
+	row.append(button('icon-button', '', () => post({ type: 'openFile', path: agent.file }), 'go-to-file', `${strings.open}: ${agent.name}`));
 	return row;
 }
 
@@ -745,6 +775,9 @@ function drawLoads(view: SettingsPageView): void {
 	const skills = section(strings.skills, strings.skillsHint, button('secondary', strings.newSkill, () => post({ type: 'newSkill' }), 'add'));
 	skills.append(listOf(view.skills, skillRow, strings.noSkills));
 
+	const subagents = section(strings.subagents, strings.subagentsHint, button('secondary', strings.newSubagent, () => post({ type: 'newSubagent' }), 'add'));
+	subagents.append(listOf(view.subagents, subagentRow, strings.noSubagents));
+
 	const hooks = section(strings.hooks, strings.hooksHint, button('secondary', strings.addHook, () => post({ type: 'addHook' }), 'add'));
 	hooks.append(listOf(view.hooks, hookRow, strings.noHooks));
 
@@ -768,7 +801,7 @@ function drawLoads(view: SettingsPageView): void {
 
 	// Re-drawing replaces every element of the group; keep keyboard focus on the same control.
 	const focused = document.activeElement instanceof HTMLElement && loads.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent : undefined;
-	loads.replaceChildren(heading, contextSection(view.contextCost, view.developer), servers, skills, hooks, extensions, memory, rules, trustSection(view.trust), preferencesSection(view.preferences));
+	loads.replaceChildren(heading, contextSection(view.contextCost, view.developer), servers, skills, subagents, hooks, extensions, memory, rules, trustSection(view.trust), preferencesSection(view.preferences));
 	if (focused) {
 		[...loads.querySelectorAll<HTMLElement>('button')].find(b => (b.getAttribute('aria-label') ?? b.textContent) === focused)?.focus();
 	}

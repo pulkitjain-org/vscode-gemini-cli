@@ -39,6 +39,7 @@ On Windows and Linux, Ctrl takes ⌘'s place, and **Focus Chat** is <kbd>Ctrl+Al
 
 - **Workspace files.** Type `@`, or choose **Context** in the **+** menu. The agent gets a link and reads the file itself, unsaved changes included.
 - **Folders, with `@`.** Below the files, the `@` list's **Folders** group has the folders the matching files are in. The agent reads every file in the folder.
+- **Subagents, with `@`.** The **Subagents** group, first in the menu, has the [subagents](helpers.md#subagents) agents in this folder load. Picking one writes `@name` into the message, which is then sent with an instruction to hand the task to it.
 - **Symbols, with `@`.** The **Symbols** group has functions, classes and other definitions from the [workspace index](agents.md#workspace-index-and-docs), attached as their lines (up to 400). It shows only while the index is on and built.
 - **Workspace, with `@`.** The **Workspace** group has **Problems** (the folder's errors and warnings from the Problems view), **Uncommitted changes** (the diff against the last commit, new files included) and **Last terminal command** (the command that finished last in the agent's terminal, else in the terminal in front, with its output). Each row shows only when it has something to send.
 - **Fix with Gemini.** The light bulb on any error or warning in the editor offers **Fix with Gemini**. It attaches the problem and the ten lines either side of it to the agent in front, or to a new agent, ready for you to add a word and send.
