@@ -193,7 +193,7 @@ In **Settings → Secrets and variables → Actions**, add:
 | `APPLE_API_ISSUER_ID` | The issuer ID. |
 | `APPLE_TEAM_ID` | The team ID; the workflow uses it to pick the right certificate. |
 
-The next tag then publishes a signed and notarized build. To check the setup first, run **Gemini Release** by hand and open the artifact on a Mac: it should open without a warning.
+The next tag then publishes a signed and notarized build. To check the setup first, tag a prerelease such as `v1.2.0-rc.1` on a commit of `main` that Gemini CI passed on, and open its `.dmg` on a Mac: it should open without a warning. A run started by hand with no tag is a dev build of whatever branch it was started on, and is never signed with the Developer ID.
 
 ## When notarization fails
 

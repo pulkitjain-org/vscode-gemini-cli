@@ -46,6 +46,8 @@ jobs:
         # Only gemini/scripts: ci-files.sh holds the patterns below, which the pre-push hook's checks use too.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The base branch's copy on a pull request: one that edits the lists cannot switch its own compile off.
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
           sparse-checkout: gemini/scripts
           sparse-checkout-cone-mode: true
 
@@ -96,7 +98,10 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.ref }}
           BRANCH: ${{ github.head_ref }}
-        run: gemini/scripts/commit-policy.sh pull-request "origin/$BASE" "$BRANCH"
+        # The base branch's copy of the script: a pull request that edits it is still held to the rules main has.
+        run: |
+          git show "origin/$BASE:gemini/scripts/commit-policy.sh" > "$RUNNER_TEMP/commit-policy.sh"
+          bash "$RUNNER_TEMP/commit-policy.sh" pull-request "origin/$BASE" "$BRANCH"
 
   checks:
     name: Checks
