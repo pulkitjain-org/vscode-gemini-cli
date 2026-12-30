@@ -195,6 +195,19 @@ describe('ConfluenceFeature', () => {
 		]);
 	});
 
+	it('names a site that could not be searched beside the other site\'s pages', async () => {
+		const site = await confluence(14, page);
+		const feature = new Feature({
+			extensionUri: 'extension', storageDir: await fs.mkdtemp(path.join(os.tmpdir(), 'confluence-')),
+			accounts: () => [{ id: 'j1', name: 'Acme', site: site.url, email: 'me@acme.com', token: 't' }, { id: 'j2', name: 'Beta', site: 'https://beta.example', email: 'me@acme.com', token: 't' }],
+			request: (url: string, request: unknown) => url.startsWith(site.url) ? teamRequest('confluence', url, request as never) : Promise.reject(new Error('Can\'t reach Confluence at beta.example. Check that your VPN is on.')),
+			write: async () => ({ ok: false, text: '' }), openLink: async () => undefined, log: { info() { }, warn() { } },
+		});
+		const result = await feature.call('confluence_search', { query: 'tests' });
+		const text = result.content[0].type === 'text' ? result.content[0].text : '';
+		expect({ found: text.includes('- Checklist (Checkout, Acme)'), note: text.split('\n').pop() }).toEqual({ found: true, note: 'Couldn\'t search Beta (beta.example): Can\'t reach Confluence at beta.example. Check that your VPN is on.' });
+	});
+
 	it('refuses a page on a site that isn\'t connected, rather than a page of the same id elsewhere', async () => {
 		const site = await confluence(14, page);
 		const feature = await setUp(site);

@@ -11,6 +11,8 @@ import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuditLog } from '../../src/acp/auditLog';
 import { GitLabClient } from '../../src/acp/gitlab';
+import { JiraClient } from '../../src/acp/jira';
+import { JiraSites } from '../../src/acp/jiraSites';
 import { teamReachability } from '../../src/acp/teamHttp';
 import { callTeamTool, readOnlyRefusal, TeamToolContext, teamToolsFor, teamWrite } from '../../src/acp/teamTools';
 import { TeamToolsMcpServer } from '../../src/acp/teamToolsMcp';
@@ -84,6 +86,29 @@ describe('team writes that partly fail', () => {
 			vi.useRealTimers();
 		}
 		expect((await audit.unfinished()).map(e => e.tool)).toEqual(['gitlab_reply']);
+	});
+
+	it('leaves a comment that got no answer after its files were attached as unknown too', async () => {
+		// The attachments are answered, the comment never is.
+		const jira = await fakeGitLab((_method, url) => url.endsWith('/attachments') ? { status: 200, body: [{ id: 10001, filename: 'cart.log', content: 'https://jira.example/a/10001' }] } : undefined);
+		const { audit, context, dir } = await setUp(jira.url);
+		const file = path.join(dir, 'cart.log');
+		await fs.writeFile(file, 'total: 12.30');
+		const sites = new JiraSites([{ id: 'default', name: 'Acme', client: new JiraClient({ site: jira.url, email: 'me@acme.com', token: 't' }) }]);
+		vi.useFakeTimers({ toFake: ['setTimeout'] });
+		let result;
+		try {
+			const writing = teamWrite({ ...context, connected: () => new Set(['jira']), connectors: () => ({ jira: sites }) }, { caller: 'ui' }, 'jira_rich_comment', { key: 'ACME-412', files: [file] });
+			await vi.waitFor(() => expect(jira.requests).toHaveLength(2), { interval: 5 });
+			await vi.advanceTimersByTimeAsync(20_000);
+			result = await writing;
+		} finally {
+			vi.useRealTimers();
+		}
+		expect({ result, unfinished: (await audit.unfinished()).map(e => e.tool) }).toEqual({
+			result: { ok: false, unsure: true, text: 'Jira didn\'t answer within 20 s. It may have gone through; check before trying again. The files were attached to ACME-412.' },
+			unfinished: ['jira_rich_comment'],
+		});
 	});
 });
 

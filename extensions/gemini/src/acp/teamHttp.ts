@@ -160,7 +160,9 @@ const maxRedirects = 20;
  * the caller set, which carry the token, go only to the origin they were
  * meant for. `fetch` drops only `Authorization` on a redirect to another
  * origin, so GitLab's `PRIVATE-TOKEN` would go along to whatever host the
- * redirect names, such as the object storage a job log is kept in.
+ * redirect names, such as the object storage a job log is kept in. The
+ * other headers do go along: without its `Range`, that storage would send
+ * the whole log where only its end was asked for.
  */
 async function fetchFollowing(url: string, request: TeamRequest, fetcher: Fetch, signal: AbortSignal): Promise<Response> {
 	const origin = new URL(url).origin;
@@ -174,7 +176,7 @@ async function fetchFollowing(url: string, request: TeamRequest, fetcher: Fetch,
 			headers: {
 				Accept: request.text ? 'text/plain, */*' : 'application/json',
 				...(body !== undefined && !form ? { 'Content-Type': 'application/json' } : {}),
-				...new URL(current).origin === origin ? request.headers : {},
+				...new URL(current).origin === origin ? request.headers : withoutCredentials(request.headers),
 			},
 			body,
 			signal,
@@ -196,6 +198,15 @@ async function fetchFollowing(url: string, request: TeamRequest, fetcher: Fetch,
 			throw new TeamToolError('failed', `${hostOf(url)} redirected this change to ${hostOf(current)}, so it was not sent. Check the server address in Connections.`, response.status);
 		}
 	}
+}
+
+/**
+ * `headers` for another origin than the one they were written for: none that carries a token, a
+ * cookie or a key, by any name that says so, since a header that is dropped needlessly costs less
+ * than a secret that is sent.
+ */
+function withoutCredentials(headers: Record<string, string> | undefined): Record<string, string> {
+	return Object.fromEntries(Object.entries(headers ?? {}).filter(([name]) => !/auth|token|cookie|key|secret|session|credential|password/i.test(name)));
 }
 
 async function sendWithin<T>(tool: TeamToolId, url: string, request: TeamRequest, fetcher: Fetch, signal: AbortSignal, timeoutMs: number): Promise<TeamPage<T>> {

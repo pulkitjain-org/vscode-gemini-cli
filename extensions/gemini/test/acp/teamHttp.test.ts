@@ -52,6 +52,14 @@ describe('teamRequest redirects', () => {
 		});
 	});
 
+	it('keeps the byte range on a redirect to another origin, and none of the headers that carry a secret', async () => {
+		const storage = await serve((req, res) => void res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(req.headers)), 'localhost');
+		const gitlab = await serve((_req, res) => void res.writeHead(302, { Location: `${storage}/bucket/trace.log` }).end());
+		const headers = { 'PRIVATE-TOKEN': 'glpat-secret', Authorization: 'Bearer secret', 'Proxy-Authorization': 'Basic secret', Cookie: 'session=secret', 'JOB-TOKEN': 'secret', 'X-Api-Key': 'secret', 'X-Atlassian-Token': 'no-check', Range: 'bytes=-65536' };
+		const got = await teamRequest<Record<string, string>>('gitlab', `${gitlab}/api/v4/trace`, { headers });
+		expect(Object.keys(got).filter(name => !['host', 'connection', 'accept-language', 'sec-fetch-mode', 'user-agent', 'accept-encoding'].includes(name)).sort().map(name => `${name}: ${got[name]}`)).toEqual(['accept: application/json', 'range: bytes=-65536']);
+	});
+
 	it('turns a POST into a GET after a 303, as fetch does, and gives up on a loop', async () => {
 		const url = await serve((req, res) => {
 			if (req.url === '/created') {
