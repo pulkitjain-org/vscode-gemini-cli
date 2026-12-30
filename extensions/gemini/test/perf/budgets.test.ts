@@ -166,7 +166,11 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// CLI's own .env put back in a contained copy, a session refused where its sandbox cannot be had, the composer's
 	// draft kept across agents, new files told from empty ones, and the warnings before work would go, added about
 	// 6.1 KB where under 0.1 KB was left: the budget went up by 7 KB for them.
-	'dist/extension.js': 1_006_000,
+	// The review's reliability fixes: a mark of the CLI versions a live window runs and one launch for the shared and
+	// a folder's own process (1.6 KB), one row redrawn where every row was (0.7 KB), git's time limit, the lesson
+	// store's duplicates and other windows' writes, and smaller ones, added about 4.6 KB where 1 KB was left: the
+	// budget went up by 5 KB for them.
+	'dist/extension.js': 1_011_000,
 	// The agent's connection with the ACP SDK and zod (English messages only), and the benchmark's own ACP client,
 	// about 254 KB (src/connection.ts), loaded when the first agent process starts, seconds after activation.
 	// ACP SDK 2.7.0 took it to about 154 KB.
@@ -193,7 +197,13 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// budget went up by 16 KB for it.
 	// Subagents on the Settings page (subagents.ts, and settingsPage.ts' list, New Subagent, switch and Approve),
 	// about 8 KB with its strings where 1.5 KB was left: about 201.5 KB. The budget went up by 7 KB for it.
-	'dist/pages.js': 202_000,
+	// Lessons' store and Home's rows of it moved to dist/lessonsData.js, about 4.5 KB: about 198.5 KB, and the budget
+	// came down by 2.5 KB.
+	'dist/pages.js': 199_500,
+	// Lessons' store, what recurred and Home's rows of it, about 7.7 KB (src/lessonsData.ts), loaded with the first
+	// signal or the first card: Home's second draw asks for the rows in every window that has a signal, and from
+	// dist/pages.js that loaded about 200 KB while the agent was starting.
+	'dist/lessonsData.js': 8_500,
 	// Confluence, about 27 KB, loaded the first time an agent or a page uses it (src/confluence.ts): its client, the
 	// agents' calls, the drafts and the Review Page's host, with publishing only the changes kept (draftReview.ts,
 	// blockMerge.ts) and the page's localized strings.
@@ -240,7 +250,10 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// went up by 4 KB for it.
 	// The same review (a fork's merge request refused or fetched by its own ref, Move Ticket's defaults written where
 	// they were read, commit ids checked) added about 1.9 KB where 0.1 KB was left: the budget went up by 2 KB for it.
-	'dist/onDemand.js': 247_000,
+	// The review's reliability fixes (searches sharing their reads and released when idle, Resume at Reset waiting for
+	// a busy chat, drafts with a time limit, redirects keeping their Range) added about 2.2 KB where 0.2 KB was left:
+	// the budget went up by 2.5 KB for them.
+	'dist/onDemand.js': 249_500,
 	// An agent's finished work, about 72 KB, loaded the first time it is previewed, taken, merged or checked
 	// (src/agentWork.ts): agentTries.ts, agentMerge.ts and agentVerify.ts with worktreeApply.ts, tryState.ts, verifyRun.ts
 	// and its own copies of the git helpers they share with dist/onDemand.js, about 15 KB. It moved out of
@@ -259,7 +272,9 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// (subagentFiles.ts) added about 1.6 KB where 0.6 KB was left: the budget went up by 1 KB for it.
 	// The same review (submodules reported as not applied, git run with the hardened environment, commits off the
 	// copy's branch counted) added about 1.1 KB where under 0.1 KB was left: the budget went up by 1.5 KB for it.
-	'dist/agentWork.js': 114_500,
+	// The review's reliability fixes (git's time limit and one status read per copy, in this bundle's copy of the git
+	// helpers) added about 0.7 KB where 0.4 KB was left: the budget went up by 0.5 KB for them.
+	'dist/agentWork.js': 115_000,
 	// A merge request's review once it is open, about 50 KB, loaded when the first one opens (src/review.ts):
 	// reviewSession.ts with the draft's logic, the reviewer's prompts and its own copies of the git helpers. It moved
 	// out of dist/extension.js, which was within 6 KB of its budget; what review both ways (Phase 2) adds lands here.
@@ -267,7 +282,9 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// 0.1 KB was left: the budget went up by 0.5 KB for it.
 	// The same review (a fork's head fetched by the request's ref, commit ids checked before git reads them) added
 	// about 0.35 KB where 0.3 KB was left: the budget went up by 0.5 KB for it.
-	'dist/review.js': 73_000,
+	// The review's reliability fixes (Post's warnings shown, git's time limit) added about 0.7 KB where 0.4 KB was
+	// left: the budget went up by 0.5 KB for them.
+	'dist/review.js': 73_500,
 	// The indexer process, about 66 KB: parsing, SQLite queries and docs conversion, forked on first use, never
 	// loaded in the extension host.
 	'dist/indexer.js': 120_000,

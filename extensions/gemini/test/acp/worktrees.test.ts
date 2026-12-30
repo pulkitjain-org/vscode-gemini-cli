@@ -265,6 +265,19 @@ describe('forking a worktree', () => {
 	});
 });
 
+describe('a git command that never returns', () => {
+	it('is ended after its time limit, with an error that names it', async () => {
+		// Stands in for a hook that waits for an answer.
+		await git(repo, ['config', 'alias.wait', '!sleep 5']);
+		const started = Date.now();
+		const message = await git(repo, ['-c', 'color.ui=false', 'wait'], 200).then(() => 'finished', (err: Error) => err.message);
+		expect({ message, intime: Date.now() - started < 3_000 }).toEqual({
+			message: 'git wait timed out after 0.2 s and was stopped. A hook or a signing prompt may be waiting for an answer.',
+			intime: true,
+		});
+	});
+});
+
 describe('what a copy holds', () => {
 	it('counts new files whatever the user\'s git settings show, and a rename once', async () => {
 		const worktree = await createWorktree(repo, 'gemini/new-files', '', home);

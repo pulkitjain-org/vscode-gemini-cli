@@ -515,7 +515,7 @@ export class AgentClient {
 		const endedHere = new Promise<undefined>(resolve => endLocally = () => resolve(undefined));
 		this.endTurnLocally.add(endLocally);
 		try {
-			const response = await this.runtime.trackTurn(Promise.race([connection.prompt(state.sessionId, typeof content === 'string' ? [{ type: 'text', text: content }] : content), endedHere]), state.sessionId);
+			const response = await this.runtime.trackTurn(Promise.race([connection.prompt(state.sessionId, typeof content === 'string' ? [{ type: 'text', text: content }] : content), endedHere]), state.sessionId, answer => !!answer && answer.stopReason !== 'cancelled');
 			if (!response) {
 				this.runtime.debug(`The turn in ${state.sessionId} did not stop when asked; ended it without the agent's answer`);
 				return { stopReason: 'cancelled' };
@@ -574,20 +574,23 @@ export class AgentClient {
 		this.endWaitingPrompts();
 		const state = this._state;
 		const connection = this.connection;
+		if (!this.endTurnLocally.size) {
+			// No turn to end here; the agent is still told, for one that runs on its side.
+		} else if (state.kind !== 'ready' || !connection || connection.isClosed) {
+			this.endRunningTurns();
+		} else {
+			// Before the cancel is sent: a CLI that stopped reading never takes the message, and the wait for it would never end.
+			this.cancelTimer ??= setTimeout(() => this.endRunningTurns(), this.options.cancelGraceMs ?? defaultCancelGraceMs);
+		}
 		if (state.kind === 'ready' && connection) {
 			try {
 				await connection.cancel(state.sessionId);
 			} catch (err) {
 				this.runtime.debug(`Could not ask the agent to stop the turn in ${state.sessionId}: ${errorMessage(err)}`);
 			}
-		}
-		if (!this.endTurnLocally.size) {
-			return;
-		}
-		if (state.kind !== 'ready' || !connection || connection.isClosed) {
-			this.endRunningTurns();
-		} else {
-			this.cancelTimer ??= setTimeout(() => this.endRunningTurns(), this.options.cancelGraceMs ?? defaultCancelGraceMs);
+			if (connection.isClosed) {
+				this.endRunningTurns();
+			}
 		}
 	}
 
@@ -695,7 +698,8 @@ export class AgentClient {
 			if (generation !== this.generation) {
 				// A newer open took over while this one waited: nobody will use a new session it opened.
 				// A reopened one keeps its saved id, which the newer open may be reopening too.
-				if (replayUpdates === null) {
+				// A client disposed meanwhile reopens nothing, so the session it loaded is its own to close.
+				if (replayUpdates === null || this.disposed) {
 					this.closeSession(connection, agent, session.sessionId);
 				}
 				return { opened: false };
@@ -727,6 +731,9 @@ export class AgentClient {
 			]);
 			const settings: SessionSettings = { ...opened, model: withModel.model, mode: withMode.mode };
 			if (generation !== this.generation) {
+				if (this.disposed) {
+					this.closeSession(connection, agent, session.sessionId);
+				}
 				return { opened: false };
 			}
 			this.setReady(agent, session, savedSessionId, settings);

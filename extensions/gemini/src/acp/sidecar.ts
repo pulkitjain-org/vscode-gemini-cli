@@ -48,6 +48,8 @@ let killOnExit = false;
 function track(child: ChildProcessWithoutNullStreams): void {
 	running.add(child);
 	child.once('exit', () => running.delete(child));
+	// A process that never started has no exit: it would stay here, with its pipes, for as long as the window runs.
+	child.once('error', () => child.pid === undefined && running.delete(child));
 	if (!killOnExit) {
 		killOnExit = true;
 		process.once('exit', () => {

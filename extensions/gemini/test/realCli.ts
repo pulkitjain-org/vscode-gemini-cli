@@ -35,7 +35,8 @@ export const realCliPath: string | undefined = process.env.GEMINI_CLI_PATH === '
 export function describeRealCli(name: string, body: () => void): void {
 	if (realCliPath) {
 		describe(name, body);
-	} else if (process.env.CI) {
+	} else if (process.env.CI || process.env.GEMINI_CLI_PATH) {
+		// Asked for and not found (`bundled` after a CLI bump, before `bundle-cli` ran): a failure, never a green run that ran none.
 		describe(name, () => {
 			it('has a Gemini CLI to run', () => {
 				throw new Error('No Gemini CLI: run `pnpm run bundle-cli` in extensions/gemini, or set GEMINI_CLI_PATH.');

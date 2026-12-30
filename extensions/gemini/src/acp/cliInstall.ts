@@ -20,6 +20,7 @@ import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
 import { patchCliFile } from './cliPatches';
 import { compareVersions, isVersion, listManagedVersions } from './cliResolution';
+import { isRunning } from './mcpDiagnostics';
 
 const cliPackageName = '@google/gemini-cli';
 const defaultRegistry = 'https://registry.npmjs.org';
@@ -220,19 +221,67 @@ export function cliCopiesToKeep(installed: readonly string[], inUse: { readonly 
 	return [...keep];
 }
 
+/** Where each window says which managed version its agent runs: one file per window, named after its process. */
+function inUseDir(managedDir: string): string {
+	return path.join(managedDir, '.in-use');
+}
+
 /**
- * Deletes managed versions other than `keep`, and anything left from an
- * interrupted install. Asynchronous: a CLI copy is thousands of files, which a
- * synchronous delete would remove with the extension host blocked.
+ * Says, to every window, that this window's agents run the managed
+ * `versions`, so no other window's cleanup removes the copies under them;
+ * with none, takes the mark away. Never rejects: without the mark the copies
+ * are only less safe.
  */
-export async function pruneCliVersions(managedDir: string, keep: readonly string[]): Promise<string[]> {
+export async function markCliInUse(managedDir: string, versions: readonly string[], pid: number = process.pid): Promise<void> {
+	const file = path.join(inUseDir(managedDir), String(pid));
+	try {
+		if (versions.length) {
+			await fs.promises.mkdir(inUseDir(managedDir), { recursive: true });
+			await fs.promises.writeFile(file, versions.join('\n'));
+		} else {
+			await fs.promises.rm(file, { force: true });
+		}
+	} catch {
+		// A folder that cannot be written holds no copies to protect either.
+	}
+}
+
+/** The versions windows that still run have marked as theirs; the mark of a window that is gone is deleted. */
+async function versionsInUse(managedDir: string, running: (pid: number) => boolean): Promise<string[]> {
+	const dir = inUseDir(managedDir);
+	const names = await fs.promises.readdir(dir).catch(() => [] as string[]);
+	const versions = await Promise.all(names.map(async name => {
+		const file = path.join(dir, name);
+		if (!/^\d+$/.test(name) || !running(Number(name))) {
+			await fs.promises.rm(file, { force: true }).catch(() => undefined);
+			return [];
+		}
+		return fs.promises.readFile(file, 'utf8').then(text => text.split('\n'), () => []);
+	}));
+	return versions.flat();
+}
+
+/** An install's staging folder untouched this long was left by an install that never finished. */
+const staleInstallMs = 60 * 60 * 1000;
+
+/**
+ * Deletes managed versions other than `keep` and those another window runs
+ * (`markCliInUse`), and what an interrupted install left: a staging folder
+ * younger than `staleInstallMs` may be another window's install in progress.
+ * Asynchronous: a CLI copy is thousands of files, which a synchronous delete
+ * would remove with the extension host blocked.
+ */
+export async function pruneCliVersions(managedDir: string, keep: readonly string[], running: (pid: number) => boolean = isRunning, now: number = Date.now()): Promise<string[]> {
 	let names: string[];
 	try {
 		names = await fs.promises.readdir(managedDir);
 	} catch {
 		return [];
 	}
-	const removed = names.filter(name => name.startsWith('.tmp-') || (isVersion(name) && !keep.includes(name)));
+	const kept = new Set([...keep, ...await versionsInUse(managedDir, running)]);
+	const stale = async (name: string) => now - (await fs.promises.stat(path.join(managedDir, name)).then(stat => stat.mtimeMs, () => now)) > staleInstallMs;
+	const gone = await Promise.all(names.map(async name => name.startsWith('.tmp-') ? stale(name) : isVersion(name) && !kept.has(name)));
+	const removed = names.filter((_, i) => gone[i]);
 	await Promise.all(removed.map(name => fs.promises.rm(path.join(managedDir, name), { recursive: true, force: true })));
 	return removed;
 }

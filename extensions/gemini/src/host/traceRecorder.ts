@@ -78,9 +78,11 @@ export class TraceRecorder implements vscode.Disposable {
 		this.host.setTraceFile(undefined);
 		this.host.setAgentEnvOverride({});
 		this.log.info('Stopping the performance trace; the agent restarts without telemetry once it is idle');
+		// The CLI flushes its export as it exits, which is once the running turns end: read before that, the file is missing or stops mid-turn.
+		const exited = this.service.processExit();
 		this.service.restartWhenIdle('restarting without telemetry');
-		// The CLI flushes its export on exit; give the old process a moment.
-		await new Promise(resolve => setTimeout(resolve, 2_000));
+		await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t("Stopping the recording once the agent's turn ends..."), cancellable: true },
+			(_progress, token) => Promise.race([exited, new Promise<void>(resolve => token.onCancellationRequested(() => resolve()))]));
 		let text = '';
 		try {
 			text = await fs.readFile(file, 'utf8');

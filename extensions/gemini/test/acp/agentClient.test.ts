@@ -265,6 +265,28 @@ describe('AgentClient', () => {
 			expect(texts).toEqual(['closed:']);
 		});
 
+		it('closes a saved session whose chat was closed while it loaded', async () => {
+			const { client, settled } = start({
+				storedSessions: ['saved-1'],
+				initialize: { agentCapabilities: { loadSession: true, sessionCapabilities: { close: {} } } },
+				turns: [[{ step: 'closed' }]],
+			});
+			await settled;
+			const loading = client.loadSession('saved-1').catch(() => undefined);
+			client.dispose();
+			await loading;
+			const other = new AgentClient(runtime!, { cwd: process.cwd(), requestPermission: async () => ({ outcome: { outcome: 'cancelled' } }) });
+			try {
+				await other.whenReady();
+				const texts: string[] = [];
+				other.onDidReceiveEvent(e => e.kind === 'text' && texts.push(e.text));
+				await other.prompt('closed?');
+				expect(texts).toEqual(['closed:saved-1']);
+			} finally {
+				other.dispose();
+			}
+		});
+
 		it('rejects a saved session that could not be opened when no new one opens either', async () => {
 			const { client, settled } = start({ storedSessions: [], newSessionErrors: [null, offline] });
 			await settled;
@@ -315,6 +337,29 @@ describe('AgentClient', () => {
 			await client.cancel();
 			expect(await turn).toBe('cancelled');
 			expect(Date.now() - started).toBeLessThan(2_000);
+		});
+
+		it('takes an answered turn, not a stopped one, for a sign that the process is healthy', async () => {
+			const { client, settled } = start({ turns: [[{ step: 'delay', ms: 5_000 }], [text('answer')]] }, undefined, undefined, { client: { cancelGraceMs: 100 } });
+			await settled;
+			let marked = 0;
+			sidecar!.markHealthy = () => { marked++; };
+			const turn = client.prompt('hangs');
+			await new Promise(resolve => setTimeout(resolve, 50));
+			await client.cancel();
+			const stopped = [await turn, marked];
+			expect([stopped, await client.prompt('answers'), marked]).toEqual([['cancelled', 0], 'end_turn', 1]);
+		});
+
+		it('ends a turn here in time when the agent never takes the request to stop', async () => {
+			const { client, settled } = start({ turns: [[{ step: 'delay', ms: 5_000 }, text('too late')]] }, undefined, undefined, { client: { cancelGraceMs: 100 } });
+			await settled;
+			const turn = client.prompt('long task');
+			await new Promise(resolve => setTimeout(resolve, 50));
+			// A CLI that stopped reading: the message to it is never written.
+			(client as unknown as { connection: { cancel(): Promise<void> } }).connection.cancel = () => new Promise(() => undefined);
+			void client.cancel();
+			expect(await Promise.race([turn, new Promise(resolve => setTimeout(() => resolve('still running'), 2_000))])).toBe('cancelled');
 		});
 
 		it('says when a turn has had no update for a while, with the CLI\'s retry, and clears it on the next update', async () => {
