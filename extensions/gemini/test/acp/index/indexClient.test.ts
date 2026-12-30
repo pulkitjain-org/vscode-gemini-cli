@@ -83,6 +83,9 @@ describe('IndexClient stopping its process', () => {
 			expect(child.calls).toEqual([]);
 			await timesOut();
 			expect(child.calls).toEqual(['kill undefined']);
+			// A process stuck in one call can't act on that: it is killed once the time a stop gets has passed.
+			await vi.advanceTimersByTimeAsync(60);
+			expect(child.calls).toEqual(['kill undefined', 'kill SIGKILL']);
 			client.dispose();
 		} finally {
 			vi.useRealTimers();

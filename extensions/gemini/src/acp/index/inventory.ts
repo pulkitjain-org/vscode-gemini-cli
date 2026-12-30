@@ -101,6 +101,15 @@ export class SkipRules {
 	}
 
 	/**
+	 * Whether `relative` is kept from the model altogether, not only from the
+	 * index: a secret file, or one the folder's ignore rules or the user's
+	 * excludes name. A file left out for its kind or size is not.
+	 */
+	hidden(relative: string): boolean {
+		return !!secretPathReason(relative) || (!this.forced(relative) && this.ignore.ignores(relative));
+	}
+
+	/**
 	 * Whether nothing under the folder `relative` can be indexed: the ignore
 	 * rules leave the folder out, and no include pattern could bring a file
 	 * of it back.

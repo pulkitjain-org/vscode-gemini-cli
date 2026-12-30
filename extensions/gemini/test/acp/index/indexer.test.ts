@@ -13,6 +13,7 @@ import { importNames, Indexer, workspaceId } from '../../../src/acp/index/indexe
 import type { IndexStatus } from '../../../src/acp/index/indexerProtocol';
 import { IndexLock } from '../../../src/acp/index/indexLock';
 import { IndexStore, schemaVersion } from '../../../src/acp/index/indexStore';
+import { parserVersion } from '../../../src/acp/index/parse';
 
 const settings = { exclude: ['fixtures/'], maxFileBytes: 64 * 1024 };
 
@@ -108,7 +109,7 @@ describe('Indexer', () => {
 			'fixtures/big.ts: excluded by .geminiignore or gemini.index.exclude',
 			'logo.png: a binary file type',
 		]));
-		expect(await indexer.files({ root: repo })).toEqual(['.gitignore', 'README.md', 'src/cart/cart.ts', 'src/cart/discount.test.ts', 'src/cart/discount.ts']);
+		expect(await indexer.files({ root: repo })).toEqual(['.gitignore', 'README.md', 'logo.png', 'src/cart/cart.ts', 'src/cart/discount.test.ts', 'src/cart/discount.ts']);
 		expect(existsSync(path.join(indexes, 'code', await workspaceId(repo), 'index.db'))).toBe(true);
 	});
 
@@ -498,6 +499,153 @@ describe('Indexer', () => {
 			expect(seen.filter(status => status.state.kind === 'failed')).toEqual([]);
 			expect((await own.findSymbol({ root: folder, name: 'fn299' })).result.definitions).toHaveLength(1);
 		} finally {
+			await own.dispose();
+		}
+	});
+
+	it('refuses to rebuild or remove an index another window writes, and reads it once its own lock is lost', async () => {
+		const folder = path.join(base, 'two-windows');
+		write(folder, 'a.ts', 'export function firstCut() {}\n');
+		const indexBase = path.join(base, 'two-windows-indexes');
+		let now = Date.now();
+		const first = new Indexer({ baseDir: indexBase, now: () => now });
+		const second = new Indexer({ baseDir: indexBase });
+		const state = async (indexer: Indexer) => {
+			const status = (await indexer.status({ roots: [folder] }))[0];
+			return `${status.state.kind}${status.readOnly ? ', reading' : ''}`;
+		};
+		const names = async (indexer: Indexer, name: string) => (await indexer.findSymbol({ root: folder, name })).result.definitions.length;
+		try {
+			await first.ensure({ root: folder, settings, build: true });
+			await eventually(async () => await state(first) === 'ready');
+			// The second window only reads: neither may delete the file the first writes.
+			await second.ensure({ root: folder, settings, build: true });
+			const refused = [
+				await second.rebuild({ root: folder, settings }).then(() => 'rebuilt', err => (err as Error).message),
+				await second.remove({ root: folder }).then(() => 'removed', err => (err as Error).message),
+				await names(first, 'firstCut'),
+				await state(second),
+			];
+			// The first window hung for longer than a lock lasts, and another live process took the index over.
+			now += 6 * 60_000;
+			const theirs = await IndexLock.acquire(path.join(indexBase, 'code', await workspaceId(folder)), process.ppid, 'index.lock', { now: () => now });
+			const afterTakeOver = [!!theirs, await names(first, 'firstCut'), await state(first)];
+			// The second window writes it from here, and builds it anew: the first, a reader now, answers from the new file.
+			await theirs?.release();
+			await second.reconcile({ root: folder });
+			await eventually(async () => await state(second) === 'ready');
+			write(folder, 'a.ts', 'export function secondCut() {}\n');
+			await second.rebuild({ root: folder, settings });
+			await eventually(async () => await state(second) === 'ready');
+			now += 6_000;
+			const heldElsewhere = 'Another GeminiCode window keeps this index up to date. Rebuild or remove it there.';
+			expect({ refused, afterTakeOver, old: await names(first, 'firstCut'), fresh: await names(first, 'secondCut'), firstRebuild: await first.rebuild({ root: folder, settings }).then(() => 'rebuilt', err => (err as Error).message) }).toEqual({
+				refused: [heldElsewhere, heldElsewhere, 1, 'ready, reading'],
+				afterTakeOver: [true, 1, 'ready, reading'],
+				old: 0,
+				fresh: 1,
+				firstRebuild: heldElsewhere,
+			});
+		} finally {
+			await first.dispose();
+			await second.dispose();
+		}
+	});
+
+	it('goes on indexing a folder whose rebuild failed', async () => {
+		const folder = path.join(base, 'failed-rebuild');
+		write(folder, 'a.ts', 'export function beforeFailure() {}\n');
+		const indexBase = path.join(base, 'failed-rebuild-indexes');
+		const dir = path.join(indexBase, 'code', await workspaceId(folder));
+		const own = new Indexer({ baseDir: indexBase });
+		try {
+			await own.ensure({ root: folder, settings, build: true });
+			await eventually(async () => (await own.status({ roots: [folder] }))[0].state.kind === 'ready');
+			// The index's files can't be deleted.
+			chmodSync(dir, 0o500);
+			const failed = await own.rebuild({ root: folder, settings }).then(() => false, () => true);
+			chmodSync(dir, 0o700);
+			write(folder, 'b.ts', 'export function afterFailure() {}\n');
+			await own.ensure({ root: folder, settings, build: true });
+			await eventually(async () => (await own.findSymbol({ root: folder, name: 'afterFailure' })).result.definitions.length === 1);
+			expect(failed).toBe(true);
+		} finally {
+			chmodSync(dir, 0o700);
+			await own.dispose();
+		}
+	});
+
+	it('parses every file again, once, when the index was written by another parser', async () => {
+		const folder = path.join(base, 'reparsed');
+		write(folder, 'a.ts', 'export function cutAnew() {}\n');
+		const indexBase = path.join(base, 'reparsed-indexes');
+		const file = path.join(indexBase, 'code', await workspaceId(folder), 'index.db');
+		const build = async () => {
+			const seen: string[] = [];
+			const own = new Indexer({ baseDir: indexBase, onStatus: status => seen.push(status.state.kind) });
+			try {
+				await own.ensure({ root: folder, settings, build: true });
+				// Ready again after the reconcile that opening it starts.
+				await eventually(async () => seen.includes('building') && seen[seen.length - 1] === 'ready');
+				return (await own.findSymbol({ root: folder, name: 'cutAnew' })).result.definitions.length;
+			} finally {
+				await own.dispose();
+			}
+		};
+		// What a parser left out stays out while the file is unchanged, until the parser's version differs.
+		const forget = async (parser?: string) => {
+			const store = await IndexStore.open(file);
+			store.db.exec('DELETE FROM symbols');
+			if (parser) {
+				store.setMeta('parser', parser);
+			}
+			const version = store.meta('parser');
+			store.close();
+			return version;
+		};
+		const first = await build();
+		const version = await forget();
+		const sameParser = await build();
+		await forget('0');
+		expect({ first, version, sameParser, otherParser: await build(), stored: await forget() }).toEqual({ first: 1, version: String(parserVersion), sameParser: 0, otherParser: 1, stored: String(parserVersion) });
+	});
+
+	it('lists for @-mentions the files the index leaves out for their kind or size, never secret, excluded or ignored ones', async () => {
+		const folder = path.join(base, 'listed');
+		write(folder, '.gitignore', 'build/\n');
+		write(folder, 'src/app.ts', 'export function app() {}\n');
+		write(folder, 'docs/diagram.png', 'not really a png');
+		write(folder, 'docs/spec.pdf', 'not really a pdf');
+		write(folder, 'data/large.csv', 'a,b\n'.repeat(20_000));
+		write(folder, 'pnpm-lock.yaml', 'lockfileVersion: 9\n');
+		write(folder, '.env', 'TOKEN=secret\n');
+		write(folder, 'keys/id_rsa', 'secret');
+		write(folder, 'fixtures/big.ts', 'export function fixture() {}\n');
+		write(folder, 'build/out.js', 'function built() {}\n');
+		symlinkSync(path.join(base, 'repo', '.env'), path.join(folder, 'outside.txt'));
+		git(folder, 'init', '-q');
+		const own = new Indexer({ baseDir: path.join(base, 'listed-indexes') });
+		// Another window, which only reads the index.
+		const reader = new Indexer({ baseDir: path.join(base, 'listed-indexes') });
+		try {
+			const before = await own.files({ root: folder });
+			await own.ensure({ root: folder, settings, build: true });
+			await eventually(async () => (await own.status({ roots: [folder] }))[0].state.kind === 'ready');
+			await reader.ensure({ root: folder, settings, build: true });
+			const built = [await own.files({ root: folder }), await reader.files({ root: folder })];
+			// Saved, deleted and ignored files since, as the watcher reports them.
+			write(folder, 'docs/new.png', 'not really a png');
+			write(folder, 'build/chart.png', 'not really a png');
+			write(folder, 'keys/id_ed25519', 'secret');
+			rmSync(path.join(folder, 'docs/spec.pdf'));
+			write(folder, 'src/more.ts', 'export function more() {}\n');
+			await own.update({ root: folder, paths: ['docs/new.png', 'build/chart.png', 'keys/id_ed25519', 'docs/spec.pdf', 'src/more.ts'] });
+			await eventually(async () => (await own.findSymbol({ root: folder, name: 'more' })).result.definitions.length === 1);
+			const listed = ['.gitignore', 'data/large.csv', 'docs/diagram.png', 'docs/spec.pdf', 'pnpm-lock.yaml', 'src/app.ts'];
+			const changed = ['.gitignore', 'data/large.csv', 'docs/diagram.png', 'docs/new.png', 'pnpm-lock.yaml', 'src/app.ts', 'src/more.ts'];
+			expect({ before, built, after: [await own.files({ root: folder }), await reader.files({ root: folder })] }).toEqual({ before: undefined, built: [listed, listed], after: [changed, changed] });
+		} finally {
+			await reader.dispose();
 			await own.dispose();
 		}
 	});

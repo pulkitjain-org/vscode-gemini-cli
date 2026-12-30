@@ -56,7 +56,7 @@ export class IndexPage implements vscode.Disposable {
 			vscode.commands.registerCommand('gemini.index.open', (arg: unknown) => this.show(typeof arg === 'string' ? arg : (arg as { folder?: string } | undefined)?.folder)),
 			vscode.commands.registerCommand('gemini.index.rebuild', async (arg: unknown) => {
 				const folder = await folderOf(arg);
-				if (folder) {
+				if (folder && this.writesIndex(folder)) {
 					await this.index.rebuild(folder);
 				}
 			}),
@@ -98,6 +98,19 @@ export class IndexPage implements vscode.Disposable {
 		vscode.Disposable.from(...this.disposables).dispose();
 	}
 
+	/**
+	 * Whether this window may delete `folder`'s index, to rebuild or remove
+	 * it: not while another window writes it, which would go on from the
+	 * deleted file. The page offers neither there; a command still can ask.
+	 */
+	private writesIndex(folder: string): boolean {
+		if (!this.index.status(folder)?.readOnly) {
+			return true;
+		}
+		void vscode.window.showInformationMessage(vscode.l10n.t("Another GeminiCode window keeps the index of {0} up to date. Rebuild or remove it there.", path.basename(folder)));
+		return false;
+	}
+
 	private redrawSoon(): void {
 		if (!this.page.page?.visible || this.redrawTimer) {
 			return;
@@ -120,7 +133,9 @@ export class IndexPage implements vscode.Disposable {
 				await this.index.build(message.folder);
 				break;
 			case 'rebuild':
-				await this.index.rebuild(message.folder);
+				if (this.writesIndex(message.folder)) {
+					await this.index.rebuild(message.folder);
+				}
 				break;
 			case 'pause':
 				await this.index.pause(message.folder);
@@ -129,6 +144,9 @@ export class IndexPage implements vscode.Disposable {
 				await this.index.resume(message.folder);
 				break;
 			case 'remove': {
+				if (!this.writesIndex(message.folder)) {
+					break;
+				}
 				const remove = vscode.l10n.t("Remove Index");
 				const answer = await vscode.window.showWarningMessage(vscode.l10n.t("Remove the index of {0}?", path.basename(message.folder)), { modal: true, detail: vscode.l10n.t("Agents search file by file there until an agent starts in it again, which builds a new one.") }, remove);
 				if (answer === remove) {

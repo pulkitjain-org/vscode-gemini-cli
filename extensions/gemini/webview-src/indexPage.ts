@@ -92,7 +92,10 @@ function workspaceRow(workspace: IndexWorkspaceView): HTMLElement {
 			if (workspace.skipped) {
 				row.append(button('link-button', strings.skippedFiles, () => openSkipped(folder, workspace.name)));
 			}
-			row.append(button('secondary', strings.rebuild, () => post({ type: 'rebuild', folder }), 'refresh'));
+			// The window that writes the index rebuilds and removes it; one that only reads it would delete the file under that window.
+			if (!workspace.readOnly) {
+				row.append(button('secondary', strings.rebuild, () => post({ type: 'rebuild', folder }), 'refresh'));
+			}
 			break;
 		case 'building':
 			row.append(button('secondary', strings.pause, () => post({ type: 'pause', folder }), 'debug-pause'));
@@ -107,7 +110,7 @@ function workspaceRow(workspace: IndexWorkspaceView): HTMLElement {
 			row.append(button('secondary', strings.indexNow, () => post({ type: 'build', folder }), 'database'));
 			break;
 	}
-	if (workspace.state !== 'none') {
+	if (workspace.state !== 'none' && !workspace.readOnly) {
 		row.append(iconButton('trash', strings.removeIndex, () => post({ type: 'remove', folder })));
 	}
 	row.append(iconButton('folder-opened', strings.reveal, () => post({ type: 'reveal', folder })));

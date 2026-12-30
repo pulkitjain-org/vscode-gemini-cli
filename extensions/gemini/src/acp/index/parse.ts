@@ -44,6 +44,13 @@ export interface ParsedFile {
 	readonly imports: readonly string[];
 }
 
+/**
+ * Raise when the same text would be cut into other chunks or definitions: an
+ * index written with another version parses every file again at its next
+ * reconcile (indexer.ts), since a file's hash alone says its text is the same.
+ */
+export const parserVersion = 1;
+
 /** A chunk longer than this is cut into windows. */
 const maxChunkLines = 80;
 const windowLines = 60;

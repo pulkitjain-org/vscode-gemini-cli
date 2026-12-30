@@ -29,7 +29,7 @@ import { IndexStore, isCorruption, moveAside } from './indexStore';
 import type { Answer, IndexSettings, IndexState, IndexStatus } from './indexerProtocol';
 import { canInclude, InventoryFile, SkipRules, statInFolder, takeInventory } from './inventory';
 import { languageName } from './languages';
-import { parseFile } from './parse';
+import { parseFile, parserVersion } from './parse';
 import { filesNamed, findSymbol, hasFile, relatedFiles, RelatedResult, search, SearchQuery, SearchResult, SymbolResult } from './query';
 import { repoMap } from './repoMap';
 import { KnownFiles, resolveImport } from './resolve';
@@ -63,6 +63,8 @@ const idleCloseMs = 10 * 60 * 1000;
 /** After an index failed to open (busy, disk full), it is tried again this long after. */
 const reopenAfterMs = 30_000;
 const defaultSettings: IndexSettings = { exclude: [], maxFileBytes: 1024 * 1024 };
+/** What Rebuild and Remove answer in a window that only reads the index: the window that writes it would go on from a deleted file. */
+const heldElsewhere = 'Another GeminiCode window keeps this index up to date. Rebuild or remove it there.';
 
 interface Workspace {
 	readonly root: string;
@@ -82,6 +84,13 @@ interface Workspace {
 	rules: SkipRules | undefined;
 	lastStatusAt: number;
 	skipped: { path: string; reason: string }[];
+	/**
+	 * The files the index leaves out for their kind or size (images, PDFs,
+	 * lock files, large ones), which the @-mention list still offers: from
+	 * the last reconcile, kept current by each change applied since.
+	 * Undefined until this process reconciled the folder.
+	 */
+	unindexed: Set<string> | undefined;
 	/** The folder's real path, for telling where links lead. */
 	realRoot: string | undefined;
 	/** The window wants this index kept current: it was opened to build or read. */
@@ -155,6 +164,15 @@ export { workspaceId };
 
 async function exists(file: string): Promise<boolean> {
 	return fs.access(file).then(() => true, () => false);
+}
+
+/** Deletes an index's files and leaves its lock, which whoever deletes them holds until a new index is there or the folder is gone. */
+async function clearIndex(dir: string): Promise<void> {
+	for (const name of await fs.readdir(dir).catch(() => [] as string[])) {
+		if (!name.startsWith('index.lock')) {
+			await fs.rm(path.join(dir, name), { recursive: true, force: true });
+		}
+	}
 }
 
 export class Indexer {
@@ -245,15 +263,31 @@ export class Indexer {
 		this.schedule(workspace);
 	}
 
+	/**
+	 * Builds `root`'s index anew. Only the window that holds its lock may: the
+	 * files are deleted under the lock, which is kept for the new index, so no
+	 * other window's writer goes on from a file that is gone.
+	 */
 	async rebuild({ root, settings }: { root: string; settings: IndexSettings }): Promise<IndexStatus> {
 		const workspace = await this.workspace(root, settings);
 		// A job under way stops at its next slice; closing the store under it would fail it instead.
 		workspace.paused = true;
-		await workspace.running;
-		await this.closeStore(workspace);
-		await fs.rm(workspace.dir, { recursive: true, force: true });
-		workspace.state = { kind: 'none' };
-		workspace.paused = false;
+		try {
+			await workspace.running;
+			await workspace.opening;
+			if (!await this.holdLock(workspace)) {
+				// What the paused job left undone is looked at again.
+				workspace.needsReconcile = true;
+				throw new Error(heldElsewhere);
+			}
+			this.closeFile(workspace);
+			await clearIndex(workspace.dir);
+			workspace.state = { kind: 'none' };
+		} finally {
+			// Whatever failed above, the folder is not left paused: nothing would lift it but a Resume nobody is offered.
+			workspace.paused = false;
+			this.schedule(workspace);
+		}
 		return this.ensure({ root, settings, build: true });
 	}
 
@@ -280,18 +314,41 @@ export class Indexer {
 		return this.statusOf(workspace);
 	}
 
+	/** Deletes `root`'s index, under its lock as `rebuild` does: a window that only reads it is refused. */
 	async remove({ root }: { root: string }): Promise<void> {
 		const workspace = await this.workspaces.get(root);
 		const dir = workspace?.dir ?? path.join(this.options.baseDir, 'code', await workspaceId(root));
+		let lock: IndexLock | undefined;
 		if (workspace) {
 			workspace.paused = true;
+			try {
+				await workspace.running;
+				await workspace.opening;
+				if (!await this.holdLock(workspace)) {
+					workspace.needsReconcile = true;
+					throw new Error(heldElsewhere);
+				}
+			} catch (err) {
+				workspace.paused = false;
+				this.schedule(workspace);
+				throw err;
+			}
+			lock = workspace.lock;
+			workspace.lock = undefined;
 			workspace.wanted = false;
 			clearTimeout(workspace.reopenTimer);
-			await workspace.running;
-			await this.closeStore(workspace);
+			this.closeFile(workspace);
 			this.workspaces.delete(root);
+		} else if (await exists(dir)) {
+			lock = await this.takeLock(dir);
+			if (!lock) {
+				throw new Error(heldElsewhere);
+			}
 		}
-		await fs.rm(dir, { recursive: true, force: true });
+		await clearIndex(dir);
+		await lock?.release();
+		// Not what another window put there since the lock went.
+		await fs.rmdir(dir).catch(() => undefined);
 		this.options.onStatus?.({ root, state: { kind: 'none' }, readOnly: false });
 	}
 
@@ -357,14 +414,51 @@ export class Indexer {
 		return [...workspace.skipped, ...fromContent].sort((a, b) => a.path < b.path ? -1 : 1).map(file => ({ ...file, includable: canInclude(file.path, file.reason) }));
 	}
 
-	/** Every indexed file, for the @-mention list of a folder outside the window. */
+	/**
+	 * The folder's files for the @-mention list: every indexed file, and the
+	 * files the index leaves out for what they are (an image, a PDF, a lock
+	 * file, one over the size limit), which can still be attached. Secret
+	 * files, what `.geminiignore` or `gemini.index.exclude` names, links that
+	 * lead out of the folder and what git ignores stay out.
+	 */
 	async files({ root }: { root: string }): Promise<string[] | undefined> {
 		const workspace = await this.workspaces.get(root);
 		if (!workspace?.store || !built(workspace)) {
 			return undefined;
 		}
 		workspace.usedAt = this.now();
-		return (workspace.store.statement('SELECT path FROM files ORDER BY path LIMIT ?').all(maxListedFiles) as { path: string }[]).map(row => row.path);
+		const store = workspace.store;
+		const files = (store.statement('SELECT path FROM files ORDER BY path LIMIT ?').all(maxListedFiles) as { path: string }[]).map(row => row.path);
+		if (files.length >= maxListedFiles) {
+			return files;
+		}
+		// What this process's reconcile and the changes since found; a window that only reads the index lists the folder instead.
+		const unindexed = workspace.lock?.held && workspace.unindexed || await this.listUnindexed(workspace, new Set(files));
+		for (const relative of unindexed) {
+			files.push(relative);
+		}
+		return files.sort().slice(0, maxListedFiles);
+	}
+
+	/** The folder's files that aren't in its index and aren't kept from the model, as a listing of the folder tells them. */
+	private async listUnindexed(workspace: Workspace, indexed: ReadonlySet<string>): Promise<string[]> {
+		const rules = await this.rules(workspace);
+		const realRoot = workspace.realRoot ??= await fs.realpath(workspace.root).catch(() => workspace.root);
+		const found: string[] = [];
+		// Left out by the path alone, so never looked at; the rest (too large, a link, or not a file at all) are told apart by looking.
+		const unread: string[] = [];
+		for (const relative of (await listFolder(workspace.root, maxListedFiles)).files) {
+			if (indexed.has(relative) || rules.hidden(relative)) {
+				continue;
+			}
+			(rules.pathReason(relative) ? found : unread).push(relative);
+		}
+		for (let at = 0; at < unread.length && found.length < maxListedFiles; at += readBatch) {
+			const batch = unread.slice(at, at + readBatch);
+			const stats = await Promise.all(batch.map(relative => statInFolder(realRoot, workspace.root, relative)));
+			found.push(...batch.filter((_, i) => stats[i]?.stat?.isFile()));
+		}
+		return found;
 	}
 
 	// --- Queries
@@ -492,7 +586,7 @@ export class Indexer {
 				const dir = path.join(this.options.baseDir, 'code', id);
 				return {
 					root, dir, file: path.join(dir, 'index.db'), settings, store: undefined, lock: undefined, state: { kind: 'none' },
-					pending: new Set(), needsReconcile: false, paused: false, running: undefined, opening: undefined, known: undefined, rules: undefined, lastStatusAt: 0, skipped: [],
+					pending: new Set(), needsReconcile: false, paused: false, running: undefined, opening: undefined, known: undefined, rules: undefined, lastStatusAt: 0, skipped: [], unindexed: undefined,
 					realRoot: undefined, wanted: false, evicted: false, usedAt: this.now(), turnHead: undefined, reopenTimer: undefined, closed: 0,
 				} satisfies Workspace;
 			});
@@ -540,7 +634,8 @@ export class Indexer {
 		}
 		try {
 			await fs.mkdir(workspace.dir, { recursive: true });
-			workspace.lock = await IndexLock.acquire(workspace.dir);
+			// A rebuild keeps its lock from the old index to the new one.
+			workspace.lock = workspace.lock?.held ? workspace.lock : await this.takeLock(workspace.dir);
 			if (!workspace.lock && !await exists(workspace.file)) {
 				// Another window holds the lock and hasn't written the file yet: read it once it is there.
 				throw new Error('Another window is building this index.');
@@ -576,13 +671,52 @@ export class Indexer {
 	}
 
 	private async closeStore(workspace: Workspace): Promise<void> {
+		this.closeFile(workspace);
+		await workspace.lock?.release();
+		workspace.lock = undefined;
+	}
+
+	/** Closes the index file and keeps the lock, for the caller to release or to open a new file under. */
+	private closeFile(workspace: Workspace): void {
 		workspace.closed++;
 		workspace.store?.close();
 		workspace.store = undefined;
-		await workspace.lock?.release();
-		workspace.lock = undefined;
 		workspace.known = undefined;
 		workspace.pending.clear();
+	}
+
+	/** The lock of the index in `dir`, by this indexer's clock, or undefined when a live window holds it. */
+	private takeLock(dir: string): Promise<IndexLock | undefined> {
+		return IndexLock.acquire(dir, process.pid, 'index.lock', { now: this.now });
+	}
+
+	/** Whether this process holds the folder's lock, taking it when no live window does. */
+	private async holdLock(workspace: Workspace): Promise<boolean> {
+		if (!workspace.lock?.held) {
+			await fs.mkdir(workspace.dir, { recursive: true });
+			workspace.lock = await this.takeLock(workspace.dir);
+		}
+		return !!workspace.lock;
+	}
+
+	/**
+	 * Another window writes the index this one had open for writing (it took
+	 * the lock over after this process stopped refreshing it): the file is
+	 * opened again, to read. A reader is checked against the file on disk
+	 * (`dropReplaced`), which a writer's connection never is, so without this
+	 * a rebuild in that window would leave this one answering from the
+	 * deleted file for good.
+	 */
+	private async reopenAfterLockLost(workspace: Workspace): Promise<void> {
+		await this.closeStore(workspace);
+		await this.open(workspace);
+		if (workspace.store) {
+			if (workspace.lock) {
+				// Nobody held it after all: what changed while the lock was lost is unknown.
+				workspace.needsReconcile = true;
+			}
+			this.setState(workspace, workspace.state, true);
+		}
 	}
 
 	/** Takes the lock and reopens for writing, for a window whose index another window was writing. */
@@ -592,9 +726,12 @@ export class Indexer {
 		}
 		// Another window took over a lock this process stopped refreshing.
 		workspace.lock = undefined;
-		const lock = await IndexLock.acquire(workspace.dir);
+		const lock = await this.takeLock(workspace.dir);
 		if (!lock) {
-			return false;
+			if (workspace.store && !workspace.store.readOnly) {
+				await this.reopenAfterLockLost(workspace);
+			}
+			return !!workspace.lock;
 		}
 		workspace.store?.close();
 		workspace.lock = lock;
@@ -636,7 +773,17 @@ export class Indexer {
 	 * another, so this request opens the current one.
 	 */
 	private async dropReplaced(workspace: Workspace): Promise<void> {
-		if (!workspace.store?.readOnly || workspace.running || workspace.opening || this.now() - (workspace.fileCheckedAt ?? 0) < readerCheckMs) {
+		if (!workspace.store || workspace.running || workspace.opening) {
+			return;
+		}
+		if (!workspace.store.readOnly) {
+			if (!workspace.lock?.held) {
+				await this.reopenAfterLockLost(workspace);
+				this.schedule(workspace);
+			}
+			return;
+		}
+		if (this.now() - (workspace.fileCheckedAt ?? 0) < readerCheckMs) {
 			return;
 		}
 		workspace.fileCheckedAt = this.now();
@@ -730,8 +877,12 @@ export class Indexer {
 		const states = store.fileStates();
 		const listed = new Set(inventory.files.map(f => f.path));
 		const rules = await this.rules(workspace);
+		// Secret files, excluded ones and links out of the folder are kept from the @-mention list too.
+		workspace.unindexed = new Set(inventory.skipped.filter(file => canInclude(file.path, file.reason) && !rules.hidden(file.path)).slice(0, maxListedFiles).map(file => file.path));
+		// Written by a parser that cut files otherwise: every file is parsed again, once, or text the old cuts dropped stays unsearchable.
+		const reparse = store.meta('parser') !== String(parserVersion);
 		// A file left out for what it held is read again once the user includes it.
-		const changed = inventory.files.filter(file => {
+		const changed = reparse ? inventory.files : inventory.files.filter(file => {
 			const state = states.get(file.path);
 			return !state || state.size !== file.size || state.mtime !== file.mtime || (!!state.skipped && rules.forced(file.path));
 		});
@@ -748,7 +899,7 @@ export class Indexer {
 			}
 			const batch = changed.slice(at, at + readBatch);
 			const contents = await Promise.all(batch.map(file => fs.readFile(path.join(workspace.root, file.path)).catch(() => undefined)));
-			await this.writeSliced(store, batch.map((file, i) => ({ file, content: contents[i] })), states, known, rules);
+			await this.writeSliced(store, batch.map((file, i) => ({ file, content: contents[i] })), states, known, rules, reparse);
 			done += batch.length;
 			this.setState(workspace, { kind: 'building', done, total: changed.length, first }, false);
 		}
@@ -771,6 +922,7 @@ export class Indexer {
 		}
 		// The next turn-end update looks from what this reconcile saw.
 		workspace.turnHead = undefined;
+		store.setMeta('parser', String(parserVersion));
 		store.setMeta('built_at', String(this.now()));
 		store.setMeta('root', workspace.root);
 		this.setState(workspace, await readyState(store), true);
@@ -825,9 +977,22 @@ export class Indexer {
 			if (!stat && !states.has(relative)) {
 				// A folder went (rm -rf src/legacy is one event): its files go with it.
 				toRemove.push(...store.filesUnder(relative));
+				for (const file of workspace.unindexed ?? []) {
+					if (file === relative || file.startsWith(`${relative}/`)) {
+						workspace.unindexed!.delete(file);
+					}
+				}
 				continue;
 			}
-			if (!stat || rules.pathReason(relative) || rules.sizeReason(relative, stat.size) || await this.ignored.isIgnored(path.join(workspace.root, relative), workspace.root)) {
+			const leftOut = !!stat && (!!rules.pathReason(relative) || !!rules.sizeReason(relative, stat.size));
+			const ignored = !!stat && await this.ignored.isIgnored(path.join(workspace.root, relative), workspace.root);
+			// Left out for its kind or size alone: still a file to mention.
+			if (leftOut && !ignored && stat!.isFile() && !rules.hidden(relative)) {
+				workspace.unindexed?.add(relative);
+			} else {
+				workspace.unindexed?.delete(relative);
+			}
+			if (!stat || leftOut || ignored) {
 				if (states.has(relative)) {
 					toRemove.push(relative);
 				}
@@ -868,7 +1033,7 @@ export class Indexer {
 	}
 
 	/** Writes files in transactions of about `sliceMs` each, yielding between them. The files new to the index. */
-	private async writeSliced(store: IndexStore, items: readonly { file: InventoryFile; content: Buffer | undefined }[], states: ReadonlyMap<string, { hash: string; skipped?: string }>, known: Known, rules: SkipRules): Promise<string[]> {
+	private async writeSliced(store: IndexStore, items: readonly { file: InventoryFile; content: Buffer | undefined }[], states: ReadonlyMap<string, { hash: string; skipped?: string }>, known: Known, rules: SkipRules, reparse = false): Promise<string[]> {
 		const added: string[] = [];
 		let at = 0;
 		while (at < items.length) {
@@ -888,7 +1053,7 @@ export class Indexer {
 					}
 					const hash = createHash('sha1').update(content).digest('hex');
 					const state = states.get(file.path);
-					if (state?.hash === hash && !(state.skipped && rules.forced(file.path))) {
+					if (!reparse && state?.hash === hash && !(state.skipped && rules.forced(file.path))) {
 						store.touchFile(file.path, file.size, file.mtime);
 						continue;
 					}
@@ -937,7 +1102,7 @@ export class Indexer {
 			// The counts as the store has them now, so a status asked between a commit and its event doesn't lag it.
 			state = { ...state, ...workspace.store.counts() };
 		}
-		return { root: workspace.root, state, readOnly: !!workspace.store && !workspace.lock };
+		return { root: workspace.root, state, readOnly: !!workspace.store && !workspace.lock?.held };
 	}
 
 	private setState(workspace: Workspace, state: IndexState, force: boolean): void {

@@ -15,7 +15,7 @@ const maxFiles = 50_000;
 const maxTrackedDeletes = 500;
 /** The least time between background rebuilds, so a burst of new files (an install, a build) costs one. */
 const minRebuildIntervalMs = 5_000;
-/** How long a list read from the workspace index serves searches before it is read again; the index itself is kept current by its watcher. */
+/** How long a list read from the workspace index serves searches before it is read again, while nothing tells this list when the index changes (`indexChanged`). */
 const indexedListMs = 10_000;
 
 type IndexedFile = IndexedPath & { readonly path: string };
@@ -24,12 +24,12 @@ type IndexedFile = IndexedPath & { readonly path: string };
  * The file list behind the chat's @-mention picker. Where every folder of
  * the window has a built workspace index, the list is the index's, which
  * its own watcher keeps current, so the host walks nothing and watches
- * nothing for it. Otherwise it is built once, on the first search, honouring
- * files.exclude and search.exclude. After files are created or deleted it is
- * rebuilt in the background on the next search, which meanwhile uses the
- * list it has (minus deleted files), so the picker never waits on a rebuild.
- * Ranking runs on the cached list, so each keystroke costs no file system
- * work.
+ * nothing for it; it is read again only after the index changed. Otherwise
+ * it is built once, on the first search, honouring files.exclude and
+ * search.exclude. After files are created or deleted it is rebuilt in the
+ * background on the next search, which meanwhile uses the list it has
+ * (minus deleted files), so the picker never waits on a rebuild. Ranking
+ * runs on the cached list, so each keystroke costs no file system work.
  */
 export class WorkspaceFileIndex implements vscode.Disposable {
 
@@ -46,6 +46,10 @@ export class WorkspaceFileIndex implements vscode.Disposable {
 	private watcher: vscode.FileSystemWatcher | undefined;
 	/** When the list was last read from the workspace index, 0 when it was walked by the host. */
 	private indexedAt = 0;
+	/** The index changed since its list was read. */
+	private indexDirty = false;
+	/** `indexChanged` is called here, so the index's list is read again on a change, not by its age. */
+	private hearsIndex = false;
 	private readonly disposables: vscode.Disposable[] = [];
 
 	constructor(
@@ -71,6 +75,17 @@ export class WorkspaceFileIndex implements vscode.Disposable {
 		if (!this.files) {
 			void this.load();
 		}
+	}
+
+	/**
+	 * A folder's index changed (a file was applied, a reconcile ended, the
+	 * index went): the next search reads its list again. Without this the
+	 * list of up to 50,000 paths came back from the indexer every ten seconds
+	 * of typing, changed or not.
+	 */
+	indexChanged(): void {
+		this.hearsIndex = true;
+		this.indexDirty = true;
 	}
 
 	private invalidate(): void {
@@ -139,13 +154,15 @@ export class WorkspaceFileIndex implements vscode.Disposable {
 	}
 
 	private load(): Promise<IndexedFile[]> {
-		if (this.indexedAt && this.files && Date.now() - this.indexedAt >= indexedListMs) {
-			// The index's list is read again now and then; its watcher, not one of this list's own, saw the changes.
+		const age = Date.now() - this.indexedAt;
+		if (this.indexedAt && this.files && (this.hearsIndex ? this.indexDirty && age >= minRebuildIntervalMs : age >= indexedListMs)) {
+			// The index's list is read again once the index changed; its watcher, not one of this list's own, saw the changes.
 			// The list in hand answers meanwhile: a keystroke never waits for 50,000 paths to come back from the indexer.
 			if (!this.rebuilding) {
 				const generation = this.generation;
 				const held = this.files;
 				this.indexedAt = Date.now();
+				this.indexDirty = false;
 				this.rebuilding = this.fromIndex().then(result => {
 					if (generation !== this.generation) {
 						return;
@@ -156,6 +173,7 @@ export class WorkspaceFileIndex implements vscode.Disposable {
 						// A read that failed leaves the list as it was, to be tried again after the same wait.
 						this.files = held;
 						this.indexedAt = Date.now();
+						this.indexDirty = true;
 					}
 				}, () => undefined).finally(() => this.rebuilding = undefined);
 			}
@@ -202,6 +220,8 @@ export class WorkspaceFileIndex implements vscode.Disposable {
 	 * the host's own walk, with its watcher, as before.
 	 */
 	private async fromIndex(): Promise<IndexedFile[]> {
+		// A change from here on is one this read may have missed.
+		this.indexDirty = false;
 		const folders = (vscode.workspace.workspaceFolders ?? []).filter(folder => folder.uri.scheme === 'file');
 		const lists = folders.length ? await Promise.all(folders.map(folder => this.indexed!(folder.uri.fsPath).catch(() => undefined))) : [];
 		if (!lists.length || lists.some(list => !list)) {
