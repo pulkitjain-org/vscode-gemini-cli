@@ -162,7 +162,11 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// The search popup's chats and agents: the search loads from dist/onDemand.js; what stays here (the two commands,
 	// what the search asks of the pane, and the chat told which message to show) added about 0.9 KB where 0.1 KB was left: the budget
 	// went up by 1 KB for it.
-	'dist/extension.js': 999_000,
+	// The review of 2.0's safety and lost-work fixes: asking about a change to the repository's hooks between turns, the
+	// CLI's own .env put back in a contained copy, a session refused where its sandbox cannot be had, the composer's
+	// draft kept across agents, new files told from empty ones, and the warnings before work would go, added about
+	// 6.1 KB where under 0.1 KB was left: the budget went up by 7 KB for them.
+	'dist/extension.js': 1_006_000,
 	// The agent's connection with the ACP SDK and zod (English messages only), and the benchmark's own ACP client,
 	// about 254 KB (src/connection.ts), loaded when the first agent process starts, seconds after activation.
 	// ACP SDK 2.7.0 took it to about 154 KB.
@@ -234,7 +238,9 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// about 5.3 KB where 1.1 KB was left: the budget went up by 5 KB for it.
 	// The search popup's rows (chatSearch.ts, searchEverything.ts and universalSearch.ts) added about 4.2 KB where 0.9 KB was left: the budget
 	// went up by 4 KB for it.
-	'dist/onDemand.js': 245_000,
+	// The same review (a fork's merge request refused or fetched by its own ref, Move Ticket's defaults written where
+	// they were read, commit ids checked) added about 1.9 KB where 0.1 KB was left: the budget went up by 2 KB for it.
+	'dist/onDemand.js': 247_000,
 	// An agent's finished work, about 72 KB, loaded the first time it is previewed, taken, merged or checked
 	// (src/agentWork.ts): agentTries.ts, agentMerge.ts and agentVerify.ts with worktreeApply.ts, tryState.ts, verifyRun.ts
 	// and its own copies of the git helpers they share with dist/onDemand.js, about 15 KB. It moved out of
@@ -251,13 +257,17 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// added about 5.3 KB where 0.4 KB was left: the budget went up by 6 KB for them.
 	// Subagents: carrying the workspace's approved files to an agent's worktree when its session opens
 	// (subagentFiles.ts) added about 1.6 KB where 0.6 KB was left: the budget went up by 1 KB for it.
-	'dist/agentWork.js': 113_000,
+	// The same review (submodules reported as not applied, git run with the hardened environment, commits off the
+	// copy's branch counted) added about 1.1 KB where under 0.1 KB was left: the budget went up by 1.5 KB for it.
+	'dist/agentWork.js': 114_500,
 	// A merge request's review once it is open, about 50 KB, loaded when the first one opens (src/review.ts):
 	// reviewSession.ts with the draft's logic, the reviewer's prompts and its own copies of the git helpers. It moved
 	// out of dist/extension.js, which was within 6 KB of its budget; what review both ways (Phase 2) adds lands here.
 	// Lessons: telling the store which findings the user turned down as a reading ends added about 0.3 KB where
 	// 0.1 KB was left: the budget went up by 0.5 KB for it.
-	'dist/review.js': 72_500,
+	// The same review (a fork's head fetched by the request's ref, commit ids checked before git reads them) added
+	// about 0.35 KB where 0.3 KB was left: the budget went up by 0.5 KB for it.
+	'dist/review.js': 73_000,
 	// The indexer process, about 66 KB: parsing, SQLite queries and docs conversion, forked on first use, never
 	// loaded in the extension host.
 	'dist/indexer.js': 120_000,
