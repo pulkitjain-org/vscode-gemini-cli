@@ -65,6 +65,14 @@ function appendCode(fence: StreamingCode, text: string): void {
 	}
 }
 
+/** Runs a draw that comes late, from the timer and not with an update from the host; the transcript follows the bottom around it. */
+let lateDraw: (draw: () => void) => void = draw => draw();
+
+/** Names what runs a late draw, so the view it grows can keep its place around it. */
+export function setLateDraw(run: (draw: () => void) => void): void {
+	lateDraw = run;
+}
+
 /** The replies still streaming, by item id. */
 export const streamingReplies = new Map<string, StreamingReply>();
 
@@ -98,7 +106,7 @@ export function updateStreamingReply(reply: StreamingReply, text: string): boole
 			reply.waiting = undefined;
 			// Only while it still streams; a finished reply was rendered whole.
 			if (waiting !== undefined && reply.node.isConnected && [...streamingReplies.values()].includes(reply)) {
-				updateStreamingReply(reply, waiting);
+				lateDraw(() => updateStreamingReply(reply, waiting));
 			}
 		}, gap - (now - reply.renderedAt));
 		return true;

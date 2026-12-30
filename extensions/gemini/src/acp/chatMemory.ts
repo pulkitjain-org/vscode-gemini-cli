@@ -86,25 +86,55 @@ export class BoundedStore<K, V> {
 const longOutputLines = 80;
 /** How many lines of a long output show at its start, and at its end. */
 const shownOutputLines = 20;
+/** Output over this many characters is long too, however few its lines: {@link longOutputLines} lines of 200. */
+const longOutputChars = longOutputLines * 200;
+/** The most characters shown at a long output's start, and at its end: {@link shownOutputLines} lines of 200. */
+const shownOutputChars = shownOutputLines * 200;
+/** The most characters shown of one line of a long output; the rest of the line is fetched with the hidden lines. */
+const shownLineChars = 1000;
 
 /** A tool's output as a tool card first shows it: whole, or its first and last lines and how many lines are hidden between them. */
 export interface TrimmedOutput {
 	readonly head: string;
 	/** Empty when nothing is hidden. */
 	readonly tail: string;
+	/** The lines left out, and those shown only in part. */
 	readonly hiddenLines: number;
 }
 
-/** `text` as a tool card first shows it: whole up to {@link longOutputLines} lines, else its first and last {@link shownOutputLines}. */
+/**
+ * `text` as a tool card first shows it: whole up to {@link longOutputLines} lines and {@link longOutputChars}
+ * characters, else its first and last {@link shownOutputLines} lines, or fewer when they are long: a minified
+ * file or one line of JSON is a few lines that would otherwise stay whole in the chat and its saved file.
+ */
 export function trimOutput(text: string): TrimmedOutput {
 	const lines = text.split('\n');
-	if (lines.length <= longOutputLines) {
+	if (lines.length <= longOutputLines && text.length <= longOutputChars) {
 		return { head: text, tail: '', hiddenLines: 0 };
 	}
+	let cut = 0;
+	/** Lines from `from` on, towards the end (`step` 1) or the start (-1), within the caps; always the first of them. */
+	const take = (from: number, step: 1 | -1, most: number): string[] => {
+		const taken: string[] = [];
+		let chars = 0;
+		for (let i = from; taken.length < most; i += step) {
+			const line = lines[i];
+			const shown = line.length > shownLineChars ? `${line.slice(0, shownLineChars)}\u2026` : line;
+			if (taken.length && chars + shown.length > shownOutputChars) {
+				break;
+			}
+			chars += shown.length;
+			cut += shown === line ? 0 : 1;
+			taken.push(shown);
+		}
+		return taken;
+	};
+	const head = take(0, 1, Math.min(shownOutputLines, Math.ceil(lines.length / 2)));
+	const tail = take(lines.length - 1, -1, Math.min(shownOutputLines, lines.length - head.length)).reverse();
 	return {
-		head: lines.slice(0, shownOutputLines).join('\n'),
-		tail: lines.slice(-shownOutputLines).join('\n'),
-		hiddenLines: lines.length - 2 * shownOutputLines,
+		head: head.join('\n'),
+		tail: tail.join('\n'),
+		hiddenLines: lines.length - head.length - tail.length + cut,
 	};
 }
 

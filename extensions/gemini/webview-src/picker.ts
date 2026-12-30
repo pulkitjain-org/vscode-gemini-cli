@@ -12,8 +12,9 @@ import { basename } from '../src/acp/attachments';
 import { addAttachments } from './attachmentChips';
 import type { SlashCommand } from '../src/acp/slashCommands';
 import type { ViewMention } from '../src/host/chatProtocol';
-import { folderOf, format, groupCommands, matchCommands, mentionAt, mentionGroup, mentionInsertion, slashQuery, symbolIcon, withoutMention, withSubagentMention, wrapIndex } from './chatLogic';
+import { editBetween, folderOf, format, groupCommands, matchCommands, mentionAt, mentionGroup, mentionInsertion, slashQuery, symbolIcon, withoutMention, withSubagentMention, wrapIndex } from './chatLogic';
 import { el, icon, setTip } from './dom';
+import { applyTextEdit } from './panelDom';
 import { autoGrow, updateSendState } from './inputBox';
 import { strings, ui, vscode } from './view';
 
@@ -236,6 +237,11 @@ function pickerCount(state: PickerState): number {
 	return state.kind === 'files' ? state.files.length : state.commands.length;
 }
 
+/** Makes the input's text `next`, as an edit the user can undo: assigning the value would wipe the box's undo history. */
+function setInput(next: string, caret: number): void {
+	applyTextEdit(input, editBetween(input.value, next, caret));
+}
+
 function pick(index: number): void {
 	const state = pickerState;
 	if (state?.kind === 'commands') {
@@ -244,8 +250,7 @@ function pick(index: number): void {
 			// Complete the name and leave the caret after it, ready for arguments.
 			const rest = input.value.slice(input.selectionStart).replace(/^\S*\s?/, '');
 			const head = `/${command.name} `;
-			input.value = head + rest;
-			input.setSelectionRange(head.length, head.length);
+			setInput(head + rest, head.length);
 			closePicker();
 			autoGrow();
 			updateSendState();
@@ -259,16 +264,14 @@ function pick(index: number): void {
 	if (picked.kind === 'subagent') {
 		// A subagent stays in the text as "@name": the request is sent with it.
 		const next = withSubagentMention(input.value, state.start, state.query, picked.name);
-		input.value = next.text;
-		input.setSelectionRange(next.caret, next.caret);
+		setInput(next.text, next.caret);
 		closePicker();
 		autoGrow();
 		updateSendState();
 		return;
 	}
 	// Replace the typed "@query" with nothing; the chip shows what was picked.
-	input.value = withoutMention(input.value, state.start, state.query);
-	input.setSelectionRange(state.start, state.start);
+	setInput(withoutMention(input.value, state.start, state.query), state.start);
 	closePicker();
 	if (picked.kind === 'file') {
 		addAttachments([{ kind: 'file', path: picked.file.path }]);

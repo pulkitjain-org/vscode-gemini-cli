@@ -147,7 +147,12 @@ class SideChatPage implements vscode.Disposable {
 				this.show(withNewThread(this.chats, Date.now()));
 				break;
 			case 'openThread':
-				this.show(withCurrent(this.chats, message.id));
+				if (message.id === this.chats.current) {
+					// Back to the thread already open: its question being answered carries on.
+					this.postView();
+				} else {
+					this.show(withCurrent(this.chats, message.id));
+				}
 				break;
 			case 'removeThread':
 				// Removing another thread leaves the question being answered alone.

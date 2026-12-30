@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TranscriptItem } from '../../src/acp/chatTranscript';
 import {
+	editBetween,
 	subagentName,
 	acceptsEnhanceReply, coalesceUpdates, HeldUpdates, attachmentIcon, carriesFiles, codeLanguage, composerHeightLimit, currentActivity, currentPrompt, promptStep, replyPreview, formatClock, turnStart, draggedHeight, emptyFence, enhanceButtonPlacement, enhanceOriginal, type EnhancePhase, enhancePhaseAfterInput, enhanceShortcutLabel, enhanceText, fileReference, fileUris, folderOf, format, formatDuration, formatSentAt, isEnhanceShortcut, isQueueShortcut,
 	groupCommands, imageName, indexOfItem, isNearBottom, matchCommands, mentionAt, mentionInsertion, permissionChoices, planIcon, cardKey, waitingPermission, replyBefore, restoredHeight,
@@ -646,6 +647,24 @@ describe('opening a chat at a found message', () => {
 			[{ text: 0, start: 14, end: 18 }, { text: 1, start: 0, end: 6 }, { text: 1, start: 7, end: 9 }, { text: 2, start: 2, end: 6 }],
 			[],
 			[],
+		]);
+	});
+});
+
+describe('the edit that completes a picked command or mention', () => {
+	it('replaces only what differs, so the box takes it as typing and keeps its undo history', () => {
+		expect([
+			editBetween('/co rest', '/compress rest', 10),
+			editBetween('see @car and more', 'see  and more', 4),
+			editBetween('ask @rev', 'ask @reviewer ', 14),
+			editBetween('same', 'same', 2),
+			editBetween('aaa', 'aa', 2),
+		]).toEqual([
+			{ start: 3, end: 3, text: 'mpress', selectionStart: 10, selectionEnd: 10 },
+			{ start: 4, end: 8, text: '', selectionStart: 4, selectionEnd: 4 },
+			{ start: 8, end: 8, text: 'iewer ', selectionStart: 14, selectionEnd: 14 },
+			{ start: 4, end: 4, text: '', selectionStart: 2, selectionEnd: 2 },
+			{ start: 2, end: 3, text: '', selectionStart: 2, selectionEnd: 2 },
 		]);
 	});
 });

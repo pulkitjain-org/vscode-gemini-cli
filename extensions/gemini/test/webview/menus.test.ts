@@ -68,6 +68,24 @@ describe('a menu with a search field', () => {
 		});
 		menu.dispose();
 	});
+
+	it('leaves Return and Escape to text being composed in its field', () => {
+		const anchor = document.createElement('button');
+		const element = document.createElement('div');
+		element.hidden = true;
+		document.body.append(anchor, element);
+		const picked: string[] = [];
+		const menu = new Menu({ element, anchor, label: 'Branches', search: () => 'Search branches', sections: () => [{ rows: [{ name: 'main', run: () => picked.push('main') }] }], empty: () => 'None' });
+		anchor.click();
+		const field = element.querySelector('input') as HTMLInputElement;
+		field.dispatchEvent(new page.KeyboardEvent('keydown', { key: 'Enter', isComposing: true }));
+		field.dispatchEvent(new page.KeyboardEvent('keydown', { key: 'Escape', keyCode: 229 }));
+		const composing = { picked: [...picked], open: !element.hidden };
+		field.dispatchEvent(new page.KeyboardEvent('keydown', { key: 'Enter' }));
+		field.dispatchEvent(new page.KeyboardEvent('keydown', { key: 'Escape' }));
+		expect({ composing, picked, open: !element.hidden }).toEqual({ composing: { picked: [], open: true }, picked: ['main'], open: false });
+		menu.dispose();
+	});
 });
 
 describe('an open menu', () => {

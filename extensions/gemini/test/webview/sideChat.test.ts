@@ -78,6 +78,28 @@ describe('the side question panel', () => {
 		});
 	});
 
+	it('keeps Stop the same button, with focus on it, while the answer streams, and moves focus to the first action at its end', async () => {
+		onSide({ type: 'side', id: 5, state: 'asked', question: 'Which file?' }, host);
+		const stop = document.querySelector('.side-chat-actions button') as HTMLElement;
+		stop.focus();
+		onSide({ type: 'side', id: 5, state: 'text', text: 'cart' }, host);
+		await wait(200);
+		const streamed = { same: document.querySelector('.side-chat-actions button') === stop, focused: document.activeElement === stop, text: document.querySelector('.side-chat-answer')?.textContent };
+		onSide({ type: 'side', id: 5, state: 'done', text: 'cart.ts' }, host);
+		expect({ streamed, focused: document.activeElement?.textContent }).toEqual({ streamed: { same: true, focused: true, text: 'cart' }, focused: 'Send to Agent' });
+	});
+
+	it('leaves Escape to text being composed, and hands focus to the message box when it closes', () => {
+		const box = document.createElement('textarea');
+		(document.querySelector('form:not(.side-chat-form)') as HTMLElement).append(box);
+		const question = document.querySelector('.side-chat-input') as HTMLElement;
+		question.focus();
+		question.dispatchEvent(new page.KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true }));
+		const composing = !!document.querySelector('.side-chat');
+		question.dispatchEvent(new page.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		expect({ composing, open: !!document.querySelector('.side-chat'), focused: document.activeElement === box }).toEqual({ composing: true, open: false, focused: true });
+	});
+
 	it('offers Open in Side Chat where the chat has a side column, handing over the exchange and closing', () => {
 		const opened: unknown[] = [];
 		onSide({ type: 'side', id: 2, state: 'asked', question: 'What is left?' }, { ...host as object, openPage: (exchange: unknown) => opened.push(exchange) });

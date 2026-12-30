@@ -65,10 +65,17 @@ export class UsageMeter implements vscode.Disposable {
 		return this.enabled() ? this._reading : { kind: 'off' };
 	}
 
-	/** The quota, read again unless the last read is under a minute old. */
-	refresh(): Promise<QuotaReading> {
+	/**
+	 * The quota, read again unless the last read is under a minute old. `fresh` reads it again
+	 * whatever its age, after any read under way: for a turn that just failed on its quota, which
+	 * an earlier reading cannot show.
+	 */
+	refresh(fresh = false): Promise<QuotaReading> {
 		if (!this.enabled()) {
 			return Promise.resolve({ kind: 'off' });
+		}
+		if (fresh) {
+			return (this.pending ?? Promise.resolve()).then(() => this.pending ?? this.readNow());
 		}
 		if (this._reading && Date.now() - this.lastRead < onRequestMaxAgeMs) {
 			return this.pending ?? Promise.resolve(this._reading);

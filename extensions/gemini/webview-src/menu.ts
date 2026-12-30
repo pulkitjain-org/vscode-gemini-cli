@@ -377,6 +377,10 @@ export class Menu {
 	}
 
 	private onKey(event: KeyboardEvent): void {
+		if (event.isComposing || event.keyCode === 229) {
+			// The key belongs to text being composed in the search field: Return takes the input method's suggestion, Escape cancels it.
+			return;
+		}
 		if (this.options.onKey?.(event)) {
 			event.preventDefault();
 			event.stopPropagation();

@@ -235,12 +235,20 @@ describe('the @ picker', () => {
 		field.dispatchEvent(new page.Event('input'));
 		const next = posted.findLast(message => message.type === 'searchFiles');
 		sendToPage({ type: 'files', requestId: next?.requestId, files: [], mentions: [problems] });
+		// Not in happy-dom: the browser's own edit, which keeps the box's undo history. Refused here, so the edit is made directly.
+		const edits: unknown[][] = [];
+		(document as unknown as { execCommand(...args: unknown[]): boolean }).execCommand = (...args) => {
+			edits.push(args);
+			return false;
+		};
 		(picker.querySelector('.picker-row') as HTMLElement).dispatchEvent(new page.MouseEvent('mousedown', { bubbles: true }));
-		expect({ ...shown, attach: posted.filter(message => message.type === 'attachMention'), text: field.value }).toEqual({
+		expect({ ...shown, attach: posted.filter(message => message.type === 'attachMention'), text: field.value, edits }).toEqual({
 			headings: ['Files', 'Folders', 'Symbols'],
 			rows: [['login.ts', 'src/auth'], ['src/auth', ''], ['loginHandler', 'src/auth/login.ts:42']],
 			attach: [{ type: 'attachMention', mention: problems }],
 			text: 'fix ',
+			// The "@" is taken out as an edit the user can undo, not by setting the box's text.
+			edits: [['delete']],
 		});
 		field.value = '';
 	});

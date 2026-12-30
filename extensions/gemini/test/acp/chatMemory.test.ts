@@ -52,6 +52,23 @@ describe('trimOutput and ToolOutputStore', () => {
 		expect({ head: long.head.split('\n').at(-1), tail: long.tail.split('\n')[0], hidden: long.hiddenLines }).toEqual({ head: 'line 20', tail: 'line 81', hidden: 60 });
 	});
 
+	it('trims a few very long lines by their characters, each shown line cut short and counted as hidden', () => {
+		const one = trimOutput('x'.repeat(1_000_000));
+		const few = trimOutput(Array.from({ length: 30 }, (_, i) => `${i + 1} ${'y'.repeat(900)}`).join('\n'));
+		const mixed = trimOutput(['short', 'z'.repeat(5000), ...Array.from({ length: 98 }, (_, i) => `line ${i + 3}`)].join('\n'));
+		expect({
+			one: [one.head.length, one.head.endsWith('\u2026'), one.tail, one.hiddenLines],
+			few: [few.head.split('\n').map(line => line.split(' ')[0]), few.tail.split('\n').map(line => line.split(' ')[0]), few.hiddenLines, few.head.length <= 4000],
+			mixed: [mixed.head.split('\n').length, mixed.head.split('\n')[1].length, mixed.tail.split('\n')[0], mixed.hiddenLines],
+			whole: trimOutput('w'.repeat(16_000)).hiddenLines,
+		}).toEqual({
+			one: [1001, true, '', 1],
+			few: [['1', '2', '3', '4'], ['27', '28', '29', '30'], 22, true],
+			mixed: [20, 1001, 'line 81', 61],
+			whole: 0,
+		});
+	});
+
 	it('keeps long output whole for Show All, within its cap, oldest dropped first', () => {
 		const store = new ToolOutputStore(textBytes(lines(100)) * 2);
 		expect(store.put('tool-1', 0, lines(10)).hiddenLines).toBe(0);

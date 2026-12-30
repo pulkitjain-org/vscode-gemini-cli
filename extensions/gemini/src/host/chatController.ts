@@ -108,6 +108,8 @@ export class ChatController implements vscode.Disposable {
 
 	/** The saved chat being read in, while it is: prompts wait for it, so neither replaces the other. */
 	private restoring: Promise<void> | undefined;
+	/** A message is on its way to its turn (`send`): the chat is not busy yet, and the next message must not start one too. */
+	private starting = false;
 	/** Whether the view's script has said it is ready since the view was attached. */
 	private viewReady = false;
 	/** What the view's message box holds and the attachments waiting with it, kept here for the next time the page loads. */
@@ -282,6 +284,7 @@ export class ChatController implements vscode.Disposable {
 		// Resume at Reset loads from dist/onDemand.js with the first quota failure: most chats never have one.
 		const resume = () => this.resumeLoaded ??= new (extensionChunk<typeof import('../onDemand')>('onDemand')().ChatResume)(this.transcript, {
 			isBusy,
+			untilNotBusy: () => this.untilNotBusy(),
 			retry: () => retryLastPrompt(this.turn, { send: (text, attachments) => this.send(text, attachments) }),
 			fireActivity: () => this.fireActivity(),
 		}, options);
@@ -417,13 +420,17 @@ export class ChatController implements vscode.Disposable {
 	/** Scrolls the chat to a message and marks it, once the view shows the conversation. */
 	revealItem(itemId: string, fingerprint: string, terms: readonly string[]): void {
 		this.pendingReveal = { type: 'reveal', itemId, fingerprint, terms };
-		if (this.viewReady) {
-			this.postReveal();
-		}
+		this.postReveal();
 	}
 
 	private postReveal(): void {
-		if (this.pendingReveal) {
+		const restoring = this.restoring;
+		if (restoring) {
+			// The saved conversation is still being read: the view has no message to scroll to until it is in.
+			void restoring.then(() => this.postReveal());
+			return;
+		}
+		if (this.pendingReveal && this.viewReady) {
 			this.post(this.pendingReveal);
 			this.pendingReveal = undefined;
 		}
@@ -551,7 +558,7 @@ export class ChatController implements vscode.Disposable {
 			extras.settle?.(true);
 			return;
 		}
-		if (this.busy) {
+		if (this.busy || this.starting) {
 			// A coordinator's note waits for the turn to end; the user's own message steers when sent now,
 			// except one with the user's edits, which can only go once the agent's turn is over.
 			this.queue.holdOrSteer(text, attachments, from, when, extras);
@@ -561,7 +568,20 @@ export class ChatController implements vscode.Disposable {
 			// Plan Review's message, never a command.
 			return this.turn.startPrompt(text, attachments, from, [], extras);
 		}
-		if (await this.commands.run(text, attachments)) {
+		// Until the turn starts, a message that follows waits in the queue like one sent while the agent works:
+		// two held while the saved chat was read would otherwise both find the chat idle and start a turn each.
+		this.starting = true;
+		let ran: boolean;
+		try {
+			ran = await this.commands.run(text, attachments);
+		} finally {
+			this.starting = false;
+		}
+		if (ran) {
+			if (!this.busy && this.queue.pending.length) {
+				// The command started no turn whose end would send what waited meanwhile.
+				void this.queue.sendPending('done');
+			}
 			return;
 		}
 		await this.turn.startPrompt(text, attachments, from, [], extras);
