@@ -12,7 +12,7 @@ body.team-flow {
 .team-flow #flow {
 	display: flex;
 	justify-content: center;
-	padding: 32px 24px 40px;
+	padding: var(--gc-space-6) var(--gc-space-5) 40px;
 }
 
 .flow-dialog {
@@ -31,8 +31,8 @@ body.team-flow {
 .flow-head {
 	display: flex;
 	align-items: center;
-	gap: 12px;
-	padding: 16px 24px 8px;
+	gap: var(--gc-space-3);
+	padding: var(--gc-space-4) var(--gc-space-5) var(--gc-space-2);
 }
 
 .flow-tile {
@@ -58,7 +58,7 @@ body.team-flow {
 }
 
 .flow-subtitle {
-	margin-top: 4px;
+	margin-top: var(--gc-space-1);
 	color: var(--gemini-muted);
 }
 
@@ -66,7 +66,7 @@ body.team-flow {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gc-space-2);
 }
 
 .flow-route .end {
@@ -76,16 +76,16 @@ body.team-flow {
 .flow-body {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
-	padding: 8px 24px 16px;
+	gap: var(--gc-space-2);
+	padding: var(--gc-space-2) var(--gc-space-5) var(--gc-space-4);
 }
 
 .flow-foot {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px;
-	padding: 12px 24px;
+	gap: var(--gc-space-2);
+	padding: var(--gc-space-3) var(--gc-space-5);
 	border-top: 1px solid var(--gemini-border);
 }
 
@@ -97,7 +97,7 @@ body.team-flow {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	margin-top: 8px;
+	margin-top: var(--gc-space-2);
 }
 
 .flow-heading h2,
@@ -108,7 +108,7 @@ body.team-flow {
 }
 
 .flow-side h2.quiet {
-	margin-top: 16px;
+	margin-top: var(--gc-space-4);
 	color: var(--gemini-muted);
 	font-weight: var(--gc-weight-medium);
 }
@@ -161,8 +161,8 @@ button.wide {
 .flow-radio {
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	padding: 8px 8px;
+	gap: var(--gc-space-2);
+	padding: var(--gc-space-2) var(--gc-space-2);
 	border-radius: var(--gemini-radius-small);
 	cursor: pointer;
 }
@@ -175,8 +175,8 @@ button.wide {
 .flow-check {
 	display: flex;
 	align-items: flex-start;
-	gap: 8px;
-	padding: 4px 0;
+	gap: var(--gc-space-2);
+	padding: var(--gc-space-1) 0;
 	cursor: pointer;
 }
 
@@ -200,29 +200,29 @@ button.wide {
 .flow-attachment {
 	display: inline-flex;
 	align-items: center;
-	gap: 4px;
+	gap: var(--gc-space-1);
 }
 
 .flow-options {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 8px 24px;
-	margin-top: 8px;
+	gap: var(--gc-space-2) var(--gc-space-5);
+	margin-top: var(--gc-space-2);
 }
 
 .flow-people {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px;
-	margin-top: 8px;
-	padding: 8px 8px;
+	gap: var(--gc-space-2);
+	margin-top: var(--gc-space-2);
+	padding: var(--gc-space-2) var(--gc-space-2);
 	border: 1px solid var(--gemini-border);
 	border-radius: var(--gemini-radius-small);
 }
 
 .flow-people-label {
-	margin-right: 4px;
+	margin-right: var(--gc-space-1);
 	font-weight: var(--gc-weight-medium);
 }
 
@@ -230,7 +230,7 @@ button.wide {
 	display: inline-flex;
 	align-items: center;
 	gap: 2px;
-	padding: 1px 4px 1px 8px;
+	padding: 1px var(--gc-space-1) 1px var(--gc-space-2);
 	border-radius: var(--gc-radius-pill);
 	background: var(--gemini-hover);
 	font-size: var(--gc-text-xs);
@@ -264,8 +264,8 @@ button.wide {
 .flow-note {
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
-	padding: 8px 12px;
+	gap: var(--gc-space-1);
+	padding: var(--gc-space-2) var(--gc-space-3);
 	border-radius: var(--gemini-radius);
 	background: var(--gemini-raised);
 	color: var(--gemini-muted);
@@ -284,7 +284,7 @@ button.wide {
 .flow-loading {
 	display: inline-flex;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gc-space-2);
 	color: var(--gemini-muted);
 }
 
@@ -296,13 +296,13 @@ button.wide {
 .flow-log {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
-	padding-left: 24px;
+	gap: var(--gc-space-2);
+	padding-left: var(--gc-space-5);
 }
 
 .flow-log-fields {
 	display: flex;
-	gap: 8px;
+	gap: var(--gc-space-2);
 }
 
 .flow-field {
@@ -317,8 +317,8 @@ button.wide {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px;
-	padding: 8px 12px;
+	gap: var(--gc-space-2);
+	padding: var(--gc-space-2) var(--gc-space-3);
 	border-bottom: 1px solid var(--gemini-border);
 }
 
@@ -329,27 +329,27 @@ button.wide {
 .flow-target-name {
 	display: inline-flex;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gc-space-2);
 }
 
 .flow-columns {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) 300px;
-	gap: 24px;
+	gap: var(--gc-space-5);
 }
 
 .flow-main {
 	display: flex;
 	flex-direction: column;
-	gap: 12px;
+	gap: var(--gc-space-3);
 	min-width: 0;
 }
 
 .flow-side {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
-	padding-left: 16px;
+	gap: var(--gc-space-2);
+	padding-left: var(--gc-space-4);
 	border-left: 1px solid var(--gemini-border);
 }
 
@@ -357,13 +357,13 @@ button.wide {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 8px;
+	gap: var(--gc-space-2);
 }
 
 .flow-side-label {
 	display: inline-flex;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gc-space-2);
 	min-width: 0;
 }
 
@@ -376,7 +376,7 @@ button.wide {
 .flow-actions {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
+	gap: var(--gc-space-2);
 }
 
 .flow-summary {
@@ -385,7 +385,7 @@ button.wide {
 }
 
 .flow-summary .codicon {
-	margin-right: 4px;
+	margin-right: var(--gc-space-1);
 }
 
 .flow-finding {
@@ -402,7 +402,7 @@ button.wide {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px 8px;
+	gap: var(--gc-space-2) var(--gc-space-2);
 	min-width: 0;
 }
 
@@ -415,27 +415,27 @@ button.wide {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px 12px;
+	gap: var(--gc-space-2) var(--gc-space-3);
 	font-size: var(--gc-text-sm);
 }
 
 .flow-finding-actions button.link {
 	display: inline-flex;
 	align-items: center;
-	gap: 4px;
+	gap: var(--gc-space-1);
 }
 
 .flow-spinner {
 	display: inline-flex;
 	align-items: center;
-	gap: 4px;
+	gap: var(--gc-space-1);
 	color: var(--gemini-muted);
 }
 
 .flow-suggestion {
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
+	gap: var(--gc-space-1);
 }
 
 .flow-suggestion-old {
@@ -457,7 +457,7 @@ textarea.flow-suggestion-new {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gc-space-2);
 	font-size: var(--gc-text-sm);
 }
 
@@ -527,9 +527,9 @@ button.flow-target-button .mono {
 button.flow-file {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gc-space-2);
 	width: 100%;
-	padding: 4px 8px;
+	padding: var(--gc-space-1) var(--gc-space-2);
 	border: none;
 	border-radius: var(--gemini-radius-small);
 	background: none;
@@ -562,7 +562,7 @@ button.flow-file:hover {
 }
 
 .flow-file .count .codicon {
-	font-size: var(--gc-text-sm);
+	font-size: var(--gc-icon-sm);
 }
 
 /*
@@ -571,23 +571,23 @@ button.flow-file:hover {
  */
 @media (max-width: 760px) {
 	.team-flow #flow {
-		padding: 16px 12px 24px;
+		padding: var(--gc-space-4) var(--gc-space-3) var(--gc-space-5);
 	}
 
 	.flow-head,
 	.flow-body,
 	.flow-foot {
-		padding-left: 16px;
-		padding-right: 16px;
+		padding-left: var(--gc-space-4);
+		padding-right: var(--gc-space-4);
 	}
 
 	.flow-columns {
 		grid-template-columns: minmax(0, 1fr);
-		gap: 16px;
+		gap: var(--gc-space-4);
 	}
 
 	.flow-side {
-		padding: 16px 0 0;
+		padding: var(--gc-space-4) 0 0;
 		border-top: 1px solid var(--gemini-border);
 		border-left: none;
 	}
@@ -620,19 +620,19 @@ button.flow-file:hover {
 .team-changes {
 	display: flex;
 	flex-direction: column;
-	gap: 12px;
-	padding: 8px 12px 12px;
+	gap: var(--gc-space-3);
+	padding: var(--gc-space-2) var(--gc-space-3) var(--gc-space-3);
 	border-bottom: 1px solid var(--gemini-border);
 }
 
 .team-actions {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 8px;
+	gap: var(--gc-space-2);
 }
 
 .team-actions button {
-	gap: 4px;
+	gap: var(--gc-space-1);
 }
 
 .mr-card {
@@ -644,9 +644,9 @@ button.flow-file:hover {
 .mr-head {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gc-space-2);
 	min-width: 0;
-	margin-bottom: 4px;
+	margin-bottom: var(--gc-space-1);
 }
 
 .mr-title {
@@ -662,7 +662,7 @@ button.flow-file:hover {
 	max-width: 50%;
 	overflow: hidden;
 	font-size: var(--gc-text-xs);
-	color: var(--gemini-faint);
+	color: var(--gemini-muted);
 	white-space: nowrap;
 	text-overflow: ellipsis;
 }
@@ -670,8 +670,8 @@ button.flow-file:hover {
 .mr-row {
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
-	padding: 8px 0;
+	gap: var(--gc-space-1);
+	padding: var(--gc-space-2) 0;
 	border-top: 1px solid var(--gemini-border);
 }
 
@@ -679,13 +679,13 @@ button.flow-file:hover {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 8px;
+	gap: var(--gc-space-2);
 }
 
 .mr-row-label {
 	display: inline-flex;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gc-space-2);
 	min-width: 0;
 }
 
@@ -709,8 +709,8 @@ button.flow-file:hover {
 .mr-thread {
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	padding-left: 24px;
+	gap: var(--gc-space-2);
+	padding-left: var(--gc-space-5);
 	font-size: var(--gc-text-sm);
 }
 
@@ -735,16 +735,16 @@ button.flow-file:hover {
 .mr-check {
 	display: flex;
 	align-items: flex-start;
-	gap: 8px;
-	padding: 4px 0;
+	gap: var(--gc-space-2);
+	padding: var(--gc-space-1) 0;
 	border-top: 1px solid var(--gemini-border);
 }
 
 /* The checklist inside the merge request's card, below its own rows. */
 .mr-row + .mr-merge-head,
 .mr-head + .mr-merge-head {
-	margin-top: 8px;
-	padding-top: 8px;
+	margin-top: var(--gc-space-2);
+	padding-top: var(--gc-space-2);
 	border-top: 1px solid var(--gemini-border);
 }
 
@@ -753,7 +753,7 @@ button.flow-file:hover {
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
-	padding: 0 0 4px 24px;
+	padding: 0 0 var(--gc-space-1) var(--gc-space-5);
 }
 
 .mr-check-mark {
@@ -770,7 +770,7 @@ button.flow-file:hover {
 }
 
 .mr-check-mark .codicon {
-	font-size: var(--gc-text-xs);
+	font-size: var(--gc-icon-sm);
 }
 
 .mr-check.ok .mr-check-mark {
@@ -800,23 +800,23 @@ button.flow-file:hover {
 
 .mr-check-source {
 	font-size: var(--gc-text-xs);
-	color: var(--gemini-faint);
+	color: var(--gemini-muted);
 	overflow-wrap: anywhere;
 }
 
 .mr-options {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
-	padding-top: 8px;
-	margin-top: 4px;
+	gap: var(--gc-space-2);
+	padding-top: var(--gc-space-2);
+	margin-top: var(--gc-space-1);
 	border-top: 1px solid var(--gemini-border);
 }
 
 .mr-option {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gc-space-2);
 	cursor: pointer;
 }
 
@@ -838,11 +838,11 @@ button.flow-file:hover {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px;
-	padding-top: 8px;
+	gap: var(--gc-space-2);
+	padding-top: var(--gc-space-2);
 }
 
 .mr-merge-note {
 	font-size: var(--gc-text-sm);
-	color: var(--gemini-faint);
+	color: var(--gemini-muted);
 }

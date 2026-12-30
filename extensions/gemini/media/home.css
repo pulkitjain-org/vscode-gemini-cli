@@ -10,7 +10,7 @@
 
 .home.dash {
 	max-width: 1180px;
-	padding: 24px 32px 48px;
+	padding: var(--gc-space-5) var(--gc-space-6) 48px;
 }
 
 /* The greeting, the day and sprint beside it, Refresh and the gear at the end of the line. */
@@ -18,8 +18,8 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: baseline;
-	gap: 8px 12px;
-	margin-bottom: 16px;
+	gap: var(--gc-space-2) var(--gc-space-3);
+	margin-bottom: var(--gc-space-4);
 }
 
 .dash-head h1 {
@@ -35,7 +35,7 @@
 .dash-tools {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gc-space-2);
 	margin-left: auto;
 	align-self: center;
 }
@@ -63,8 +63,8 @@
 /* One banner per team server that is down (warn) or refused the token (error), above the composer. */
 .dash-banners {
 	display: grid;
-	gap: 8px;
-	margin-bottom: 16px;
+	gap: var(--gc-space-2);
+	margin-bottom: var(--gc-space-4);
 }
 
 .dash-banners[hidden] { display: none; }
@@ -74,8 +74,8 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px;
-	margin-top: 8px;
+	gap: var(--gc-space-2);
+	margin-top: var(--gc-space-2);
 }
 
 /* Where the next task goes: Here, On Its Own Branch or To a Project, as one segmented control; each choice explains itself in its tooltip. */
@@ -99,7 +99,7 @@
 /* On a Branch's chevron: the branch of its own, or a project. */
 button.start-as-chevron {
 	height: 22px;
-	padding: 0 4px;
+	padding: 0 var(--gc-space-1);
 	margin-left: -4px;
 	border: none;
 	border-radius: var(--gemini-radius-small);
@@ -120,7 +120,7 @@ button.start-as-chevron[aria-expanded="true"] {
 
 .home-project button.option-button {
 	height: var(--gc-control);
-	padding: 0 8px;
+	padding: 0 var(--gc-space-2);
 	border-radius: var(--gemini-radius-small);
 }
 
@@ -128,9 +128,9 @@ button.start-as-chevron[aria-expanded="true"] {
 .needs-trust {
 	display: inline-flex;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gc-space-2);
 	height: var(--gc-control);
-	padding: 0 4px 0 8px;
+	padding: 0 var(--gc-space-1) 0 var(--gc-space-2);
 	border: 1px solid color-mix(in srgb, var(--gemini-warn) 35%, transparent);
 	border-radius: var(--gemini-radius-small);
 	background: color-mix(in srgb, var(--gemini-warn) 10%, transparent);
@@ -140,13 +140,13 @@ button.start-as-chevron[aria-expanded="true"] {
 
 .needs-trust button.primary {
 	height: 20px;
-	padding: 0 8px;
+	padding: 0 var(--gc-space-2);
 	font-size: var(--gc-text-sm);
 }
 
 button.start-as-option {
 	height: var(--gc-control-sm);
-	padding: 0 8px;
+	padding: 0 var(--gc-space-2);
 	border: none;
 	border-radius: var(--gemini-radius-small);
 	background: none;
@@ -167,21 +167,21 @@ button.start-as-option[aria-checked="true"] {
 /* The composer's bar: folder, mode and model, then From Your Tools and Start Agent; every control the same height, set apart by space alone. */
 .dash .home-composer-bar {
 	flex-wrap: wrap;
-	gap: 4px;
-	margin-top: 8px;
+	gap: var(--gc-space-1);
+	margin-top: var(--gc-space-2);
 	font-size: var(--gc-text-sm);
 	color: var(--gemini-muted);
 }
 
 .home-composer-bar button.option-button {
 	height: var(--gc-control-lg);
-	padding: 0 8px;
+	padding: 0 var(--gc-space-2);
 	border-radius: var(--gemini-radius-small);
 }
 
 .home-composer-bar .home-model {
-	padding: 0 8px;
-	color: var(--gemini-faint);
+	padding: 0 var(--gc-space-2);
+	color: var(--gemini-muted);
 }
 
 .home-folder,
@@ -190,7 +190,7 @@ button.start-as-option[aria-checked="true"] {
 .home-from-tools {
 	display: inline-flex;
 	align-items: center;
-	gap: 4px;
+	gap: var(--gc-space-1);
 }
 
 .home-from-tools {
@@ -224,13 +224,13 @@ button.start-as-option[aria-checked="true"] {
 }
 
 .dash-setup {
-	margin-top: 16px;
+	margin-top: var(--gc-space-4);
 }
 
 .dash-setup[hidden] { display: none; }
 
 .dash-setup h2 {
-	margin: 0 0 8px;
+	margin: 0 0 var(--gc-space-2);
 	font-size: var(--gc-text-md);
 	font-weight: var(--gc-weight-semibold);
 }
@@ -238,7 +238,7 @@ button.start-as-option[aria-checked="true"] {
 .dash-steps {
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));
-	gap: 8px;
+	gap: var(--gc-space-2);
 	margin: 0;
 	padding: 0;
 	list-style: none;
@@ -247,8 +247,8 @@ button.start-as-option[aria-checked="true"] {
 .dash-step {
 	display: flex;
 	align-items: flex-start;
-	gap: 8px;
-	padding: 12px;
+	gap: var(--gc-space-2);
+	padding: var(--gc-space-3);
 	border: 1px solid var(--gemini-border);
 	border-radius: var(--gemini-radius);
 }
@@ -298,7 +298,7 @@ button.start-as-option[aria-checked="true"] {
 .dash-card.stale .dash-rows,
 .dash-card.stale .dash-rows :is(span, strong, a, .dash-pill) {
 	border-color: var(--gemini-border);
-	color: var(--gemini-faint);
+	color: var(--gemini-muted);
 }
 
 /* What a quit cut off: a warm hairline, as the confirm cards have. */
@@ -314,9 +314,9 @@ button.start-as-option[aria-checked="true"] {
 .dash-card-head {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gc-space-2);
 	min-width: 0;
-	margin-bottom: 4px;
+	margin-bottom: var(--gc-space-1);
 }
 
 .dash-card-head h3 {
@@ -339,7 +339,7 @@ button.start-as-option[aria-checked="true"] {
 }
 
 .dash-card.unconnected p {
-	margin: 4px 0 12px;
+	margin: var(--gc-space-1) 0 var(--gc-space-3);
 	line-height: var(--gc-leading-body);
 }
 
@@ -356,8 +356,8 @@ button.start-as-option[aria-checked="true"] {
 .dash-group {
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	margin: 8px 0 2px;
+	gap: var(--gc-space-2);
+	margin: var(--gc-space-2) 0 2px;
 	font-size: var(--gc-text-sm);
 	font-weight: var(--gc-weight-semibold);
 	color: var(--gemini-muted);
@@ -366,10 +366,10 @@ button.start-as-option[aria-checked="true"] {
 .dash-row {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gc-space-2);
 	min-width: 0;
 	min-height: var(--gc-row);
-	padding: 4px 0;
+	padding: var(--gc-space-1) 0;
 	border-top: 1px solid var(--gemini-border);
 }
 
@@ -432,7 +432,7 @@ button.start-as-option[aria-checked="true"] {
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
-	padding: 0 8px;
+	padding: 0 var(--gc-space-2);
 	border-radius: var(--gc-radius-sm);
 	font-size: var(--gc-text-xs);
 	line-height: 18px;
@@ -468,7 +468,7 @@ button.dash-row-title:hover {
 	flex: none;
 	max-width: 40%;
 	font-size: var(--gc-text-sm);
-	color: var(--gemini-faint);
+	color: var(--gemini-muted);
 }
 
 /* A bar in a row: the sprint's progress, today's quota. */
@@ -504,7 +504,7 @@ button.dash-row-title:hover {
 }
 
 .dash-row .codicon-circle-filled {
-	font-size: var(--gc-text-xs);
+	font-size: var(--gc-icon-sm);
 	color: var(--gemini-muted);
 }
 
@@ -520,7 +520,7 @@ button.dash-row-title:hover {
 }
 
 .dash-note {
-	margin: 8px 0 0;
+	margin: var(--gc-space-2) 0 0;
 	font-size: var(--gc-text-sm);
 	line-height: var(--gc-leading-row);
 }
@@ -543,7 +543,7 @@ button.dash-row-title:hover {
 /* Show all: under a card whose list is longer than it shows. */
 .dash-show-all {
 	align-self: flex-start;
-	margin-top: 8px;
+	margin-top: var(--gc-space-2);
 	font-size: var(--gc-text-sm);
 }
 
@@ -580,7 +580,7 @@ html:has(.dash-comment-dialog[open]) {
 	flex-direction: column;
 	height: 100%;
 	box-sizing: border-box;
-	padding: 16px 24px 8px;
+	padding: var(--gc-space-4) var(--gc-space-5) var(--gc-space-2);
 }
 
 .dash-list-head h2 {
@@ -607,7 +607,7 @@ html:has(.dash-comment-dialog[open]) {
 }
 
 .dash-list-filter {
-	margin: 8px 0 8px;
+	margin: var(--gc-space-2) 0 var(--gc-space-2);
 }
 
 .dash-list-filter[hidden] {
@@ -619,7 +619,7 @@ html:has(.dash-comment-dialog[open]) {
 	flex: 1;
 	min-height: 0;
 	margin: 0 -24px;
-	padding: 0 24px 8px;
+	padding: 0 var(--gc-space-5) var(--gc-space-2);
 	overscroll-behavior: contain;
 	overflow-y: auto;
 }
@@ -644,8 +644,8 @@ html:has(.dash-comment-dialog[open]) {
 .dash-comment-body {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
-	padding: 16px 24px;
+	gap: var(--gc-space-2);
+	padding: var(--gc-space-4) var(--gc-space-5);
 }
 
 .dash-comment-summary {
@@ -668,10 +668,10 @@ html:has(.dash-comment-dialog[open]) {
 .dash-comment-top {
 	display: flex;
 	align-items: stretch;
-	gap: 12px;
+	gap: var(--gc-space-3);
 	min-width: 0;
 	min-height: 34px;
-	padding: 0 8px 0 12px;
+	padding: 0 var(--gc-space-2) 0 var(--gc-space-3);
 	border-bottom: 1px solid var(--gemini-border);
 }
 
@@ -712,14 +712,14 @@ html:has(.dash-comment-dialog[open]) {
 .dash-comment-gap {
 	width: 1px;
 	height: 16px;
-	margin: 0 4px;
+	margin: 0 var(--gc-space-1);
 	background: var(--gemini-border-strong);
 }
 
 .dash-comment-text {
 	min-height: 160px;
 	max-height: 50vh;
-	padding: 8px 12px;
+	padding: var(--gc-space-2) var(--gc-space-3);
 	border: none;
 	outline: none;
 	background: transparent;
@@ -731,7 +731,7 @@ html:has(.dash-comment-dialog[open]) {
 
 .dash-comment-preview {
 	max-height: 50vh;
-	padding: 8px 12px;
+	padding: var(--gc-space-2) var(--gc-space-3);
 	overflow-y: auto;
 }
 
@@ -769,9 +769,9 @@ html:has(.dash-comment-dialog[open]) {
 .dash-comment-person {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gc-space-2);
 	min-width: 0;
-	padding: 4px 8px;
+	padding: var(--gc-space-1) var(--gc-space-2);
 	border-radius: var(--gemini-radius-small);
 	cursor: pointer;
 	white-space: nowrap;
@@ -800,7 +800,7 @@ html:has(.dash-comment-dialog[open]) {
 .dash-comment-visible {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gc-space-2);
 	min-width: 0;
 	font-size: var(--gc-text-sm);
 	color: var(--gemini-muted);
@@ -809,7 +809,7 @@ html:has(.dash-comment-dialog[open]) {
 .dash-comment-visibility {
 	min-width: 0;
 	max-width: 260px;
-	padding: 4px 8px;
+	padding: var(--gc-space-1) var(--gc-space-2);
 	border: 1px solid var(--gemini-border-strong);
 	border-radius: var(--gemini-radius-small);
 	background: var(--vscode-dropdown-background, var(--vscode-input-background));
@@ -823,7 +823,6 @@ html:has(.dash-comment-dialog[open]) {
 
 .dash-comment-error {
 	margin: 0;
-	color: var(--gemini-error);
 }
 
 .dash-comment-error:empty {
@@ -833,7 +832,7 @@ html:has(.dash-comment-dialog[open]) {
 .dash-comment-bar {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gc-space-2);
 }
 
 .dash-comment-note {
@@ -849,7 +848,7 @@ html:has(.dash-comment-dialog[open]) {
 	bottom: 24px;
 	transform: translateX(-50%);
 	max-width: calc(100vw - 48px);
-	padding: 8px 16px;
+	padding: var(--gc-space-2) var(--gc-space-4);
 	border: var(--gc-hairline);
 	border-radius: var(--gc-radius-overlay);
 	background: var(--gemini-popover);

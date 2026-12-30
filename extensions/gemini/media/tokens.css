@@ -27,8 +27,9 @@
 	--gc-text-xl: 20px;
 	/* Headings in rendered Markdown, wherever it shows: h1 is --gc-text-xl, h2 this, h3 and h4 the body's size in semibold. */
 	--gc-text-h2: 17px;
-	/* An icon that carries a banner's tone. */
+	/* Icons: in a row, a menu or a banner, and beside the small text of a pill, a chip or a button. */
 	--gc-icon: 16px;
+	--gc-icon-sm: 12px;
 	/* An emoji drawn on its own, as a reaction: color emoji blur below about 16px, so thumbs up and down look alike. */
 	--gc-text-emoji: 16px;
 	--gc-weight-regular: 400;
@@ -76,8 +77,12 @@
 	--gc-hairline: 1px solid var(--gemini-border, var(--vscode-widget-border, var(--vscode-panel-border, rgba(128, 128, 128, 0.35))));
 	--gc-shadow: 0 8px 24px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.24));
 
-	/* Motion: one duration and curve; none for people who asked for less. */
+	/* Motion: one duration and curve, a slower one for what pops into place; none for people who asked for less. */
 	--gc-motion: 120ms ease-out;
+	--gc-motion-slow: 240ms ease-out;
+	/* What keeps moving while work goes on: one turn of a spinner, one cycle of what pulses or travels. */
+	--gc-spin: 0.8s;
+	--gc-loop: 1.6s;
 
 	/* The radii the pages wrote before 1.8, on the scale. */
 	--gemini-radius-small: var(--gc-radius-md);
@@ -88,6 +93,7 @@
 @media (prefers-reduced-motion: reduce) {
 	:root {
 		--gc-motion: 0s linear;
+		--gc-motion-slow: 0s linear;
 	}
 }
 
@@ -145,13 +151,14 @@ body.vscode-high-contrast-light {
 /*
  * A state in a pill: one padding and line height, a hairline in the tone's colour, the
  * smallest text. The pages' older names (.dash-pill, .state-pill, .plan-pill,
- * .permission-pill) are the same pill.
+ * .permission-pill, a row's .tag) are the same pill.
  */
 .pill,
 .dash-pill,
 .state-pill,
 .plan-pill,
-.permission-pill {
+.permission-pill,
+.settings .tag {
 	display: inline-flex;
 	align-items: center;
 	flex: none;
@@ -168,27 +175,32 @@ body.vscode-high-contrast-light {
 	white-space: nowrap;
 }
 
-:is(.pill, .dash-pill, .state-pill, .plan-pill, .permission-pill).ok {
+:is(.pill, .dash-pill, .state-pill, .plan-pill, .permission-pill).ok,
+.settings .tag.ok {
 	color: var(--gemini-ok);
 	border-color: color-mix(in srgb, var(--gemini-ok) 40%, transparent);
 }
 
-:is(.pill, .dash-pill, .state-pill, .plan-pill, .permission-pill).warn {
+:is(.pill, .dash-pill, .state-pill, .plan-pill, .permission-pill).warn,
+.settings .tag.warn {
 	color: var(--gemini-warn);
 	border-color: color-mix(in srgb, var(--gemini-warn) 40%, transparent);
 }
 
-:is(.pill, .dash-pill, .state-pill, .plan-pill, .permission-pill).error {
+:is(.pill, .dash-pill, .state-pill, .plan-pill, .permission-pill).error,
+.settings .tag.error {
 	color: var(--gemini-error);
 	border-color: color-mix(in srgb, var(--gemini-error) 40%, transparent);
 }
 
-:is(.pill, .dash-pill, .state-pill, .plan-pill, .permission-pill).info {
+:is(.pill, .dash-pill, .state-pill, .plan-pill, .permission-pill).info,
+.settings .tag.info {
 	color: var(--vscode-textLink-foreground);
 	border-color: color-mix(in srgb, var(--vscode-textLink-foreground) 40%, transparent);
 }
 
-:is(.pill, .dash-pill, .state-pill, .plan-pill, .permission-pill).muted {
+:is(.pill, .dash-pill, .state-pill, .plan-pill, .permission-pill).muted,
+.settings .tag.muted {
 	color: var(--gemini-muted);
 }
 
@@ -235,7 +247,7 @@ body.vscode-high-contrast-light {
 }
 
 :is(.primary, .secondary, .quiet) .codicon {
-	font-size: var(--gc-text-md);
+	font-size: var(--gc-icon-sm);
 }
 
 .secondary:hover:not(:disabled) {
@@ -314,6 +326,11 @@ button.link,
 	cursor: pointer;
 }
 
+/* Alone in its square, the icon is a row's size. */
+.icon-button .codicon {
+	font-size: var(--gc-icon);
+}
+
 .icon-button:hover:not(:disabled) {
 	background: var(--gemini-hover);
 	color: var(--vscode-foreground);
@@ -333,6 +350,98 @@ button.small {
 	height: var(--gc-control-sm);
 	padding: 0 var(--gc-space-2);
 	font-size: var(--gc-text-xs);
+}
+
+/* Small to look at, 24px to hit: the area around the button takes the click. */
+:where(button.small) {
+	position: relative;
+}
+
+button.small::after {
+	content: "";
+	position: absolute;
+	inset: -1px 0;
+}
+
+/*
+ * One switch, on a row or in a menu. Off is an outline with a muted knob, on the accent with a
+ * light one, so the two differ by more than a fill; under forced colours they take the system's.
+ */
+.switch,
+.menu-switch {
+	position: relative;
+	flex: none;
+	box-sizing: border-box;
+	width: 28px;
+	height: 16px;
+	padding: 0;
+	border: 1px solid var(--gemini-muted);
+	border-radius: var(--gc-radius-pill);
+	background: none;
+	transition: background-color var(--gc-motion), border-color var(--gc-motion);
+}
+
+:is(.switch, .menu-switch)::after {
+	content: "";
+	position: absolute;
+	top: 1px;
+	left: 1px;
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+	background: var(--gemini-muted);
+	transition: transform var(--gc-motion);
+}
+
+:is(.switch, .menu-switch).on,
+.switch.on:hover:not(:disabled) {
+	border-color: var(--gemini-accent);
+	background: var(--gemini-accent);
+}
+
+:is(.switch, .menu-switch).on::after {
+	background: var(--gemini-on-accent);
+	transform: translateX(12px);
+}
+
+/* The switch on a row is a button of its own: 24px high to hit, around the 16px drawn. */
+.switch::before {
+	content: "";
+	position: absolute;
+	inset: -5px -3px;
+}
+
+/*
+ * The app's own contrast themes have no accent fill to tell on from off: on is the theme's
+ * active border around a knob in the foreground colour.
+ */
+:is(body.vscode-high-contrast, body.vscode-high-contrast-light) :is(.switch, .menu-switch).on {
+	border-color: var(--gc-focus-outline);
+	background: none;
+}
+
+:is(body.vscode-high-contrast, body.vscode-high-contrast-light) :is(.switch, .menu-switch).on::after {
+	background: var(--vscode-foreground);
+}
+
+@media (forced-colors: active) {
+	.switch,
+	.menu-switch {
+		border-color: ButtonText;
+	}
+
+	:is(.switch, .menu-switch)::after {
+		background: ButtonText;
+	}
+
+	:is(.switch, .menu-switch).on {
+		border-color: Highlight;
+		background: Highlight;
+	}
+
+	:is(.switch, .menu-switch).on::after {
+		background: HighlightText;
+	}
 }
 
 /*
@@ -461,6 +570,98 @@ button.small {
 }
 
 /*
+ * One empty state and one problem state. Nothing here yet: muted words in the middle of their area, with
+ * the action that fills it under them. Something went wrong: the words in the page's own colour beside a
+ * dot in the error colour, so a whole sentence is never red, with what to do next under them. .state
+ * stands alone in a hairline box; the pages' own names sit in a list, a card or a menu that draws one.
+ */
+.state,
+.changes-panel .empty,
+.settings .empty,
+.index-skipped .empty,
+.files-empty,
+.emoji-empty,
+.picker-empty,
+.menu-empty,
+.panel-empty,
+.review-empty,
+.plan-empty,
+.plan-rail-empty,
+.debug-empty,
+.side-chat-empty,
+.sc-empty {
+	margin: 0;
+	padding: var(--gc-space-4) var(--gc-space-3);
+	color: var(--gemini-muted);
+	line-height: var(--gc-leading-row);
+	text-align: center;
+	overflow-wrap: anywhere;
+}
+
+.state {
+	border: var(--gc-hairline);
+	border-radius: var(--gc-radius-lg);
+}
+
+.state > button {
+	display: flex;
+	width: fit-content;
+	margin: var(--gc-space-2) auto 0;
+}
+
+.state.problem,
+.row-problem,
+.settings .empty.row-problem,
+.index-problem,
+.dialog-result.error,
+.dash-comment-error,
+.side-chat-error,
+.sc-error {
+	position: relative;
+	padding-left: var(--gc-space-4);
+	color: var(--vscode-foreground);
+	text-align: left;
+	overflow-wrap: anywhere;
+}
+
+/* The dot stays where the first line starts, whatever the padding above it, and hangs in the space to its left. */
+:is(.state.problem, .row-problem, .index-problem, .dialog-result.error, .dash-comment-error, .side-chat-error, .sc-error)::before {
+	content: "";
+	position: absolute;
+	width: 8px;
+	height: 8px;
+	margin: calc(0.5lh - 4px) 0 0 calc(-1 * var(--gc-space-4));
+	border-radius: 50%;
+	background: var(--gemini-error);
+}
+
+/* The dot says it; an icon beside it would say it twice. */
+:is(.row-problem, .index-problem, .dialog-result.error) > .codicon {
+	display: none;
+}
+
+.state.problem,
+.settings .empty.row-problem {
+	padding-left: calc(var(--gc-space-3) + var(--gc-space-4));
+}
+
+.state.problem {
+	border-color: color-mix(in srgb, var(--gemini-error) 40%, transparent);
+}
+
+.state.problem > button {
+	display: inline-flex;
+	margin: var(--gc-space-2) var(--gc-space-2) 0 0;
+}
+
+/* Forced colours take the dot's fill away. */
+@media (forced-colors: active) {
+	:is(.state.problem, .row-problem, .index-problem, .dialog-result.error, .dash-comment-error, .side-chat-error, .sc-error)::before {
+		background: CanvasText;
+	}
+}
+
+/*
  * One tick box and one radio, drawn from the theme: the input's fill and border, the accent when
  * ticked. A native one is styled by its accent colour alone and stays a white square on a dark card.
  */
@@ -542,6 +743,7 @@ li.task-item input:disabled {
 .index-input,
 .dash-list-filter,
 .audit-select,
+.settings-search,
 .settings .setting-field,
 .settings .setting-list input,
 .review-link-box input,
@@ -555,6 +757,11 @@ li.task-item input:disabled {
 	color: var(--vscode-input-foreground, var(--vscode-foreground));
 	font-family: inherit;
 	font-size: var(--gc-text-md);
+}
+
+/* What a field asks for, in the muted text colour: the browser's own grey is too faint to read. */
+::placeholder {
+	color: var(--gemini-muted);
 }
 
 textarea:is(.field, .flow-input, .new-thread-input) {

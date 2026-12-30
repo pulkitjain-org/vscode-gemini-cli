@@ -234,7 +234,7 @@ export function reactionLines(reactions: readonly ReactionRef[]): HTMLElement[] 
 		if (!turnEnd) {
 			return el('div', 'reaction-line', text);
 		}
-		const line = button('reaction-line', text, () => elements.get(turnEnd)?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+		const line = button('reaction-line', text, () => elements.get(turnEnd)?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }));
 		if (labels) {
 			setTip(line, labels.showReply);
 		}

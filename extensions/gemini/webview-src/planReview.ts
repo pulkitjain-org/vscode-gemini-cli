@@ -428,7 +428,7 @@ function commentCard(comment: PlanComment, inRail: boolean): HTMLElement {
 	}
 	if (inRail) {
 		// From the panel, a click (or Enter) shows the section it is about.
-		const show = () => page.querySelector(`.plan-sec[data-section="${CSS.escape(comment.section)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+		const show = () => page.querySelector(`.plan-sec[data-section="${CSS.escape(comment.section)}"]`)?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 		text.tabIndex = 0;
 		text.setAttribute('role', 'button');
 		text.addEventListener('click', show);

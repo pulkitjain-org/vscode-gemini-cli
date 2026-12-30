@@ -30,8 +30,8 @@ body.plan-page {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px 12px;
-	padding: 8px 24px;
+	gap: var(--gc-space-2) var(--gc-space-3);
+	padding: var(--gc-space-2) var(--gc-space-5);
 	border-bottom: 1px solid var(--gemini-border);
 	background: var(--vscode-editor-background);
 }
@@ -43,7 +43,7 @@ body.plan-page {
 }
 
 button.plan-file {
-	padding: 1px 8px;
+	padding: 1px var(--gc-space-2);
 	border: none;
 	background: none;
 	color: var(--gemini-muted);
@@ -98,7 +98,7 @@ button.plan-file:hover {
 	border: 2px solid color-mix(in srgb, var(--vscode-foreground) 25%, transparent);
 	border-top-color: var(--vscode-foreground);
 	border-radius: 50%;
-	animation: plan-spin 0.9s linear infinite;
+	animation: plan-spin var(--gc-spin) linear infinite;
 }
 
 @keyframes plan-spin {
@@ -122,18 +122,14 @@ button.plan-file:hover {
 .plan-sheet {
 	min-width: 0;
 	max-width: 860px;
-	padding: 16px 32px 32px 48px;
-}
-
-.plan-empty {
-	color: var(--gemini-muted);
+	padding: var(--gc-space-4) var(--gc-space-6) var(--gc-space-6) 48px;
 }
 
 /* A section: its comments' amber bar, the user's own edit's blue one, a revision's green one. */
 .plan-sec {
 	position: relative;
 	margin: 0 -8px 2px;
-	padding: 2px 8px;
+	padding: 2px var(--gc-space-2);
 	border-left: 3px solid transparent;
 	border-radius: var(--gemini-radius-small);
 }
@@ -171,14 +167,14 @@ button.plan-file:hover {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: baseline;
-	gap: 4px 8px;
+	gap: var(--gc-space-1) var(--gc-space-2);
 	font-size: var(--gc-text-sm);
 	color: var(--gemini-error);
 }
 
 .plan-theirs {
 	margin: 0;
-	padding: 8px 8px;
+	padding: var(--gc-space-2) var(--gc-space-2);
 	border: 1px dashed var(--gemini-border-strong);
 	border-radius: var(--gemini-radius-small);
 	font-size: var(--gc-text-md);
@@ -188,7 +184,7 @@ button.plan-file:hover {
 .plan-banner textarea.plan-kept {
 	flex-basis: 100%;
 	box-sizing: border-box;
-	padding: 8px 8px;
+	padding: var(--gc-space-2) var(--gc-space-2);
 	border: 1px solid var(--gemini-border-strong);
 	border-radius: var(--gemini-radius-small);
 	background: var(--vscode-input-background);
@@ -199,7 +195,7 @@ button.plan-file:hover {
 }
 
 .plan-content :is(h1, h2, h3, h4, h5, h6) {
-	margin: 12px 0 4px;
+	margin: var(--gc-space-3) 0 var(--gc-space-1);
 	font-weight: var(--gc-weight-semibold);
 	line-height: var(--gc-leading-row);
 }
@@ -217,11 +213,11 @@ button.plan-file:hover {
 }
 
 .plan-content :is(p, ul, ol, pre, blockquote, .table-wrap) {
-	margin: 8px 0;
+	margin: var(--gc-space-2) 0;
 }
 
 .plan-content code {
-	padding: 0 4px;
+	padding: 0 var(--gc-space-1);
 	border-radius: var(--gc-radius-sm);
 	background: var(--vscode-textCodeBlock-background, var(--gemini-hover));
 	font-family: var(--vscode-editor-font-family, monospace);
@@ -230,7 +226,7 @@ button.plan-file:hover {
 
 .plan-content pre {
 	overflow-x: auto;
-	padding: 8px 8px;
+	padding: var(--gc-space-2) var(--gc-space-2);
 	border-radius: var(--gemini-radius-small);
 	background: var(--vscode-textCodeBlock-background, var(--gemini-hover));
 }
@@ -294,7 +290,7 @@ button.plan-add:focus-visible {
 	top: 6px;
 	display: inline-flex;
 	align-items: center;
-	gap: 4px;
+	gap: var(--gc-space-1);
 	font-size: var(--gc-text-xs);
 	color: var(--plan-comment);
 }
@@ -307,8 +303,8 @@ button.plan-add:focus-visible {
 .plan-comment-box {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
-	margin: 8px 0;
+	gap: var(--gc-space-2);
+	margin: var(--gc-space-2) 0;
 }
 
 .plan-editor textarea,
@@ -316,7 +312,7 @@ button.plan-add:focus-visible {
 .plan-cm textarea {
 	width: 100%;
 	box-sizing: border-box;
-	padding: 8px 8px;
+	padding: var(--gc-space-2) var(--gc-space-2);
 	border: 1px solid var(--vscode-focusBorder);
 	border-radius: var(--gemini-radius-small);
 	background: var(--vscode-input-background);
@@ -333,14 +329,14 @@ button.plan-add:focus-visible {
 }
 
 .plan-comment-box {
-	padding: 8px;
+	padding: var(--gc-space-2);
 	border: 1px solid var(--vscode-focusBorder);
 	border-radius: var(--gemini-radius);
 	background: var(--gemini-card);
 }
 
 .plan-quote {
-	padding-left: 8px;
+	padding-left: var(--gc-space-2);
 	border-left: 2px solid var(--plan-comment);
 	color: var(--gemini-muted);
 	font-size: var(--gc-text-sm);
@@ -351,12 +347,12 @@ button.plan-add:focus-visible {
 	flex-wrap: wrap;
 	align-items: center;
 	justify-content: flex-end;
-	gap: 8px;
+	gap: var(--gc-space-2);
 }
 
 .plan-hint {
 	margin-right: auto;
-	color: var(--gemini-faint);
+	color: var(--gemini-muted);
 	font-size: var(--gc-text-sm);
 }
 
@@ -364,8 +360,8 @@ button.plan-add:focus-visible {
 .plan-rail {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
-	padding: 16px 12px;
+	gap: var(--gc-space-2);
+	padding: var(--gc-space-4) var(--gc-space-3);
 	border-left: 1px solid var(--gemini-border);
 	background: var(--vscode-sideBar-background, var(--gemini-card));
 }
@@ -379,8 +375,6 @@ button.plan-add:focus-visible {
 }
 
 .plan-rail-empty {
-	margin: 0;
-	color: var(--gemini-faint);
 	font-size: var(--gc-text-sm);
 }
 
@@ -399,8 +393,8 @@ button.plan-add:focus-visible {
 .plan-cm {
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
-	padding: 8px 8px;
+	gap: var(--gc-space-1);
+	padding: var(--gc-space-2) var(--gc-space-2);
 	border: 1px solid var(--gemini-border-strong);
 	border-radius: var(--gemini-radius-small);
 	background: var(--gemini-card);
@@ -428,7 +422,7 @@ button.plan-add:focus-visible {
 .plan-cm-acts {
 	display: flex;
 	justify-content: flex-end;
-	gap: 4px;
+	gap: var(--gc-space-1);
 }
 
 .plan-foot {
@@ -437,8 +431,8 @@ button.plan-add:focus-visible {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px 8px;
-	padding: 8px 24px;
+	gap: var(--gc-space-2) var(--gc-space-2);
+	padding: var(--gc-space-2) var(--gc-space-5);
 	border-top: 1px solid var(--gemini-border);
 	background: var(--vscode-sideBar-background, var(--gemini-card));
 }
@@ -463,8 +457,8 @@ button.plan-add:focus-visible {
 }
 
 .plan-n {
-	margin-left: 8px;
-	padding: 0 8px;
+	margin-left: var(--gc-space-2);
+	padding: 0 var(--gc-space-2);
 	border-radius: var(--gc-radius-pill);
 	background: color-mix(in srgb, currentColor 22%, transparent);
 	font-size: var(--gc-text-xs);
@@ -483,7 +477,7 @@ button.plan-select-comment {
 	}
 
 	.plan-sheet {
-		padding: 12px 16px 24px 40px;
+		padding: var(--gc-space-3) var(--gc-space-4) var(--gc-space-5) 40px;
 	}
 
 	.plan-rail {
@@ -497,8 +491,8 @@ button.plan-select-comment {
 
 	.plan-inline {
 		flex-direction: column;
-		gap: 8px;
-		margin: 8px 0 4px;
+		gap: var(--gc-space-2);
+		margin: var(--gc-space-2) 0 var(--gc-space-1);
 	}
 
 	.plan-foot-text {

@@ -121,13 +121,8 @@
 .debug-id,
 .debug-hypothesis,
 .debug-hits,
-.debug-empty,
 .debug-status {
 	color: var(--vscode-descriptionForeground);
-}
-
-.debug-empty {
-	margin: 0;
 }
 
 .debug-card {

@@ -17,14 +17,14 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px 12px;
-	margin-top: 16px;
+	gap: var(--gc-space-2) var(--gc-space-3);
+	margin-top: var(--gc-space-4);
 }
 
 .audit-filter {
 	display: inline-flex;
 	align-items: center;
-	gap: 4px;
+	gap: var(--gc-space-1);
 	font-size: var(--gc-text-sm);
 }
 
@@ -33,12 +33,9 @@
 }
 
 .audit-filters .row-actions {
-	gap: 8px;
+	gap: var(--gc-space-2);
 }
 
-.audit .tag.warn { color: var(--gemini-warn); border-color: color-mix(in srgb, var(--gemini-warn) 40%, transparent); }
-.audit .tag.ok { color: var(--gemini-ok); border-color: color-mix(in srgb, var(--gemini-ok) 40%, transparent); }
-.audit .tag.error { color: var(--gemini-error); border-color: color-mix(in srgb, var(--gemini-error) 40%, transparent); }
 
 .audit-card {
 	overflow: auto;
@@ -52,16 +49,16 @@
 }
 
 .audit-table th {
-	padding: 8px 8px;
+	padding: var(--gc-space-2) var(--gc-space-2);
 	border-bottom: 1px solid var(--gemini-border);
 	font-weight: var(--gc-weight-medium);
-	color: var(--gemini-faint);
+	color: var(--gemini-muted);
 	text-align: left;
 	white-space: nowrap;
 }
 
 .audit-table td {
-	padding: 8px 8px;
+	padding: var(--gc-space-2) var(--gc-space-2);
 	border-bottom: 1px solid var(--gemini-border);
 	vertical-align: top;
 }
@@ -76,7 +73,7 @@
 }
 
 .audit-table td.mono .tool-logo {
-	margin-right: 4px;
+	margin-right: var(--gc-space-1);
 	vertical-align: -2px;
 }
 
@@ -91,5 +88,5 @@
 }
 
 .audit-table td .tag + button {
-	margin-left: 8px;
+	margin-left: var(--gc-space-2);
 }
