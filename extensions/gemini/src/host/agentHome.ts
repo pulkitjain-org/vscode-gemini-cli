@@ -176,6 +176,7 @@ export class AgentHome implements vscode.Disposable {
 				}
 			}),
 			agents.onDidChangeAgents(() => this.schedule()),
+			agents.onDidChangeLessons(() => this.schedule()),
 			agents.folderTrust.onDidChange(() => this.schedule()),
 		);
 		void Promise.resolve(vscode.commands.executeCommand<Mode>('_gemini.getMode')).then(mode => this.setMode(mode), () => undefined);
@@ -366,7 +367,7 @@ export class AgentHome implements vscode.Disposable {
 		const known = this.options?.state.get<boolean>(signedInKey);
 		// Read together: none needs another's answer. The first view takes the sign-in as it was last seen, and leaves
 		// what a quit cut off and the comment box's default to the view that follows it.
-		const [workspaces, unfinished, signedIn, defaults] = await Promise.all([
+		const [workspaces, unfinished, signedIn, defaults, lessons] = await Promise.all([
 			this.agents.workspaces().then(all => Promise.all(all.map(async w => {
 				const trusted = await trust.label(w.folder).catch(() => undefined);
 				return { folder: w.folder, name: path.basename(w.folder) || w.folder, description: tildify(path.dirname(w.folder)), git: w.git, ...trusted ? { trust: trusted } : {} };
@@ -374,6 +375,7 @@ export class AgentHome implements vscode.Disposable {
 			first ? undefined : this.unfinished(),
 			first && known !== undefined ? known : this.signedIn(),
 			first ? undefined : this.agents.teamTools?.workspaceDefaults().catch(() => undefined),
+			first ? undefined : this.lessons(),
 		]);
 		if (signedIn !== known) {
 			void this.options?.state.update(signedInKey, signedIn);
@@ -393,7 +395,7 @@ export class AgentHome implements vscode.Disposable {
 			modes: this.agents.startModes(),
 			defaultMode: effectiveStartMode(configuredDefaultMode(), this.agents.cliDefaultMode, modeId => isModeAllowed(getApprovalPolicy(), modeId)) ?? 'default',
 			...preferredModel() ? { model: preferredModel() } : {},
-			dashboard: this.dashboard(all, unfinished, signedIn, defaults?.jira?.commentVisibility),
+			dashboard: this.dashboard(all, unfinished, signedIn, defaults?.jira?.commentVisibility, lessons),
 		};
 	}
 
@@ -403,6 +405,11 @@ export class AgentHome implements vscode.Disposable {
 			this.signIn = { at: Date.now(), quiet: detectAuth().then(auth => startsQuietly(auth), () => false) };
 		}
 		return this.signIn.quiet;
+	}
+
+	/** Lessons: the card's rows for the window's repositories. */
+	private async lessons(): Promise<DashboardInput['lessons']> {
+		return this.agents.lessonRows((await this.agents.workspaces()).map(workspace => workspace.folder)).catch(() => undefined);
 	}
 
 	/** What a quit cut off, from the team tools' records on disk; nothing without them. */
@@ -436,7 +443,7 @@ export class AgentHome implements vscode.Disposable {
 		return this.tokens;
 	}
 
-	private dashboard(agents: readonly AgentSummary[], unfinished: DashboardInput['unfinished'], signedIn: boolean, commentVisibility: string | undefined): HomeView['dashboard'] {
+	private dashboard(agents: readonly AgentSummary[], unfinished: DashboardInput['unfinished'], signedIn: boolean, commentVisibility: string | undefined, lessons: DashboardInput['lessons']): HomeView['dashboard'] {
 		const team = this.agents.teamTools;
 		const firstConnected = this.options?.state.get<number>(firstConnectedKey);
 		const reading = this.agents.usage?.reading;
@@ -466,6 +473,7 @@ export class AgentHome implements vscode.Disposable {
 			jiraUrl: team?.connectors.jira?.site,
 			...commentVisibility ? { jiraCommentVisibility: commentVisibility } : {},
 			...unfinished ? { unfinished } : {},
+			...lessons?.length ? { lessons } : {},
 			...this.listCard ? { list: this.listCard } : {},
 			...this.options?.reviews ? { reviewsInProgress: this.options.reviews.inProgress() } : {},
 		});

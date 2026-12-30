@@ -313,6 +313,7 @@ export class ChangesPanel implements vscode.WebviewViewProvider, vscode.Disposab
 		if (await vscode.window.showWarningMessage(message, { modal: true, detail }, undo) !== undo) {
 			return;
 		}
+		const undone: string[] = [];
 		for (const file of files) {
 			try {
 				const next = file.created ? '' : file.original!;
@@ -322,10 +323,12 @@ export class ChangesPanel implements vscode.WebviewViewProvider, vscode.Disposab
 					await replaceFileText(file.path, next, true);
 				}
 				source.changes.keep(file.path, next, next);
+				undone.push(file.path);
 			} catch (err) {
 				void showError(vscode.l10n.t("Could not undo the changes to {0}: {1}", path.basename(file.path), errorMessage(err)));
 			}
 		}
+		source.changes.undone(undone);
 	}
 
 	private html(webview: vscode.Webview, media: vscode.Uri): string {

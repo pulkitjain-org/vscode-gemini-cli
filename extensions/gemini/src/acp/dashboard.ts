@@ -10,10 +10,10 @@
 import type { GitLabMr, GitLabMrSummary } from './gitlab';
 import type { JiraIssueSummary, JiraMyTicket, JiraSprint } from './jira';
 
-export type DashboardCardId = 'unfinished' | 'startup' | 'agents' | 'tickets' | 'mergeRequests' | 'quality' | 'gemini';
+export type DashboardCardId = 'unfinished' | 'startup' | 'lessons' | 'agents' | 'tickets' | 'mergeRequests' | 'quality' | 'gemini';
 
 /** What needs the user first (Pending on you), then their tickets, then the agents. */
-const dashboardCards: readonly DashboardCardId[] = ['unfinished', 'startup', 'mergeRequests', 'tickets', 'agents', 'quality', 'gemini'];
+const dashboardCards: readonly DashboardCardId[] = ['unfinished', 'startup', 'mergeRequests', 'tickets', 'agents', 'lessons', 'quality', 'gemini'];
 
 /** Cards off until the user turns them on in the gear menu. */
 const defaultHidden: readonly DashboardCardId[] = ['quality'];

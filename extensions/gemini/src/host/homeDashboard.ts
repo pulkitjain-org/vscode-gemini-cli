@@ -58,6 +58,8 @@ export interface DashboardInput {
 	readonly startup?: StartupState;
 	/** The card whose whole list is open in the page's popup. */
 	readonly list?: HomeCardId;
+	/** Lessons: the card's rows, one for each thing that recurred in the window's repositories. */
+	readonly lessons?: readonly HomeRow[];
 }
 
 export interface StartupState {
@@ -95,6 +97,7 @@ function cardTitles(): Record<HomeCardId, string> {
 		unfinished: vscode.l10n.t("Unfinished when GeminiCode last quit"),
 		startup: vscode.l10n.t("What came back, and when"),
 		agents: vscode.l10n.t("Agents"),
+		lessons: vscode.l10n.t("Lessons"),
 		tickets: vscode.l10n.t("Your tickets"),
 		mergeRequests: vscode.l10n.t("Pending on you"),
 		quality: vscode.l10n.t("Quality"),
@@ -123,6 +126,7 @@ export function buildDashboard(input: DashboardInput): HomeDashboard {
 		unfinished: () => unfinishedCard(input, titles.unfinished),
 		startup: () => fixed(startupCard(input, titles.startup)),
 		agents: () => agentsCard(input, titles.agents),
+		lessons: () => lessonsCard(input, titles.lessons),
 		tickets: () => ticketsCard(input, titles.tickets, groups, tickets?.sprint, progress, now),
 		mergeRequests: () => mergeRequestsCard(input, titles.mergeRequests),
 		quality: () => fixed(qualityCard(input, titles.quality)),
@@ -250,6 +254,12 @@ function unfinishedCard(input: DashboardInput, title: string): ListedCard | unde
 		})),
 	];
 	return listed({ id: 'unfinished', title, icon: 'debug-restart', query: 'flows/*.json · audit intents without a result', note: vscode.l10n.t("GeminiCode quit while these were running. Nothing was redone on its own: a write may have gone through, so look in the tool first.") }, rows, rows.slice(0, 5));
+}
+
+/** Lessons: what recurred in the window's repositories, each with Draft Lesson (lessonsData.ts). Absent while nothing has. */
+function lessonsCard(input: DashboardInput, title: string): ListedCard | undefined {
+	const rows = input.lessons ?? [];
+	return rows.length ? listed({ id: 'lessons', title, icon: 'lightbulb', query: vscode.l10n.t("What you turned down, undid or saw fail three times or more in this repository") }, rows, rows.slice(0, 5)) : undefined;
 }
 
 /**

@@ -22,6 +22,8 @@ import { teamDefaultsFile } from '../../acp/teamDefaults';
 import { failedRun, failurePrompt, nextRound, plannedTests, roundLimit, type AcceptedTests, type VerifyResult } from '../../acp/verify';
 import { handoffNote, type RunPhase } from '../../acp/runPhase';
 import { testFirstBuildPrompt, type TestFirstState } from '../../acp/testFirst';
+import { failedChecks } from '../../acp/lessonSignals';
+import type { LessonAbout, LessonSignal } from '../../acp/lessonStore';
 import { approveTests, verifyFolder } from '../../acp/verifyRun';
 import { startOf } from '../../acp/worktreeApply';
 import type { VerifyAction } from '../panelProtocol';
@@ -67,6 +69,8 @@ export interface AgentVerifyHost {
 	changed(id: string): void;
 	/** Whether Run would ask before running `command` in `folder` (riskyCommand.ts, which the extension's own bundle has). */
 	risky(command: string, folder: string): boolean;
+	/** Lessons: the checks failed on agent `id`'s work. */
+	lesson?(id: string, make: (about: LessonAbout) => readonly LessonSignal[]): void;
 	/** `gemini.verify.maxRounds`. */
 	maxRounds(): number;
 	/**
@@ -381,6 +385,10 @@ export class AgentVerify implements vscode.Disposable {
 		if (result) {
 			entry.result = result;
 			entry.stale = false;
+			// Tests that wait for approval are meant to fail.
+			if (result.status === 'failed' && testFirst?.stage !== 'tests') {
+				this.host.lesson?.(id, about => failedChecks(result, { agentId: id, ...about }));
+			}
 			channel.appendLine(`# ${result.status}`);
 		}
 		this.host.changed(id);

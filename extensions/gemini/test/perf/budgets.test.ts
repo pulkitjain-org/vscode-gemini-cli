@@ -107,6 +107,8 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	'media/debugCard.js': 7_000,
 	// Debug mode's Evidence page, about 11 KB: its table and filters, about 4 KB, and the themed select menus with the menu class.
 	'media/evidence.js': 13_000,
+	// The Lessons page, about 12 KB: the change, the evidence and the buttons, about 4 KB, and the themed select menu with the menu class.
+	'media/lessons.js': 13_500,
 	// Home's menus (+, folder, mode, From Your Tools, a row's "...", an agent card's Try chevron) with the menu class,
 	// about 10 KB, loaded once Home has settled or on the first click on a menu's button. The Try chevron's menu added about 1 KB.
 	'media/homeMenus.js': 11_000,
@@ -149,7 +151,10 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// Resume at Reset: the wait itself loads from dist/onDemand.js; what stays here (the notice's two buttons and its
 	// note in the transcript, the agent's waiting state for the Agents pane and Home) added about 2 KB where 0.8 KB was
 	// left: the budget went up by 2 KB for it.
-	'dist/extension.js': 994_000,
+	// Lessons: its store, its counting, its card's rows and its page load from dist/pages.js; what stays here (the
+	// calls that record a signal, the undo event, the card's place on Home and the commands' stand-ins) added about
+	// 2 KB where 0.8 KB was left: the budget went up by 2 KB for it.
+	'dist/extension.js': 996_000,
 	// The agent's connection with the ACP SDK and zod (English messages only), and the benchmark's own ACP client,
 	// about 254 KB (src/connection.ts), loaded when the first agent process starts, seconds after activation.
 	// ACP SDK 2.7.0 took it to about 154 KB.
@@ -171,7 +176,10 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// dist/extension.js, which was at its budget: about 165 KB.
 	// An agent's Side Chat page (sideChatPage.ts, sideChats.ts), about 7 KB with its strings, loaded the first time one
 	// opens: about 177 KB. The budget went up by 7 KB for it.
-	'dist/pages.js': 179_000,
+	// Lessons (lessonsPage.ts, lessonsData.ts, lessons.ts, lessonGroups.ts, lessonStore.ts), about 16 KB with its
+	// strings: the store, what recurred, Home's rows, the draft's request and the page's host: about 193 KB. The
+	// budget went up by 16 KB for it.
+	'dist/pages.js': 195_000,
 	// Confluence, about 27 KB, loaded the first time an agent or a page uses it (src/confluence.ts): its client, the
 	// agents' calls, the drafts and the Review Page's host, with publishing only the changes kept (draftReview.ts,
 	// blockMerge.ts) and the page's localized strings.
@@ -230,7 +238,9 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// A merge request's review once it is open, about 50 KB, loaded when the first one opens (src/review.ts):
 	// reviewSession.ts with the draft's logic, the reviewer's prompts and its own copies of the git helpers. It moved
 	// out of dist/extension.js, which was within 6 KB of its budget; what review both ways (Phase 2) adds lands here.
-	'dist/review.js': 72_000,
+	// Lessons: telling the store which findings the user turned down as a reading ends added about 0.3 KB where
+	// 0.1 KB was left: the budget went up by 0.5 KB for it.
+	'dist/review.js': 72_500,
 	// The indexer process, about 66 KB: parsing, SQLite queries and docs conversion, forked on first use, never
 	// loaded in the extension host.
 	'dist/indexer.js': 120_000,

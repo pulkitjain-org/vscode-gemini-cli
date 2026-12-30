@@ -50,7 +50,7 @@ import { measureFolderContextCost } from './host/contextCostProbe';
 import { ContextMeasures } from './host/chat/chatContext';
 import { FixWithGemini } from './host/quickFix';
 import { parseMemoryList, runCliCommands } from './acp/cliCommands';
-import { agentFileAccessPolicy, disposeGitIgnore } from './host/workspaceFileSystem';
+import { agentFileAccessPolicy, disposeGitIgnore, replaceFileText } from './host/workspaceFileSystem';
 import { checkFileAccess } from './acp/fileAccess';
 import { DebugEntry } from './host/debug/debugEntry';
 import { logErrorCommand } from './host/errorNotice';
@@ -342,6 +342,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		setup,
 		warmup,
 		new LazyFeature(['gemini.appearance'], () => new (pages().Appearance)(context.extensionUri)),
+		// Lessons: Home's card runs these; the page and the draft load with the first.
+		new LazyFeature(['gemini.lessons.draft', 'gemini.lessons.evidence', 'gemini.lessons.never'], () => new (pages().Lessons)({
+			extensionUri: context.extensionUri, store: agentsView.lessons.store, write: replaceFileText, restart: () => void service.restart(),
+			ask: (system, prompt, signal) => enhancer.ask(system, prompt, signal),
+		})),
 		new CliManager(service, context.globalState, log),
 		new AppUpdateNotice(context.globalState, log),
 		keepAwake,

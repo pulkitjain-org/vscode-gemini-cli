@@ -997,6 +997,7 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		}
 		this.posted = true;
 		await this.persisting;
+		this.noteRejected('sent');
 		await this.deps.tools.reviews.remove(this.saved.project, this.saved.iid);
 		const removed = await this.deps.removeReviewerNow(this).catch(() => false);
 		// The work goes on in that agent's chat: the page closes, and a notice says what was sent.
@@ -1005,10 +1006,18 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		this.deps.ended(this);
 	}
 
+	/** Lessons: the second reader's findings the user turned down, as the review ends. Only a reading of local changes: a merge request's comments are another person's work. */
+	private noteRejected(how: 'sent' | 'dismissed'): void {
+		if (this.local) {
+			this.deps.agents.noteRejected(this.local.agent, this.saved.repository, this.saved.draft, how, this.saved.project);
+		}
+	}
+
 	/** Dismiss: the review, its draft and its reader go; nothing is sent to anyone. */
 	private async dismiss(): Promise<void> {
 		this.posted = true;
 		await this.persisting;
+		this.noteRejected('dismissed');
 		await this.deps.tools.reviews.remove(this.saved.project, this.saved.iid);
 		await this.deps.removeReviewerNow(this).catch(() => false);
 		this.deps.ended(this);

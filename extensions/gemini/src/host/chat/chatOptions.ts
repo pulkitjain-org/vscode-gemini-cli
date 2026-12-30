@@ -117,6 +117,8 @@ export interface ChatControllerOptions {
 	readonly sharedPage?: ChatSharedPage;
 	/** Saves the chat's checkpoints after each change, so Undo and Rewind outlast a reload; unset keeps them in memory only. */
 	saveCheckpoints?(stored: StoredCheckpoints): void;
+	/** Undo put these files back as they were before a turn (Lessons counts it). */
+	undone?(files: readonly string[]): void;
 	/** Offers to reopen the CLI's saved sessions for the folder (and /resume); unset in chats that do not. */
 	readonly savedSessions?: {
 		/** Sessions other chats have open, which this one must not take. */

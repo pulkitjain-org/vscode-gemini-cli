@@ -47,7 +47,7 @@ export class ChatCheckpoints {
 		private readonly service: Pick<ChatHost, 'client' | 'ensureReady'>,
 		private readonly transcript: ChatTranscript,
 		private readonly sessions: ChatSessions,
-		private readonly options: Pick<ChatControllerOptions, 'saveCheckpoints' | 'project'>,
+		private readonly options: Pick<ChatControllerOptions, 'saveCheckpoints' | 'project' | 'undone'>,
 		private readonly host: CheckpointsHost,
 	) {
 		this.checkpoints = new Checkpoints(service.client.cwd);
@@ -181,6 +181,10 @@ export class ChatCheckpoints {
 		this.save();
 		if (restored.length) {
 			this.host.restoredFiles(restored);
+			// Rewind undoes on the way to an earlier prompt, which is not a verdict on the edits.
+			if (!rewinding) {
+				this.options.undone?.(restored.map(r => r.path));
+			}
 			this.note = undoNote(this.service.client.cwd, restored.map(r => r.path));
 			this.transcript.addNotice(restored.length === 1
 				? vscode.l10n.t("Undid the changes to {0}. Gemini will be told with your next message.", path.basename(restored[0].path))

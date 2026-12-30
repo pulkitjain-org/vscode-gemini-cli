@@ -1,0 +1,121 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pulkit Jain. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* The Lessons page (webview-src/lessons.ts): what recurred, the drafted rule as a change, where it is saved, and Approve. */
+
+.lessons-page main {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gc-space-3);
+	box-sizing: border-box;
+	max-width: 760px;
+	margin-inline: auto;
+	padding: var(--gc-space-5) var(--gc-space-4);
+}
+
+.lesson-title {
+	margin: 0;
+	font-size: var(--gc-text-lg);
+	font-weight: var(--gc-weight-semibold);
+	line-height: var(--gc-leading-heading);
+}
+
+.lesson-about,
+.lesson-note {
+	margin: 0;
+}
+
+.lesson-target {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--gc-space-2);
+}
+
+.lesson-label {
+	color: var(--gemini-muted);
+}
+
+.lesson-file {
+	font-family: var(--gc-font-mono);
+	font-size: var(--gc-text-sm);
+	color: var(--gemini-muted);
+	overflow-wrap: anywhere;
+}
+
+.lesson-rule {
+	box-sizing: border-box;
+	width: 100%;
+	padding: var(--gc-space-2);
+	border: var(--gc-hairline);
+	border-radius: var(--gc-radius-md);
+	background: var(--vscode-input-background);
+	font-family: var(--gc-font-mono);
+	font-size: var(--gc-text-sm);
+	line-height: var(--gc-leading-body);
+	resize: vertical;
+}
+
+.lesson-diff {
+	border: var(--gc-hairline);
+	border-radius: var(--gc-radius-md);
+	padding: var(--gc-space-1) 0;
+	overflow: hidden;
+	font-family: var(--gc-font-mono);
+	font-size: var(--gc-text-sm);
+	line-height: var(--gc-leading-body);
+}
+
+.lesson-line {
+	display: flex;
+	gap: var(--gc-space-2);
+	padding: 0 var(--gc-space-3);
+	min-height: 1.5em;
+	color: var(--gemini-muted);
+}
+
+.lesson-line.add {
+	background: var(--vscode-diffEditor-insertedLineBackground, color-mix(in srgb, var(--gemini-ok) 14%, transparent));
+	color: var(--vscode-foreground);
+}
+
+.lesson-line.del {
+	background: var(--vscode-diffEditor-removedLineBackground, color-mix(in srgb, var(--gemini-error) 14%, transparent));
+	color: var(--vscode-foreground);
+}
+
+.lesson-sign {
+	flex: none;
+	width: 1ch;
+	user-select: none;
+}
+
+.lesson-text {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.lesson-heading {
+	margin: var(--gc-space-2) 0 0;
+	font-size: var(--gc-text-md);
+	font-weight: var(--gc-weight-semibold);
+}
+
+.lesson-evidence {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gc-space-1);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	font-size: var(--gc-text-sm);
+}
+
+.lesson-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--gc-space-2);
+	margin-top: var(--gc-space-2);
+}
