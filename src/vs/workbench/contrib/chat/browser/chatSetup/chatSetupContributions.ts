@@ -96,9 +96,12 @@ export class ChatSetupContribution extends Disposable implements IWorkbenchContr
 		super();
 
 		const context = chatEntitlementService.context?.value;
-		// GEMINI-FORK: with upstream AI turned off (GeminiCode's default), skip Copilot setup: no entitlement
-		// requests to GitHub at startup, no setup agents, no sign-in entry. The context above still sets its keys.
-		if (configurationService.getValue<boolean>('chat.disableAIFeatures') === true) {
+		// GEMINI-FORK: skip Copilot setup, whatever chat.disableAIFeatures says: no entitlement requests to GitHub
+		// at startup, no setup agents, no sign-in entry. GeminiCode ships neither the Copilot extension nor its
+		// runtime, so with only the setting in the way, turning upstream's AI features on brought back a sign-in
+		// that leads nowhere. The context above still sets its keys.
+		const skipCopilotSetup = true;
+		if (skipCopilotSetup) {
 			return;
 		}
 		const requests = chatEntitlementService.requests?.value;

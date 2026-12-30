@@ -15,6 +15,7 @@ import { GitResourceGroup, Repository, Resource, ResourceGroupType } from './rep
 import { DiffEditorSelectionHunkToolbarContext, LineChange, applyLineChanges, getIndexDiffInformation, getModifiedRange, getWorkingTreeDiffInformation, intersectDiffWithRange, invertLineChange, toLineChanges, toLineRanges, compareLineChanges } from './staging';
 import { fromGitUri, toGitUri, isGitUri, toMergeUris, toMultiFileDiffEditorUris } from './uri';
 import { coalesce, DiagnosticSeverityConfig, dispose, fromNow, getHistoryItemDisplayName, getStashDescription, grep, isDefined, isDescendant, isLinuxSnap, isRemote, isWindows, pathEquals, relativePath, subject, toDiagnosticSeverity, truncate } from './util';
+import { isGeminiAgentCopy } from './geminiAgentCopies'; // GEMINI-FORK
 import { GitTimelineItem } from './timelineProvider';
 import { ApiRepository } from './api/api1';
 import { getRemoteSourceActions, pickRemoteSource } from './remoteSource';
@@ -434,9 +435,8 @@ async function createCheckoutItems(repository: Repository, detached = false): Pr
 	// GEMINI-FORK: a branch checked out in a copy GeminiCode made for an agent, a thread or a review
 	// (~/.geminicode/worktrees, threads, reviews) cannot be checked out here while that copy stands,
 	// and a week of agents would crowd the user's own branches out of the list.
-	const agentCopies = ['worktrees', 'threads', 'reviews'].map(name => path.join(os.homedir(), '.geminicode', name) + path.sep);
 	const heldByAgents = new Set((await repository.getWorktrees().catch(() => []))
-		.filter(worktree => agentCopies.some(folder => worktree.path.startsWith(folder)))
+		.filter(worktree => isGeminiAgentCopy(worktree.path))
 		.map(worktree => worktree.ref));
 	const refs = (await repository.getRefs({ includeCommitDetails: showRefDetails }))
 		.filter(ref => ref.type !== RefType.Head || !ref.name || !heldByAgents.has(`refs/heads/${ref.name}`));

@@ -1,0 +1,10 @@
+{
+	"name": "geminicode-site-checks",
+	"private": true,
+	"description": "The tools the download page's accessibility and Lighthouse checks run with, pinned with their dependencies.",
+	"dependencies": {
+		"axe-core": "4.10.3",
+		"lighthouse": "12.6.1",
+		"playwright-core": "1.49.1"
+	}
+}

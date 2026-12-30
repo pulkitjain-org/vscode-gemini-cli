@@ -23,7 +23,10 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A pull request's runs share a group, so a new push ends the last one's run. On main each commit has a group of
+  # its own: GitHub keeps one waiting run per group, so with one group for the branch a third merge dropped the
+  # second's waiting run, and that commit could never be tagged.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   # Every commit on main keeps its run: a release is cut only from a commit Gemini CI passed on.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -176,30 +179,12 @@ jobs:
         run: gemini/scripts/upstream-series.sh check
 
       - name: The fork's tests of its build script edits
-        # The compile cache's version tag with a user id (build/lib/nodeCompileCache.ts); Node's own test runner, no packages.
-        run: node --test build/lib/test/geminiNodeCompileCacheTag.test.ts
+        # The compile cache's version tag with a user id (build/lib/nodeCompileCache.ts), and which folders the git
+        # extension takes for an agent's copy (extensions/git/src/geminiAgentCopies.ts); Node's own test runner, no packages.
+        run: node --test build/lib/test/geminiNodeCompileCacheTag.test.ts build/lib/test/geminiGitAgentCopies.test.ts
 
       - name: Compile extension
         run: pnpm run gulp compile-extension:gemini
-
-      - name: Build the download page (sample release)
-        if: needs.changes.outputs.site == 'true'
-        run: node gemini/site/build.mts "$RUNNER_TEMP/site" --sample
-
-      - name: Search and link preview tags on the download page
-        if: needs.changes.outputs.site == 'true'
-        # Titles, descriptions, canonical addresses, Open Graph, JSON-LD, sitemap.xml, llms.txt and 404.html.
-        run: node gemini/site/check-seo.mts "$RUNNER_TEMP/site"
-
-      - name: Accessibility and Lighthouse on the download page
-        # axe-core on every page (no violations), Lighthouse on the landing page, the docs home and a feature and a docs page (accessibility 100, the rest 90 or more).
-        if: needs.changes.outputs.site == 'true'
-        run: |
-          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/site-checks" axe-core@4.10.3 playwright-core@1.49.1 lighthouse@12.6.1
-          export NODE_PATH="$RUNNER_TEMP/site-checks/node_modules"
-          export CHROME_PATH="$(which google-chrome || which chromium-browser)"
-          node gemini/site/check-a11y.mts "$RUNNER_TEMP/site"
-          node gemini/site/check-lighthouse.mts "$RUNNER_TEMP/site"
 
       - name: Type check the extension, tests, webview and scripts
         # The scripts: the bundlers, extensions/gemini/scripts (the CLI bundler a release runs among them),
@@ -245,6 +230,42 @@ jobs:
         continue-on-error: true
         working-directory: extensions/gemini
         run: npx --yes knip@6.41.0 --no-exit-code --reporter compact --include files,exports,types
+
+  site:
+    name: Download page
+    needs: changes
+    # A job of its own, beside Checks: the page needs only Node, and its Lighthouse run no longer stands between a
+    # push and the unit tests. A skipped job counts as passing for required checks.
+    if: needs.changes.outputs.site == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Build the download page (sample release)
+        run: node gemini/site/build.mts "$RUNNER_TEMP/site" --sample
+
+      - name: Search and link preview tags on the download page
+        # Titles, descriptions, canonical addresses, Open Graph, JSON-LD, sitemap.xml, llms.txt and 404.html.
+        run: node gemini/site/check-seo.mts "$RUNNER_TEMP/site"
+
+      - name: Accessibility and Lighthouse on the download page
+        # axe-core on every page (no violations), Lighthouse on the landing page, the docs home and a feature and a docs page (accessibility 100, the rest 90 or more).
+        # The tools and everything they depend on are pinned by gemini/site/checks/package-lock.json.
+        run: |
+          mkdir -p "$RUNNER_TEMP/site-checks"
+          cp gemini/site/checks/package.json gemini/site/checks/package-lock.json "$RUNNER_TEMP/site-checks/"
+          npm ci --no-audit --no-fund --prefix "$RUNNER_TEMP/site-checks"
+          export NODE_PATH="$RUNNER_TEMP/site-checks/node_modules"
+          export CHROME_PATH="$(which google-chrome || which chromium-browser)"
+          node gemini/site/check-a11y.mts "$RUNNER_TEMP/site"
+          node gemini/site/check-lighthouse.mts "$RUNNER_TEMP/site"
 
   unit-macos:
     name: Unit tests (macOS)

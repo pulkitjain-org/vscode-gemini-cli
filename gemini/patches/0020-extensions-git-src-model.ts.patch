@@ -1,12 +1,12 @@
 diff --git a/extensions/git/src/model.ts b/extensions/git/src/model.ts
-index 2a56aafb10d011616622eb99ab3c1156a79d91e6..c0313693acc4ccd6e277d84da73164c0f1104af7 100644
+index 2a56aafb10d011616622eb99ab3c1156a79d91e6..ba37b5c79ee06c69eb0cf6bce9f4f8506d43afed 100644
 --- a/extensions/git/src/model.ts
 +++ b/extensions/git/src/model.ts
 @@ -9,6 +9,7 @@ import { IRepositoryResolver, Repository, RepositoryState } from './repository';
  import { memoize, sequentialize, debounce } from './decorators';
  import { dispose, anyEvent, filterEvent, isDescendant, Limiter, pathEquals, toDisposable, eventToPromise } from './util';
  import { Git } from './git';
-+import * as os from 'os';
++import { isGeminiAgentCopy } from './geminiAgentCopies'; // GEMINI-FORK
  import * as path from 'path';
  import * as fs from 'fs';
  import { fromGitUri } from './uri';
@@ -18,7 +18,7 @@ index 2a56aafb10d011616622eb99ab3c1156a79d91e6..c0313693acc4ccd6e277d84da73164c0
 +		// threads, reviews) is not a repository of this window: its work shows in the Changes panel.
 +		// Opened, it was closed again at once, and a file from a copy made a moment ago was asked about
 +		// as a repository found in a parent folder.
-+		if (['worktrees', 'threads', 'reviews'].some(name => repositoryRoot.startsWith(path.join(os.homedir(), '.geminicode', name) + path.sep))) {
++		if (isGeminiAgentCopy(repositoryRoot)) {
 +			return true;
 +		}
 +

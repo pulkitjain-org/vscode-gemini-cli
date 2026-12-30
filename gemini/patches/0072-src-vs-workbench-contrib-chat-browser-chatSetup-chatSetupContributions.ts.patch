@@ -1,14 +1,17 @@
 diff --git a/src/vs/workbench/contrib/chat/browser/chatSetup/chatSetupContributions.ts b/src/vs/workbench/contrib/chat/browser/chatSetup/chatSetupContributions.ts
-index dafd354c00d7bf5b012afa515af7addc20b2b913..adb40b7cd0f0a285b81538d582a7a50b77df5b10 100644
+index dafd354c00d7bf5b012afa515af7addc20b2b913..76bd7e962fc672f744be3c6b9ae124c621d5c069 100644
 --- a/src/vs/workbench/contrib/chat/browser/chatSetup/chatSetupContributions.ts
 +++ b/src/vs/workbench/contrib/chat/browser/chatSetup/chatSetupContributions.ts
-@@ -96,6 +96,11 @@ export class ChatSetupContribution extends Disposable implements IWorkbenchContr
+@@ -96,6 +96,14 @@ export class ChatSetupContribution extends Disposable implements IWorkbenchContr
  		super();
  
  		const context = chatEntitlementService.context?.value;
-+		// GEMINI-FORK: with upstream AI turned off (GeminiCode's default), skip Copilot setup: no entitlement
-+		// requests to GitHub at startup, no setup agents, no sign-in entry. The context above still sets its keys.
-+		if (configurationService.getValue<boolean>('chat.disableAIFeatures') === true) {
++		// GEMINI-FORK: skip Copilot setup, whatever chat.disableAIFeatures says: no entitlement requests to GitHub
++		// at startup, no setup agents, no sign-in entry. GeminiCode ships neither the Copilot extension nor its
++		// runtime, so with only the setting in the way, turning upstream's AI features on brought back a sign-in
++		// that leads nowhere. The context above still sets its keys.
++		const skipCopilotSetup = true;
++		if (skipCopilotSetup) {
 +			return;
 +		}
  		const requests = chatEntitlementService.requests?.value;

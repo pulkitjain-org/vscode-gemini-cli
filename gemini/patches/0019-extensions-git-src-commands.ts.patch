@@ -1,8 +1,16 @@
 diff --git a/extensions/git/src/commands.ts b/extensions/git/src/commands.ts
-index dfbf5fd0c62f81776bfd70e1a9c97b2e170748d8..9a447b4909e9b273d9d9d7b182b0c55a11d0d84e 100644
+index dfbf5fd0c62f81776bfd70e1a9c97b2e170748d8..8fa627c2826ca9dd4d22e50f6fb7fecf17beefc6 100644
 --- a/extensions/git/src/commands.ts
 +++ b/extensions/git/src/commands.ts
-@@ -431,7 +431,15 @@ async function createCheckoutItems(repository: Repository, detached = false): Pr
+@@ -15,6 +15,7 @@ import { GitResourceGroup, Repository, Resource, ResourceGroupType } from './rep
+ import { DiffEditorSelectionHunkToolbarContext, LineChange, applyLineChanges, getIndexDiffInformation, getModifiedRange, getWorkingTreeDiffInformation, intersectDiffWithRange, invertLineChange, toLineChanges, toLineRanges, compareLineChanges } from './staging';
+ import { fromGitUri, toGitUri, isGitUri, toMergeUris, toMultiFileDiffEditorUris } from './uri';
+ import { coalesce, DiagnosticSeverityConfig, dispose, fromNow, getHistoryItemDisplayName, getStashDescription, grep, isDefined, isDescendant, isLinuxSnap, isRemote, isWindows, pathEquals, relativePath, subject, toDiagnosticSeverity, truncate } from './util';
++import { isGeminiAgentCopy } from './geminiAgentCopies'; // GEMINI-FORK
+ import { GitTimelineItem } from './timelineProvider';
+ import { ApiRepository } from './api/api1';
+ import { getRemoteSourceActions, pickRemoteSource } from './remoteSource';
+@@ -431,7 +432,14 @@ async function createCheckoutItems(repository: Repository, detached = false): Pr
  		checkoutTypes = checkoutTypes.filter(t => t !== 'tags');
  	}
  
@@ -10,9 +18,8 @@ index dfbf5fd0c62f81776bfd70e1a9c97b2e170748d8..9a447b4909e9b273d9d9d7b182b0c55a
 +	// GEMINI-FORK: a branch checked out in a copy GeminiCode made for an agent, a thread or a review
 +	// (~/.geminicode/worktrees, threads, reviews) cannot be checked out here while that copy stands,
 +	// and a week of agents would crowd the user's own branches out of the list.
-+	const agentCopies = ['worktrees', 'threads', 'reviews'].map(name => path.join(os.homedir(), '.geminicode', name) + path.sep);
 +	const heldByAgents = new Set((await repository.getWorktrees().catch(() => []))
-+		.filter(worktree => agentCopies.some(folder => worktree.path.startsWith(folder)))
++		.filter(worktree => isGeminiAgentCopy(worktree.path))
 +		.map(worktree => worktree.ref));
 +	const refs = (await repository.getRefs({ includeCommitDetails: showRefDetails }))
 +		.filter(ref => ref.type !== RefType.Head || !ref.name || !heldByAgents.has(`refs/heads/${ref.name}`));
