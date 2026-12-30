@@ -156,6 +156,20 @@ describe('PermissionBroker', () => {
 		broker.cancelAll();
 	});
 
+	it('asks for what always asks even when a quick answer would allow it, and still rejects at once', async () => {
+		const broker = new PermissionBroker();
+		broker.alwaysAsks = r => r.toolCall.kind === 'execute';
+		// As a reviewer's git reads, allowed with no card, and the CLI's plan approval, declined with none.
+		broker.answerAtOnce = r => ({ optionId: r.toolCall.title === 'plan' ? 'cancel' : 'proceed_once', quiet: true });
+		void broker.request(shell('git log'));
+		const rejected = await broker.request(shell('plan'));
+		const read = await broker.request({ ...request, toolCall: { toolCallId: 'read', title: 'read', kind: 'read' } });
+		expect({ asking: broker.pendingPermissions.map(p => p.request.toolCall.title), rejected: rejected.outcome, read: read.outcome }).toEqual({
+			asking: ['git log'], rejected: { outcome: 'selected', optionId: 'cancel' }, read: { outcome: 'selected', optionId: 'proceed_once' },
+		});
+		broker.cancelAll();
+	});
+
 	it('answers nothing that always asks from what the session allowed, and offers no session allowance for it', async () => {
 		const broker = new PermissionBroker();
 		// As a contained agent's session: every shell request is the sandbox asking for more.

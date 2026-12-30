@@ -67,6 +67,11 @@ export interface AgentRuntimeOptions {
 	readonly folderProcess?: {
 		/** Whether a session reopened in `cwd` needs a process of its own. */
 		needed(cwd: string): Promise<boolean>;
+		/**
+		 * Whether a session of `cwd` must not be reopened on the shared process when the folder's own cannot start: a
+		 * contained agent's, which would run there with no sandbox. Its load fails instead, and the caller opens a new session.
+		 */
+		required?(cwd: string): Promise<boolean>;
 		/** A process for `cwd`, not started; it is ended once its sessions are gone. */
 		sidecar(cwd: string): AgentSidecar;
 		/** How long a folder's process stays up with no session; one minute by default. */
@@ -537,9 +542,14 @@ export class AgentRuntime {
 		try {
 			return { ...await folder.ready, folder };
 		} catch (err) {
+			folder.opening--;
+			// Unknown counts as required: the shared process would drop the folder's sandbox.
+			if (own.required && await own.required(cwd).catch(() => true)) {
+				this.debug(`No agent process for ${cwd} (${errorMessage(err)}); its session is not reopened on the shared one`);
+				throw new AgentError({ kind: 'unknown', message: `The agent process for ${cwd} did not start: ${errorMessage(err)}` });
+			}
 			// As before folders had processes of their own: the conversation is kept, with the shared process's settings.
 			this.debug(`No agent process for ${cwd} (${errorMessage(err)}); using the shared one`);
-			folder.opening--;
 			return { connection, agent };
 		}
 	}
