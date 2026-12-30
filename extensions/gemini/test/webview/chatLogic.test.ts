@@ -10,7 +10,7 @@ import {
 	acceptsEnhanceReply, coalesceUpdates, HeldUpdates, attachmentIcon, carriesFiles, codeLanguage, composerHeightLimit, currentActivity, currentPrompt, promptStep, replyPreview, formatClock, turnStart, draggedHeight, emptyFence, enhanceButtonPlacement, enhanceOriginal, type EnhancePhase, enhancePhaseAfterInput, enhanceShortcutLabel, enhanceText, fileReference, fileUris, folderOf, format, formatDuration, formatSentAt, isEnhanceShortcut, isQueueShortcut,
 	groupCommands, imageName, indexOfItem, isNearBottom, matchCommands, mentionAt, mentionInsertion, permissionChoices, planIcon, cardKey, waitingPermission, replyBefore, restoredHeight,
 	formatTokens, resetsIn, sameAttachment, slashQuery, thoughtSeconds, toolKindIcon, withAppended, withoutMention, wrapIndex,
-	enterAction, mentionGroup, symbolIcon, withSubagentMention,
+	enterAction, itemToReveal, mentionGroup, symbolIcon, termRanges, withSubagentMention,
 } from '../../webview-src/chatLogic';
 
 describe('format', () => {
@@ -613,6 +613,39 @@ describe('the @ picker\'s groups', () => {
 			{ text: '@test-writer ', caret: 13 },
 			{ text: 'ask @test-writer to cover it', caret: 17 },
 			{ text: 'ask @test-writer ', caret: 17 },
+		]);
+	});
+});
+
+describe('opening a chat at a found message', () => {
+	const items: TranscriptItem[] = [
+		{ id: 'a', kind: 'user', text: 'Use rounding\nhalf up' },
+		{ id: 'b', kind: 'agent', text: 'Done: rounding half up.' },
+		{ id: 'c', kind: 'user', text: 'Use rounding half up' },
+		{ id: 'd', kind: 'thought', text: 'Use rounding half up' },
+	];
+
+	it('takes the item by its id, else the latest message that starts the same', () => {
+		expect([
+			itemToReveal(items, 'a', 'Use rounding half up'),
+			itemToReveal(items, 'b', 'Use rounding half up'),
+			itemToReveal(items, 'gone', 'Done: rounding'),
+			itemToReveal(items, 'd', 'Use rounding half down'),
+		]).toEqual([0, 2, 1, -1]);
+	});
+
+	it('marks the whole phrase where a piece has it, else each word', () => {
+		const texts = ['Use Rounding  half\nup in ', 'totals.ts', ' (half)'];
+		expect([
+			termRanges(texts, ['rounding half up', 'rounding', 'half', 'up']),
+			termRanges(texts, ['half totals.ts', 'half', 'totals', 'ts']),
+			termRanges(texts, ['a.b']),
+			termRanges(texts, []),
+		]).toEqual([
+			[{ text: 0, start: 4, end: 21 }],
+			[{ text: 0, start: 14, end: 18 }, { text: 1, start: 0, end: 6 }, { text: 1, start: 7, end: 9 }, { text: 2, start: 2, end: 6 }],
+			[],
+			[],
 		]);
 	});
 });

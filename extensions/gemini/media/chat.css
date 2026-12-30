@@ -541,6 +541,18 @@ kbd {
 	border: 1px solid var(--gemini-contrast-border);
 }
 
+/* The message Search All Chats opened the chat at, and the search's words in it, until the next click or Escape. */
+.message.found {
+	outline: 2px solid var(--vscode-focusBorder);
+	outline-offset: 3px;
+	border-radius: var(--gc-radius-lg);
+}
+
+::highlight(gemini-found) {
+	background-color: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33));
+	color: inherit;
+}
+
 /* The time, Rewind and Copy show when the turn is pointed at or holds focus (process tier); the row keeps its height, so nothing moves. */
 .user-meta {
 	display: flex;

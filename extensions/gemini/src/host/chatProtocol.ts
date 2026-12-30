@@ -25,9 +25,9 @@ import type { DebugAction, DebugBarView } from './debug/debugProtocol';
  * Bumped when the messages change, so the host can tell when the webview
  * bundle in media/ is older than the extension (a stale development build).
  */
-export const chatProtocolVersion = 62;
+export const chatProtocolVersion = 63;
 /** The hash of the messages below (sourceHash.ts); test/acp/chatProtocolHash.test.ts fails when they change without a bump, and names the new value. */
-export const chatProtocolHash = '339d071466c5';
+export const chatProtocolHash = '92e7bdaccdd9';
 
 /** Commands the status line may offer; the host runs only these. */
 export const statusCommands = ['gemini.restartAgent', 'gemini.signIn', 'gemini.completeSetupInTerminal', 'gemini.setProjectId', 'gemini.showLog', 'gemini.agents.openTerminal', 'gemini.designSystem.sync'] as const;
@@ -478,6 +478,11 @@ export type FromWebview =
 export type ToWebview =
 	/** The chat's tab came to the front: the message box takes the focus. */
 	| { readonly type: 'focus' }
+	/**
+	 * The search popup opened the chat at a message: it is scrolled to and marked, with `terms` (the phrase, then
+	 * its words) marked in it. `fingerprint` is the message's start, spaces squashed, for a chat whose ids changed.
+	 */
+	| { readonly type: 'reveal'; readonly itemId: string; readonly fingerprint: string; readonly terms: readonly string[] }
 	/** `gemini.chat.foldFinishedWork` changed. */
 	| { readonly type: 'foldWork'; readonly on: boolean }
 	/** Whether reactions are on (`gemini.chat.reactions.enabled`), and the picker's Recent row. */

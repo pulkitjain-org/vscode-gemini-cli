@@ -13,7 +13,7 @@ import type { TextAppend } from '../src/acp/textDeltas';
 import type { ViewStall } from '../src/host/chatProtocol';
 import { teamToolTitle } from '../src/acp/toolLinks';
 import { updateActivity } from './activity';
-import { format, indexOfItem, isNearBottom as nearBottom, withAppended, type ItemOf } from './chatLogic';
+import { format, indexOfItem, isNearBottom as nearBottom, itemToReveal, termRanges, withAppended, type ItemOf } from './chatLogic';
 import { el } from './dom';
 import { render, renderEmpty, renderNotice, renderStall, setToolCallOpen, updateThought } from './items';
 import { renderStreamingReply, streamingReplies, updateStreamingReply } from './streamingReply';
@@ -495,6 +495,79 @@ function showOutput(key: string, call: ItemOf<'toolCall'>): void {
 	rendered(call.id)?.scrollIntoView({ block: 'nearest' });
 }
 
+/** The name of the highlight (chat.css) over a found message's matching words. */
+const foundHighlight = 'gemini-found';
+/** The message Search All Chats opened the chat at, marked until the next click or Escape. */
+let found: HTMLElement | undefined;
+
+function clearFound(): void {
+	found?.classList.remove('found');
+	found = undefined;
+	CSS.highlights?.delete(foundHighlight);
+	document.removeEventListener('pointerdown', clearFound, true);
+	document.removeEventListener('keydown', clearFoundOnEscape, true);
+}
+
+/** Only Escape: a key held for a shortcut, or typed in the message box, leaves the mark. */
+function clearFoundOnEscape(event: KeyboardEvent): void {
+	if (event.key === 'Escape') {
+		clearFound();
+	}
+}
+
+/**
+ * Search All Chats opened the chat at a message: draws it if it stands as a
+ * slot or among its turn's folded steps, scrolls it to the middle of the
+ * view and marks it, with the search's words in it, until the next click or Escape.
+ */
+export function revealItem(id: string, fingerprint: string, terms: readonly string[]): void {
+	clearFound();
+	const index = itemToReveal(state.items, id, fingerprint);
+	const item = state.items[index];
+	if (!item) {
+		return;
+	}
+	const slot = elements.get(item.id);
+	if (slot && isSlot(slot)) {
+		blocks.drawSlot(slot);
+	}
+	const turn = rendered(item.id) ? -1 : foldingTurn(index);
+	if (turn !== -1) {
+		toggleFold(state.items[turn].id, true);
+	}
+	const node = rendered(item.id);
+	if (!node) {
+		return;
+	}
+	found = node.matches('.message') ? node : node.querySelector<HTMLElement>('.message') ?? node;
+	found.classList.add('found');
+	const pieces: Text[] = [];
+	const walker = document.createTreeWalker(found, NodeFilter.SHOW_TEXT);
+	while (walker.nextNode()) {
+		pieces.push(walker.currentNode as Text);
+	}
+	const ranges = termRanges(pieces.map(piece => piece.data), terms).map(({ text, start, end }) => {
+		const range = new Range();
+		range.setStart(pieces[text], start);
+		range.setEnd(pieces[text], end);
+		return range;
+	});
+	if (ranges.length) {
+		CSS.highlights?.set(foundHighlight, new Highlight(...ranges));
+	}
+	const target = found;
+	target.scrollIntoView({ block: 'center' });
+	// Once more after the frame: the blocks above it, drawn as they come near, take their real heights.
+	requestAnimationFrame(() => {
+		if (found === target) {
+			target.scrollIntoView({ block: 'center' });
+			updateScrollButton();
+		}
+	});
+	document.addEventListener('pointerdown', clearFound, true);
+	document.addEventListener('keydown', clearFoundOnEscape, true);
+}
+
 /** Turns folding on or off, and shows the transcript again that way. */
 export function setFoldWork(on: boolean): void {
 	if (state.foldWork !== on) {
@@ -678,6 +751,7 @@ function releaseOlder(): void {
  * reach of the view, so a long chat opens as fast as a short one.
  */
 export function reset(newItems: readonly TranscriptItem[]): void {
+	clearFound();
 	streamingReplies.clear();
 	transcript.replaceChildren();
 	elements.clear();

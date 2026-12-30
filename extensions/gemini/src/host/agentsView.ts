@@ -15,6 +15,7 @@ import { sweepVerifyScratch } from '../acp/verifyScratch';
 import { errorMessage } from '../acp/errors';
 import type { LessonAbout, LessonSignal } from '../acp/lessonStore';
 import type { LessonsData } from './lessonsData';
+import type { UniversalSearch } from './universalSearch';
 import type { ReviewDraft } from '../acp/reviewDraft';
 import { takenIn } from '../acp/take';
 import { forkCard } from '../acp/workCard';
@@ -218,6 +219,9 @@ export class AgentsView implements vscode.Disposable {
 	direct: ((request: { readonly system: string; readonly prompt: string }) => Promise<string | undefined>) | undefined;
 	/** Lessons: where what recurred in each repository is kept (lessonStore.ts). */
 	private readonly lessonsDir: string;
+	/** Where the agents' chats are saved (transcriptStore.ts), for the search popup. */
+	private readonly chatsDir: string;
+	private universalSearch: UniversalSearch | undefined;
 	private lessonsData: LessonsData | undefined;
 	private readonly onDidChangeLessonsEmitter = new vscode.EventEmitter<void>();
 	/** Something recurred, or a lesson was saved or turned down: Home's card is out of date. */
@@ -283,6 +287,7 @@ export class AgentsView implements vscode.Disposable {
 	) {
 		this.model = new AgentsModel(saved.snapshot);
 		this.lessonsDir = vscode.Uri.joinPath(context.globalStorageUri, 'lessons').fsPath;
+		this.chatsDir = vscode.Uri.joinPath(context.globalStorageUri, 'agents').fsPath;
 		setProjectStrings(() => this.features.onDemand().projectStrings(), () => this.features.onDemand().forkCardStrings());
 		this.persistence = new AgentPersistence(context, this.model, saved.store, this.live, {
 			log: message => this.service.writeLog(message),
@@ -1119,6 +1124,23 @@ export class AgentsView implements vscode.Disposable {
 	/** Shows the agent in its own tab, else the shared one, starting its session if it has none in this window. */
 	open(id: string): Promise<void> {
 		return this.tabs.open(id);
+	}
+
+	/** The search popup's rows and what they open (universalSearch.ts), loaded from dist/onDemand.js with the first search. */
+	get search(): UniversalSearch {
+		return this.universalSearch ??= new (extensionChunk<typeof import('../onDemand')>('onDemand')().UniversalSearch)(this.chatsDir, {
+			agents: () => this.model.agents.map(record => {
+				const folder = this.model.workspace(record.workspaceId)?.folder ?? '';
+				return { id: record.id, title: record.title, project: path.basename(folder) || folder, createdAt: record.createdAt, updatedAt: record.updatedAt };
+			}),
+			conversation: id => this.live.get(id)?.controller.conversation,
+			files: (query, limit) => this.workspaceFiles.search(query, limit),
+			openAgent: id => this.tabs.open(id),
+			openAt: async (id, match, terms) => {
+				await this.tabs.open(id);
+				this.live.get(id)?.controller.revealItem(match.itemId, match.fingerprint, terms);
+			},
+		});
 	}
 
 	/** Opens the agent's changes in the multi-diff editor, starting it to read them if needed. */

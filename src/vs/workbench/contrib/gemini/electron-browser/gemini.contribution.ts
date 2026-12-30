@@ -13,6 +13,7 @@ import './geminiSoft.css';
 import './geminiModes.js';
 import './geminiBrowser.js';
 import './geminiNewAgentDialog.js';
+import './geminiSearch.js';
 import './geminiAgentGroups.js';
 import './geminiMarkdownComments.js';
 import './geminiContextMenu.js';

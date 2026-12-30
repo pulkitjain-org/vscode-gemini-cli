@@ -49,7 +49,7 @@ import { onDebug } from './debugCardLoader';
 import { clearRunStates, setRunState, setRunView } from './runButtons';
 import { updateOutline } from './promptNav';
 import { setSideLinks } from './sideLinks';
-import { appended, applyItem, isNearBottom, reset, setFoldWork, setStall, settleScroll, takeRenderStats, updateWorking } from './transcript';
+import { appended, applyItem, isNearBottom, reset, revealItem, setFoldWork, setStall, settleScroll, takeRenderStats, updateWorking } from './transcript';
 import { showBreakdown, showContext, showQuota, toggleUsage, updateUsage } from './usage';
 import { state, strings, ui, vscode } from './view';
 
@@ -325,6 +325,9 @@ window.addEventListener('message', (event: MessageEvent<ToWebview>) => {
 			break;
 		case 'output':
 			showFullOutput(message.itemId, message.part, message.text);
+			break;
+		case 'reveal':
+			revealItem(message.itemId, message.fingerprint, message.terms);
 			break;
 		case 'focus':
 			// Not from under an open popup, such as Project settings or New thread.
