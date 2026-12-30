@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { execFileSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -115,6 +116,30 @@ describe('the worktrees Clean Up may offer', () => {
 		]);
 		const plan = await cleanupPlan({ globalStorage: path.join(root, 'global'), agents: new Set(records.map(each => each.id)), merged: new Set(), keepLogsDays: 90, now: new Date(), running: () => true, worktrees: candidates });
 		expect(plan.filter(item => item.area === 'worktrees').map(item => [item.agent, !!item.taken])).toEqual([['squashed', false], ['taken', true]]);
+	});
+
+	it.skipIf(process.platform === 'win32')('reads each copy\'s changes from git once', async () => {
+		const merged = await createWorktree(repo, 'gemini/merged', '', home);
+		await mergeBranch(repo, merged.branch);
+		const removed = await createWorktree(repo, 'gemini/removed', '', home);
+		const records = [record('merged', { worktree: merged, resolved: { kind: 'merged', at: 1 } })];
+		// A git that notes each `status` it is asked for, then runs the real one.
+		const bin = path.join(root, 'bin');
+		const log = path.join(root, 'status.log');
+		await fs.mkdir(bin);
+		await fs.writeFile(path.join(bin, 'git'), `#!/bin/sh\ncase "$1" in status) pwd >> '${log}';; esac\nexec '${execFileSync('which', ['git'], { encoding: 'utf8' }).trim()}' "$@"\n`, { mode: 0o755 });
+		const before = process.env.PATH;
+		process.env.PATH = `${bin}${path.delimiter}${before}`;
+		try {
+			const candidates = await cleanupWorktrees({ records, repositoryOf: async () => repo, running: () => false, reviewing: () => false }, home);
+			const asked = (await fs.readFile(log, 'utf8')).trim().split('\n').map(folder => path.basename(folder)).sort();
+			expect({ listed: candidates.map(each => [each.kind, !!each.seen]), asked }).toEqual({
+				listed: [['merged', true], ['removed', true]],
+				asked: [path.basename(merged.folder), path.basename(removed.folder)].sort(),
+			});
+		} finally {
+			process.env.PATH = before;
+		}
 	});
 
 	it('offers merged threads\', ended reviews\' and removed agents\' worktrees only when nothing would be lost', async () => {

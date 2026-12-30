@@ -68,7 +68,10 @@ jobs:
       - name: Accessibility and Lighthouse
         # Nothing goes live with an axe violation or a Lighthouse score under its floor (gemini/site/check-*.mts).
         run: |
-          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/site-checks" axe-core@4.10.3 playwright-core@1.49.1 lighthouse@12.6.1
+          # The tools and everything they depend on are pinned by gemini/site/checks/package-lock.json.
+          mkdir -p "$RUNNER_TEMP/site-checks"
+          cp gemini/site/checks/package.json gemini/site/checks/package-lock.json "$RUNNER_TEMP/site-checks/"
+          npm ci --no-audit --no-fund --prefix "$RUNNER_TEMP/site-checks"
           export NODE_PATH="$RUNNER_TEMP/site-checks/node_modules"
           export CHROME_PATH="$(which google-chrome || which chromium-browser)"
           node gemini/site/check-a11y.mts "$RUNNER_TEMP/site"

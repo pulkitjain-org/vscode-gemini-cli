@@ -44,6 +44,8 @@ let panel: HTMLElement | undefined;
 let input: HTMLTextAreaElement;
 let body: HTMLElement;
 let actions: HTMLElement;
+/** The shown answer's element, which alone is drawn again while the answer streams. */
+let answer: HTMLElement | undefined;
 let position: HTMLElement;
 /** Every answer this chat got on the side, oldest first, and the one shown. */
 const shown: Shown[] = [];
@@ -100,7 +102,10 @@ export function onSide(message: SideMessage, from: SideHost): void {
 	}
 }
 
-/** Draws now, or for a streamed chunk at most every `streamEveryMs`; the answer's end is drawn at once and announced once (`onSide`). */
+/**
+ * Draws now, or for a streamed chunk at most every `streamEveryMs`; the answer's end is drawn at once and announced once (`onSide`).
+ * A streamed chunk draws only the answer: Stop stays the button it was, so a click on it lands and it keeps the keyboard's focus.
+ */
 function scheduleDraw(streaming: boolean): void {
 	if (!streaming) {
 		clearTimeout(drawTimer);
@@ -113,7 +118,7 @@ function scheduleDraw(streaming: boolean): void {
 		drawTimer = setTimeout(() => {
 			drawTimer = undefined;
 			drawnAt = Date.now();
-			draw();
+			drawAnswer();
 		}, Math.max(0, streamEveryMs - (Date.now() - drawnAt)));
 	}
 }
@@ -165,12 +170,16 @@ function build(): void {
 		}
 	});
 	input.addEventListener('keydown', event => {
-		if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+		if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
 			event.preventDefault();
 			form.requestSubmit();
 		}
 	});
 	panel.addEventListener('keydown', event => {
+		if (event.isComposing || event.keyCode === 229) {
+			// The key belongs to the text being composed, as for Chinese, Japanese and Korean: Escape there cancels the composition, not the panel.
+			return;
+		}
 		if (event.key === 'Escape') {
 			event.preventDefault();
 			event.stopPropagation();
@@ -197,26 +206,22 @@ function step(by: number): void {
 function draw(): void {
 	const text = host.strings;
 	const entry = shown[at];
+	// The buttons are drawn again: focus on one of them moves to the first of the new ones, or to the question box.
+	const focused = actions.contains(document.activeElement);
 	position.textContent = shown.length > 1 ? `${at + 1}/${shown.length}` : '';
 	body.replaceChildren();
 	actions.replaceChildren();
+	answer = undefined;
 	if (!entry) {
 		body.append(el('p', 'side-chat-empty', text.empty));
 		return;
 	}
-	body.append(el('div', 'side-chat-question', entry.question));
-	const answer = el('div', `side-chat-answer markdown${entry.state === 'error' ? ' side-chat-error' : ''}`);
-	if (entry.text) {
-		answer.append(...entry.state === 'error' ? [document.createTextNode(entry.text)] : host.renderMarkdown(entry.text));
-	} else {
-		answer.append(el('span', 'side-chat-thinking', text.answering));
-	}
-	body.append(answer);
+	answer = el('div');
+	body.append(el('div', 'side-chat-question', entry.question), answer);
+	drawAnswer();
 	if (entry.state === 'asking') {
 		actions.append(button('secondary', text.stop, () => host.post({ type: 'sideCancel' })));
-		return;
-	}
-	if (entry.state === 'done') {
+	} else if (entry.state === 'done') {
 		const exchange: SideExchange = { question: entry.question, answer: entry.text };
 		actions.append(
 			button('primary', text.sendToAgent, () => {
@@ -234,6 +239,23 @@ function draw(): void {
 			}, text.openPageTip));
 		}
 	}
+	if (focused) {
+		(actions.querySelector('button') ?? input).focus();
+	}
+}
+
+/** The shown answer as it is now, or Answering before its first words. */
+function drawAnswer(): void {
+	const entry = shown[at];
+	if (!answer || !entry) {
+		return;
+	}
+	answer.className = `side-chat-answer markdown${entry.state === 'error' ? ' side-chat-error' : ''}`;
+	if (entry.text) {
+		answer.replaceChildren(...entry.state === 'error' ? [document.createTextNode(entry.text)] : host.renderMarkdown(entry.text));
+	} else {
+		answer.replaceChildren(el('span', 'side-chat-thinking', host.strings.answering));
+	}
 }
 
 function closePanel(): void {
@@ -242,6 +264,11 @@ function closePanel(): void {
 	}
 	clearTimeout(drawTimer);
 	drawTimer = undefined;
+	// Focus in the panel would be left on nothing: it goes to the message box under it.
+	const focused = !!panel?.contains(document.activeElement);
 	panel?.remove();
 	panel = undefined;
+	if (focused) {
+		host.composer.querySelector('textarea')?.focus();
+	}
 }

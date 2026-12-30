@@ -173,7 +173,9 @@ export class ConfluenceFeature implements ConfluenceTools, vscode.Disposable {
 			return fail(failed ? errorText(failed.reason) : 'No Confluence site answered.');
 		}
 		const lines = found.flatMap(({ account, pages }) => pages.map(page => `- ${page.title}${page.space ? ` (${page.space}${accounts.length > 1 ? `, ${account.name}` : ''})` : ''} ${page.url}${page.excerpt ? `\n  ${clip(page.excerpt.replace(/\s+/g, ' '), 300)}` : ''}`));
-		return ok(lines.length ? external('confluence', 'search', lines.join('\n')) : 'No pages match.');
+		// As Jira's search does: a site that failed is named, so the list isn't taken as complete.
+		const notes = results.flatMap((r, i) => r.status === 'rejected' ? [`Couldn't search ${accounts[i].name} (${hostOf(accounts[i].site)}): ${errorText(r.reason)}`] : []);
+		return ok([lines.length ? external('confluence', 'search', lines.join('\n')) : 'No pages match.', ...notes].join('\n'));
 	}
 
 	private async getPage(link: string): Promise<TeamToolResult> {

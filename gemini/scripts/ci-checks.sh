@@ -8,7 +8,8 @@
 #                    bundles, hygiene of the generated webview files, the unit
 #                    tests (size budgets included), and the site's build and
 #                    SEO check when gemini/site changed
-#   Compile & hygiene  `pnpm run compile`, and hygiene of the changed files,
+#   Compile & hygiene  `pnpm run compile`, the fork's tests in upstream code
+#                    (src/vs), and hygiene of the changed files,
 #                    only when a file outside extensions/gemini, gemini, the
 #                    Gemini workflows and top-level Markdown changed, since
 #                    those are the only files they add
@@ -132,8 +133,8 @@ if [ "$full" = 1 ] && touches '^(gemini/scripts/upstream-series\.sh|\.github/wor
 	step 'The upstream move, rehearsed on the pinned tag' gemini/scripts/upstream-series.sh rehearse
 fi
 
-if touches '^build/lib/(nodeCompileCache\.ts|test/geminiNodeCompileCacheTag\.test\.ts)$'; then
-	step "The fork's tests of its build script edits" node --test build/lib/test/geminiNodeCompileCacheTag.test.ts
+if touches '^(build/lib/(nodeCompileCache\.ts|test/gemini[A-Za-z]*\.test\.ts)|extensions/git/src/geminiAgentCopies\.ts)$'; then
+	step "The fork's tests of its build script edits" node --test build/lib/test/geminiNodeCompileCacheTag.test.ts build/lib/test/geminiGitAgentCopies.test.ts
 fi
 
 # The scripts' project (extensions/gemini/tsconfig.scripts.json) reads the site's and gemini/scripts' .mts files too.
@@ -174,6 +175,13 @@ fork_files=$(files pattern fork)
 if printf '%s\n' "$changed" | grep -vE "$fork_files" > /dev/null; then
 	if [ "$full" = 1 ]; then
 		step 'Compile' pnpm run compile
+		# The fork's tests beside upstream's, as CI's Compile & hygiene job runs them: each --run loads one compiled test from out/.
+		upstream_tests=$(gemini/scripts/upstream-series.sh tests)
+		runs=()
+		for test in $upstream_tests; do runs+=(--run "$test"); done
+		if [ ${#runs[@]} -gt 0 ]; then
+			VSCODE_SKIP_PRELAUNCH=1 step "The fork's tests in upstream code" ./scripts/test.sh "${runs[@]}"
+		fi
 	fi
 	# CI runs `pnpm run hygiene` on a clean checkout. Locally that globs ignored
 	# files too (the bundled CLI in extensions/gemini/cli, build output), so check

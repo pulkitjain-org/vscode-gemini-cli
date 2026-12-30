@@ -39,6 +39,13 @@ describe('a folder in use by another window', () => {
 		expect(await busyElsewhere(folder, home, 200, alive)).toBe(false);
 	});
 
+	it('leaves no mark when a turn ends at once', async () => {
+		const folder = path.join(home, 'copy');
+		// Neither is waited for, as the agent's activity listener calls them.
+		await Promise.all([markBusy(folder, home, 100), clearBusy(folder, home, 100)]);
+		expect(await busyElsewhere(folder, home, 200, alive)).toBe(false);
+	});
+
 	it('covers a worktree inside a marked thread folder, and a thread folder around a marked worktree', async () => {
 		const thread = path.join(home, 'threads', 'one');
 		await markBusy(thread, home, 100);

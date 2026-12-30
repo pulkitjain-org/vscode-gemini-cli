@@ -1,0 +1,2 @@
+# The root .gitignore leaves every package-lock.json out; this one pins the site checks' tools and is committed.
+!package-lock.json

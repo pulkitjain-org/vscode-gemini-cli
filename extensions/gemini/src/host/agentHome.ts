@@ -429,7 +429,8 @@ export class AgentHome implements vscode.Disposable {
 	 * again when it differs.
 	 */
 	private dayTokens(): DailyTokens | undefined {
-		if (!this.readingTokens && Date.now() - this.tokensAt > tokensMaxAgeMs) {
+		// Not while the agent process starts: the first reading opens every chat file of the day, and the user is waiting for the agent.
+		if (!this.readingTokens && Date.now() - this.tokensAt > tokensMaxAgeMs && this.options?.startup?.().agent !== 'starting') {
 			this.readingTokens = true;
 			void this.tokenReader.read().then(tokens => {
 				const changed = JSON.stringify(tokens) !== JSON.stringify(this.tokens);

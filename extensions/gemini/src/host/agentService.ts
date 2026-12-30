@@ -3,6 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { createHash } from 'node:crypto';
+import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { isModeAllowed, takesAway } from '../acp/toolPolicy';
@@ -10,6 +12,7 @@ import { AgentClient, AgentClientState, WaitAbortedError } from '../acp/agentCli
 import { AgentCommand, includeDirectoryArgs } from '../acp/agentProcess';
 import { AgentRuntime, AgentRuntimeState } from '../acp/agentRuntime';
 import { AgentError, AgentErrorInfo, errorMessage, parseCliRetry } from '../acp/errors';
+import { markCliInUse } from '../acp/cliInstall';
 import { patchCliBundle, type CliPatchMemo } from '../acp/cliPatches';
 import { provideRipgrep } from '../acp/cliRipgrep';
 import { appRipgrep } from '../acp/index/ripgrepPath';
@@ -26,7 +29,7 @@ import { AgentStatus, describeAgentStatus, describeRuntimeStatus } from '../acp/
 import { isTeamWriteToolCall } from '../acp/teamTools';
 import { background } from './background';
 import { agentErrorText } from './chatStatus';
-import { agentLaunchSettings, configSection, getAgentCommand, getApprovalPolicy, getCliResolution, getProjectSettings, getWorkspaceCwd, includedFolderPaths } from './configuration';
+import { agentLaunchSettings, configSection, getAgentCommand, getApprovalPolicy, getCliResolution, getManagedCliDir, getProjectSettings, getWorkspaceCwd, includedFolderPaths } from './configuration';
 import { sessionModel, sessionModelList } from './modelPreference';
 import { extensionChunk } from './lazyFeature';
 import { agentFileAccessPolicy, WorkspaceFileSystem } from './workspaceFileSystem';
@@ -75,6 +78,8 @@ export class AgentService implements vscode.Disposable {
 	/** Why the agent was not started at all; cleared on the next start. */
 	private blocked: AgentErrorInfo | undefined;
 	private _cli: CliResolution | undefined;
+	/** The managed CLI versions this window's processes were started with since the shared one last started. */
+	private readonly managedInUse = new Set<string>();
 	/** The agent version last warned about, so a restart does not warn again. */
 	private warnedVersion: string | undefined;
 	/** The missing pinned version last offered for install. */
@@ -141,10 +146,30 @@ export class AgentService implements vscode.Disposable {
 					return typeof security === 'object' && security !== null && (security as { toolSandboxing?: unknown }).toolSandboxing === true;
 				},
 				sidecar: cwd => {
+					// Its own debug log, followed while it runs: its MCP servers fail without a word over ACP, as the shared process's do.
+					let diagnostics: McpDiagnostics | undefined;
+					const endLog = () => {
+						const ended = diagnostics;
+						diagnostics = undefined;
+						ended?.dispose();
+						// The log goes with the process, and its folder once no other window's log is in it.
+						void (ended && fs.rm(ended.file, { force: true }).then(() => fs.rmdir(path.dirname(ended.file))).catch(() => undefined));
+					};
 					// No restart of its own: a process that stops is ended by the runtime, and its chats reopen their sessions on a fresh one with the next prompt.
-					const sidecar = new AgentSidecar({ command: async () => getAgentCommand({ cli: this._cli ?? await this.resolveCli() }), cwd, restartDelaysMs: [] });
+					const sidecar = new AgentSidecar({
+						command: () => {
+							endLog();
+							diagnostics = this.mcpDiagnostics && this.follow(new McpDiagnostics(path.join(path.dirname(this.mcpDiagnostics.file), createHash('sha1').update(cwd).digest('hex').slice(0, 16), path.basename(this.mcpDiagnostics.file))));
+							return this.launchCommand(diagnostics, false);
+						},
+						cwd,
+						restartDelaysMs: [],
+					});
 					sidecar.onStderr(line => log.info(`[agent ${path.basename(cwd)}] ${line}`));
 					sidecar.onDidChangeState(state => {
+						if (state.kind === 'stopped') {
+							endLog();
+						}
 						if (state.kind === 'failed') {
 							log.warn(`The agent process for ${cwd} stopped (${state.reason}: ${state.message})`);
 							void vscode.window.showWarningMessage(vscode.l10n.t("The agent process for {0} stopped: {1}. Its chats reopen their sessions on a fresh process with the next prompt.", path.basename(cwd), state.message));
@@ -200,20 +225,7 @@ export class AgentService implements vscode.Disposable {
 			}),
 			this.sidecar.onStderr(line => log.info(`[agent] ${line}`)),
 			this.onDidChangeMcpProblemsEmitter,
-			...(this.mcpDiagnostics ? [
-				this.mcpDiagnostics,
-				this.mcpDiagnostics.onDidReport(problem => this.reportMcpProblem(problem)),
-				// Over ACP the CLI says nothing while it retries an API call; its debug log does.
-				this.mcpDiagnostics.onDidReadLines(lines => {
-					for (const line of lines) {
-						const retry = parseCliRetry(line);
-						if (retry) {
-							log.info(`The Gemini CLI is retrying an API call (attempt ${retry.attempt}${retry.status ? `, status ${retry.status}` : ''})`);
-							this.runtime.noteRetry(retry);
-						}
-					}
-				}),
-			] : []),
+			...(this.mcpDiagnostics ? [this.follow(this.mcpDiagnostics)] : []),
 			this.sidecar.onDidChangeState(state => {
 				const detail = state.kind === 'restarting' ? ` (attempt ${state.attempt} in ${state.delayMs}ms, exit code ${state.exitCode})`
 					: state.kind === 'failed' ? ` (${state.reason}: ${state.message})` : '';
@@ -311,6 +323,13 @@ export class AgentService implements vscode.Disposable {
 	/** Whether a prompt is running in any chat. */
 	get isBusy(): boolean {
 		return this.runtime.busy;
+	}
+
+	/** Resolves once the shared agent process running now has exited, as after a restart; at once when none runs. */
+	processExit(): Promise<void> {
+		const state = this.sidecar.state;
+		const running = state.kind === 'running' ? state.process : undefined;
+		return running && running.exitCode === null && running.signalCode === null ? new Promise(resolve => running.once('exit', () => resolve())) : Promise.resolve();
 	}
 
 	/** Restarts the agent now, or once the running prompts and CLI commands end (`AgentRuntime.idle`), so no turn is cut off. */
@@ -431,25 +450,48 @@ export class AgentService implements vscode.Disposable {
 		this.setupTerminal.show();
 	}
 
-	/** The agent's command, with its debug log pointed at a file GeminiCode reads, unless the user set one. */
+	/** The shared process's command. */
 	private async agentCommand(): Promise<AgentCommand> {
 		this.includedFolders = includeDirectoryArgs(includedFolderPaths()).join('\n');
-		// Everything the process reads once as it starts is in place before it is spawned: the trust file, the CLI
-		// with its patch, the policy files and the settings the command is built from, and an empty debug log. Each
-		// writes files of its own, so they are prepared together rather than one after the other.
-		const [, command, logReset] = await Promise.all([
-			this.trust.beforeLaunch(),
-			getAgentCommand({ cli: this.resolveCli() }),
-			this.mcpDiagnostics?.reset(),
-		]);
-		if (!this.mcpDiagnostics || command.env.GEMINI_DEBUG_LOG_FILE || !logReset) {
-			return command;
-		}
-		if (this._mcpProblems.length) {
+		const command = await this.launchCommand(this.mcpDiagnostics, true);
+		if (this.mcpDiagnostics && command.env.GEMINI_DEBUG_LOG_FILE === this.mcpDiagnostics.file && this._mcpProblems.length) {
 			this._mcpProblems = [];
 			this.onDidChangeMcpProblemsEmitter.fire();
 		}
-		return { ...command, env: { ...command.env, GEMINI_DEBUG_LOG_FILE: this.mcpDiagnostics.file } };
+		return command;
+	}
+
+	/**
+	 * The command of an agent process, the shared one or a folder's own, with
+	 * its debug log pointed at `diagnostics`' file unless the user set one.
+	 */
+	private async launchCommand(diagnostics: McpDiagnostics | undefined, shared: boolean): Promise<AgentCommand> {
+		// Everything the process reads once as it starts is in place before it is spawned: the trust file, the CLI
+		// with its patch, the policy files and the settings the command is built from, and an empty debug log. Each
+		// writes files of its own, so they are prepared together rather than one after the other. The CLI is picked
+		// anew for every start: the copy an earlier start ran may have been replaced since.
+		const [, command, logReset] = await Promise.all([
+			this.trust.beforeLaunch(),
+			getAgentCommand({ cli: this.resolveCli(shared) }),
+			diagnostics?.reset(),
+		]);
+		return !diagnostics || command.env.GEMINI_DEBUG_LOG_FILE || !logReset ? command : { ...command, env: { ...command.env, GEMINI_DEBUG_LOG_FILE: diagnostics.file } };
+	}
+
+	/** Reports what `diagnostics` reads in its process's debug log, until it is disposed. */
+	private follow(diagnostics: McpDiagnostics): McpDiagnostics {
+		diagnostics.onDidReport(problem => this.reportMcpProblem(problem));
+		// Over ACP the CLI says nothing while it retries an API call; its debug log does.
+		diagnostics.onDidReadLines(lines => {
+			for (const line of lines) {
+				const retry = parseCliRetry(line);
+				if (retry) {
+					this.log.info(`The Gemini CLI is retrying an API call (attempt ${retry.attempt}${retry.status ? `, status ${retry.status}` : ''})`);
+					this.runtime.noteRetry(retry);
+				}
+			}
+		});
+		return diagnostics;
 	}
 
 	/** The MCP problems the running agent process reported. */
@@ -489,9 +531,25 @@ export class AgentService implements vscode.Disposable {
 		vscode.Disposable.from(...this.disposables).dispose();
 	}
 
-	/** Picks the CLI for each process start; the sidecar asks again on every restart. */
-	private async resolveCli(): Promise<CliResolution> {
-		const cli = this._cli = await getCliResolution();
+	/**
+	 * Picks the CLI for each process start; the sidecar asks again on every
+	 * restart. The one the `shared` process starts with is the window's
+	 * (`cli`); a folder's own process starts later and may get a newer one.
+	 */
+	private async resolveCli(shared = true): Promise<CliResolution> {
+		const cli = await getCliResolution();
+		if (shared) {
+			this._cli = cli;
+			this.managedInUse.clear();
+		}
+		const managedDir = getManagedCliDir();
+		if (managedDir) {
+			if (cli.source === 'managed' && cli.version) {
+				this.managedInUse.add(cli.version);
+			}
+			// Before the process starts: another window's cleanup leaves the copies this window says it runs.
+			await markCliInUse(managedDir, [...this.managedInUse]);
+		}
 		const where = cli.source === 'setting' ? `the ${configSection}.cliPath setting`
 			: cli.source === 'managed' ? `GeminiCode's copy ${cli.version}`
 				: cli.source === 'bundled' ? `the copy bundled with GeminiCode, ${cli.version}` : 'PATH';

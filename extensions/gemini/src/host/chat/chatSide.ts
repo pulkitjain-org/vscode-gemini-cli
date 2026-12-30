@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import * as vscode from 'vscode';
 import type { ChatTranscript } from '../../acp/chatTranscript';
 import { errorMessage } from '../../acp/errors';
 import { type SideExchange, sideHistory } from '../../acp/sideChat';
@@ -35,6 +36,8 @@ export class ChatSide {
 
 	private readonly exchanges: SideExchange[] = [];
 	private running: AbortController | undefined;
+	/** The question being answered, for the panel to be told when it is stopped. */
+	private asking: { readonly id: number; readonly question: string } | undefined;
 	private nextId = 1;
 
 	constructor(
@@ -51,9 +54,15 @@ export class ChatSide {
 			case 'sideAsk':
 				void this.ask(message.question, message.readCode);
 				break;
-			case 'sideCancel':
+			case 'sideCancel': {
+				// Stop: the answer under way ends here, and the panel is told, or it went on showing "Answering" with Stop.
+				const asking = this.asking;
 				this.cancel();
+				if (asking) {
+					this.post({ type: 'side', ...asking, state: 'error', text: vscode.l10n.t("Stopped.") });
+				}
 				break;
+			}
 		}
 	}
 
@@ -94,6 +103,7 @@ export class ChatSide {
 		this.cancel();
 		const running = this.running = new AbortController();
 		const id = this.nextId++;
+		this.asking = { id, question };
 		this.post({ type: 'side', id, state: 'asked', question });
 		// The answer streams in as the text so far; posting each piece is cheap next to the model's pace.
 		const result = await this.answer(question, this.exchanges, readCode, running.signal, text => this.post({ type: 'side', id, state: 'text', text }));
@@ -101,6 +111,7 @@ export class ChatSide {
 			return;
 		}
 		this.running = undefined;
+		this.asking = undefined;
 		if (!result) {
 			return;
 		}
@@ -116,6 +127,7 @@ export class ChatSide {
 	cancel(): void {
 		this.running?.abort();
 		this.running = undefined;
+		this.asking = undefined;
 	}
 
 	dispose(): void {

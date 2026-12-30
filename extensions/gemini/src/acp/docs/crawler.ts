@@ -23,8 +23,13 @@
 // their length is.
 
 import { lookup as systemLookup, promises as dns } from 'node:dns';
-import * as http from 'node:http';
-import * as https from 'node:https';
+// `http` and `https` by these names, not `node:http` and `node:https`: the
+// editor gives extensions its own copies of the two under exactly these
+// names, with the proxy and the certificates of the user's settings and
+// system. The prefixed names load Node's own, and behind a proxy that must
+// be used every fetch would fail.
+import * as http from 'http';
+import * as https from 'https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
 import { pipeline, Readable } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
@@ -155,73 +160,94 @@ export async function crawl(options: CrawlOptions): Promise<CrawlResult> {
 	const maxDepth = options.maxDepth ?? 4;
 	const delayMs = options.delayMs ?? 250;
 
-	const worker = async () => {
-		while (queue.length && handled < options.maxPages && bytes < maxBytes && !options.signal?.aborted) {
-			const { url, depth } = queue.shift()!;
-			if (!robots.allowed(new URL(url).pathname)) {
-				blocked++;
-				continue;
+	const visit = async ({ url, depth }: { readonly url: string; readonly depth: number }) => {
+		if (!robots.allowed(new URL(url).pathname)) {
+			blocked++;
+			return;
+		}
+		handled++;
+		const validators = options.validators[url];
+		let fetchedPage: Fetched;
+		try {
+			fetchedPage = await request(options, reach, url, {
+				...validators?.etag ? { 'If-None-Match': validators.etag } : {},
+				...validators?.lastModified ? { 'If-Modified-Since': validators.lastModified } : {},
+			}, scope);
+		} catch (err) {
+			failed++;
+			firstError ??= `${url}: ${err instanceof Error ? err.message : String(err)}`;
+			return;
+		} finally {
+			if (delayMs) {
+				await new Promise(resolve => setTimeout(resolve, delayMs));
 			}
-			handled++;
-			const validators = options.validators[url];
-			let fetchedPage: Fetched;
-			try {
-				fetchedPage = await request(options, reach, url, {
-					...validators?.etag ? { 'If-None-Match': validators.etag } : {},
-					...validators?.lastModified ? { 'If-Modified-Since': validators.lastModified } : {},
-				}, scope);
-			} catch (err) {
-				failed++;
-				firstError ??= `${url}: ${err instanceof Error ? err.message : String(err)}`;
-				continue;
-			} finally {
-				if (delayMs) {
-					await new Promise(resolve => setTimeout(resolve, delayMs));
-				}
-			}
-			if (fetchedPage.kind === 'sign-in') {
-				failed++;
-				firstError ??= 'Sign-in needed: the page redirected to a sign-in form. Pages behind a sign-in aren\'t supported yet.';
-				continue;
-			}
-			if (fetchedPage.kind === 'outside') {
-				failed++;
-				firstError ??= `${url}: redirected to ${fetchedPage.to}, outside this source`;
-				continue;
-			}
-			const response = fetchedPage.response;
-			if (response.status === 304) {
-				unchangedCount++;
-				unchanged.push(url);
-				await flush(false);
-				continue;
-			}
-			if (!response.ok) {
-				failed++;
-				firstError ??= `${url}: HTTP ${response.status}`;
-				continue;
-			}
-			const type = pageType(response.headers.get('content-type'), url);
-			const length = Number(response.headers.get('content-length') ?? 0);
-			if (!type || length > maxPageBytes) {
-				await response.body?.cancel().catch(() => undefined);
-				continue;
-			}
-			const read = await readCapped(response, maxPageBytes).catch(() => undefined);
-			if (!read) {
-				continue;
-			}
-			const body = read.text;
-			bytes += read.bytes;
-			batched += read.bytes;
-			fetched++;
-			pages.push({ url, body, type, etag: response.headers.get('etag') ?? undefined, lastModified: response.headers.get('last-modified') ?? undefined });
-			if (mode === 'links' && type === 'html' && depth < maxDepth) {
-				for (const link of extractLinks(body, fetchedPage.url)) {
-					enqueue(link, depth + 1);
-				}
-			}
+		}
+		if (fetchedPage.kind === 'sign-in') {
+			failed++;
+			firstError ??= 'Sign-in needed: the page redirected to a sign-in form. Pages behind a sign-in aren\'t supported yet.';
+			return;
+		}
+		if (fetchedPage.kind === 'outside') {
+			failed++;
+			firstError ??= `${url}: redirected to ${fetchedPage.to}, outside this source`;
+			return;
+		}
+		const response = fetchedPage.response;
+		if (response.status === 304) {
+			unchangedCount++;
+			unchanged.push(url);
 			await flush(false);
+			return;
+		}
+		if (!response.ok) {
+			failed++;
+			firstError ??= `${url}: HTTP ${response.status}`;
+			return;
+		}
+		const type = pageType(response.headers.get('content-type'), url);
+		const length = Number(response.headers.get('content-length') ?? 0);
+		if (!type || length > maxPageBytes) {
+			await response.body?.cancel().catch(() => undefined);
+			return;
+		}
+		const read = await readCapped(response, maxPageBytes).catch(() => undefined);
+		if (!read) {
+			return;
+		}
+		const body = read.text;
+		bytes += read.bytes;
+		batched += read.bytes;
+		fetched++;
+		pages.push({ url, body, type, etag: response.headers.get('etag') ?? undefined, lastModified: response.headers.get('last-modified') ?? undefined });
+		if (mode === 'links' && type === 'html' && depth < maxDepth) {
+			for (const link of extractLinks(body, fetchedPage.url)) {
+				enqueue(link, depth + 1);
+			}
+		}
+		await flush(false);
+	};
+	// Pages being fetched now, and the workers waiting for one of them: a page in flight may add links to an empty queue.
+	// A worker that left on finding the queue empty left the rest of the crawl to the other, one request at a time: the
+	// second always did, since the first was still fetching the start page.
+	let visiting = 0;
+	const waiting: (() => void)[] = [];
+	const worker = async () => {
+		while (handled < options.maxPages && bytes < maxBytes && !options.signal?.aborted) {
+			const next = queue.shift();
+			if (!next) {
+				if (!visiting) {
+					break;
+				}
+				await new Promise<void>(resolve => waiting.push(resolve));
+				continue;
+			}
+			visiting++;
+			try {
+				await visit(next);
+			} finally {
+				visiting--;
+				waiting.splice(0).forEach(resume => resume());
+			}
 		}
 	};
 	await Promise.all(Array.from({ length: Math.max(1, options.concurrency ?? 2) }, worker));

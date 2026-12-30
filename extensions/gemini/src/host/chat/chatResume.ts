@@ -25,6 +25,8 @@ export class ChatResume {
 		private readonly transcript: ChatTranscript,
 		private readonly host: {
 			isBusy(): boolean;
+			/** Settles when the chat is no longer busy, or is disposed. */
+			untilNotBusy(): Promise<void>;
 			/** Sends the failed turn's prompt again, as the notice's Retry does. */
 			retry(): void;
 			fireActivity(): void;
@@ -52,7 +54,8 @@ export class ChatResume {
 		if (error.kind !== 'quota' || error.resetsAt !== undefined) {
 			return;
 		}
-		const reading = await this.options.usage?.()?.refresh().catch(() => undefined);
+		// Read anew: a reading from before the failure would not show the quota used up.
+		const reading = await this.options.usage?.()?.refresh(true).catch(() => undefined);
 		const resetsAt = reading?.kind === 'ok' ? resetFromQuota(error.model, reading.quota, Date.now()) : undefined;
 		if (resetsAt === undefined || this.failure?.id !== id) {
 			return;
@@ -90,12 +93,25 @@ export class ChatResume {
 	}
 
 	private resume(id: string): void {
-		this.noticeId = undefined;
-		// Only while the notice still stands as it did: a turn sent since, by anyone, took its buttons.
-		if (this.transcript.noticeOffering(id, 'cancelResume') && !this.host.isBusy()) {
-			this.transcript.setNoticeWaiting(id, undefined);
-			this.host.retry();
+		// Only while the notice still stands as it did: a turn sent since, by anyone, took its buttons and what it said it waits for.
+		if (!this.transcript.noticeOffering(id, 'cancelResume')) {
+			this.noticeId = undefined;
+			this.host.fireActivity();
+			return;
 		}
+		if (this.host.isBusy()) {
+			// Other work, such as Compact, has the chat: the message goes once it is done. The notice
+			// stays as it is meanwhile, so Cancel Resume still calls the wait off.
+			void this.host.untilNotBusy().then(() => {
+				if (this.noticeId === id) {
+					this.resume(id);
+				}
+			});
+			return;
+		}
+		this.noticeId = undefined;
+		this.transcript.setNoticeWaiting(id, undefined);
+		this.host.retry();
 		this.host.fireActivity();
 	}
 

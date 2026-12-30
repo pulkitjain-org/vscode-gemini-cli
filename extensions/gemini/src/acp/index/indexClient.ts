@@ -153,7 +153,13 @@ export class IndexClient {
 		});
 	}
 
-	/** An answer that never came: its caller fails now, and a process that does this a few times running is ended, so the crash path starts a fresh one. */
+	/**
+	 * An answer that never came: its caller fails now, and a process that does
+	 * this a few times running is ended, so the crash path starts a fresh one.
+	 * A process stuck in one long call never runs the handler that answers
+	 * SIGTERM, and every later request would wait out its limit on it: so
+	 * SIGKILL follows when it hasn't exited within the time a stop gets.
+	 */
 	private timedOut(child: ChildProcess, id: number, method: IndexerMethod, limit: number): void {
 		const pending = this.pending.get(id);
 		if (!pending) {
@@ -165,6 +171,9 @@ export class IndexClient {
 			this.options.log(`The indexer did not answer ${this.timeouts} requests; ending it so a fresh one takes over.`);
 			this.timeouts = 0;
 			child.kill();
+			const kill = setTimeout(() => child.kill('SIGKILL'), (this.options.stopGraceMs ?? defaultStopGraceMs) * 2);
+			kill.unref?.();
+			child.once('exit', () => clearTimeout(kill));
 		}
 	}
 

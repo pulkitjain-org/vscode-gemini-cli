@@ -263,23 +263,26 @@ const doubleEscapeMs = 500;
 const stopAgainMs = 1500;
 
 input.addEventListener('keydown', event => {
-	if (!event.isComposing && onPickerKey(event)) {
+	// A key that belongs to text being composed, as for Chinese, Japanese and Korean, is the input method's: Return there
+	// takes its suggestion and Escape cancels it. Some engines report the key that ends a composition only as key code 229.
+	const composing = event.isComposing || event.keyCode === 229;
+	if (!composing && onPickerKey(event)) {
 		event.preventDefault();
 		event.stopPropagation();
 		return;
 	}
-	if (!event.isComposing && onEnhanceKey(event)) {
+	if (!composing && onEnhanceKey(event)) {
 		event.preventDefault();
 		event.stopPropagation();
 		return;
 	}
-	if (!event.isComposing && event.key === 'Tab' && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey && state.busy && (input.value.trim() || state.attachments.length)) {
+	if (!composing && event.key === 'Tab' && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey && state.busy && (input.value.trim() || state.attachments.length)) {
 		// Tab queues the message for after this turn, as the CLI's own Tab does.
 		event.preventDefault();
 		submit('queue');
 		return;
 	}
-	if (event.key === 'Escape' && state.busy) {
+	if (event.key === 'Escape' && !composing && state.busy) {
 		// Esc twice stops, so an Esc meant for a menu or a pop-up doesn't stop the agent.
 		event.preventDefault();
 		if (armStop(stopAgainMs)) {
@@ -287,7 +290,7 @@ input.addEventListener('keydown', event => {
 		}
 		return;
 	}
-	if (event.key === 'Escape' && !event.isComposing && !input.value.trim()) {
+	if (event.key === 'Escape' && !composing && !input.value.trim()) {
 		// Esc twice in an empty box rewinds, as in the CLI.
 		const now = Date.now();
 		if (now - lastEscape < doubleEscapeMs) {
@@ -298,27 +301,27 @@ input.addEventListener('keydown', event => {
 		}
 		lastEscape = now;
 	}
-	if (!event.isComposing && isPreviewShortcut(event)) {
+	if (!composing && isPreviewShortcut(event)) {
 		event.preventDefault();
 		event.stopPropagation();
 		previewTabs.toggle();
 		return;
 	}
-	if (!event.isComposing && onMarkdownKey(event)) {
+	if (!composing && onMarkdownKey(event)) {
 		event.preventDefault();
 		event.stopPropagation();
 		return;
 	}
-	if (!event.isComposing && event.key === 'ArrowUp' && !input.value && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey && editLastQueued()) {
+	if (!composing && event.key === 'ArrowUp' && !input.value && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey && editLastQueued()) {
 		// Up in an empty box takes the last queued message back to edit, before earlier prompts.
 		event.preventDefault();
 		return;
 	}
-	if (!event.isComposing && recall(event)) {
+	if (!composing && recall(event)) {
 		event.preventDefault();
 		return;
 	}
-	const enter = event.isComposing ? undefined : enterAction(event, mac, state.cmdEnter);
+	const enter = composing ? undefined : enterAction(event, mac, state.cmdEnter);
 	if (enter === 'now' || enter === 'queue') {
 		event.preventDefault();
 		submit(enter);

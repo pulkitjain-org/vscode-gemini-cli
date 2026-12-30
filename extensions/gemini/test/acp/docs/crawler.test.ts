@@ -3,8 +3,10 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { readFileSync } from 'node:fs';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import * as path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { crawl, CrawlOptions, domainAllowed, isPrivateAddress, markdownLinks, pinnedFetch, parseRobots, readCapped, scopeOf } from '../../../src/acp/docs/crawler';
@@ -191,6 +193,41 @@ describe('crawl, to the address that was checked', () => {
 		const signal = AbortSignal.timeout(5000);
 		const packed = await pinnedFetch(`http://docs.invalid:${port}/guide/packed`, { headers: {}, redirect: 'manual', signal }, ['127.0.0.1']);
 		expect([packed.status, packed.headers.get('content-type'), await packed.text(), hosts]).toEqual([200, 'text/markdown', '# Packed', [`docs.invalid:${port}`]]);
+	});
+});
+
+describe('crawl, following links', () => {
+	// Every page answers after a pause, as a site does, and the most requests open at once are counted.
+	const pauseMs = 25;
+	const links = 12;
+	let open = 0;
+	let most = 0;
+	const server = http.createServer((req, res) => {
+		most = Math.max(most, ++open);
+		setTimeout(() => {
+			open--;
+			res.writeHead(req.url?.startsWith('/kb/') ? 200 : 404, { 'Content-Type': 'text/html' })
+				.end(req.url === '/kb/' ? Array.from({ length: links }, (_, i) => `<a href="/kb/p${i}">${i}</a>`).join('') : '<p>page</p>');
+		}, pauseMs);
+	});
+	let origin = '';
+	beforeAll(async () => {
+		await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+		origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+	});
+	afterAll(() => server.close());
+
+	it('fetches two pages at a time once the start page gave its links', async () => {
+		const result = await crawl({ url: `${origin}/kb/`, scope: 'prefix', maxPages: 50, validators: {}, fetch, delayMs: 0, onBatch: async () => undefined });
+		expect({ fetched: result.fetched, most }).toEqual({ fetched: links + 1, most: 2 });
+	});
+});
+
+describe('the docs fetcher\'s modules', () => {
+	it('loads http and https by the names the editor gives its proxy and certificates under', () => {
+		const source = readFileSync(path.join(__dirname, '../../../src/acp/docs/crawler.ts'), 'utf8');
+		const imported = [...source.matchAll(/(?:from|require\()\s*['"]([^'"]+)['"]/g)].map(match => match[1]).filter(name => /^(?:node:)?https?$/.test(name));
+		expect(imported).toEqual(['http', 'https']);
 	});
 });
 

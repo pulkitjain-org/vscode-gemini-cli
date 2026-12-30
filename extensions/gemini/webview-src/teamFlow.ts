@@ -391,7 +391,8 @@ function openMr(view: OpenMrView): ReturnType<typeof dialog> {
 	options.append(checkbox(strings.deleteBranch, view.deleteBranch, on => set('deleteBranch', on)), checkbox(strings.draft, view.draft, on => set('draft', on)));
 	d.body.append(options, people(view.reviewers, view.members, ids => act('reviewers', ids)));
 	const submit = button('primary', strings.openMr, () => act('submit'));
-	submit.disabled = !view.target;
+	// Not while the description is being written: the merge request would open without it.
+	submit.disabled = !view.target || view.generating;
 	d.foot.append(el('span', 'hint', format(strings.pushesAs, view.host, view.account)), el('span', 'grow'),
 		button('secondary', strings.cancel, () => act('close')), submit);
 	return d;

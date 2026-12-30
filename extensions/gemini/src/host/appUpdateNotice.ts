@@ -19,6 +19,8 @@ import { configSection, productInfo } from './configuration';
 const checkForAppUpdatesCommand = 'gemini.app.checkForUpdates';
 
 const lastCheckKey = 'gemini.app.lastUpdateCheck';
+/** The release last offered, so only a newer one is offered again. */
+const offeredKey = 'gemini.app.offeredVersion';
 /** When a window last started a background read, so windows that start together read once. */
 const claimKey = 'gemini.app.updateCheckClaim';
 const firstCheckDelay = 60 * 1000;
@@ -128,6 +130,11 @@ export class AppUpdateNotice implements vscode.Disposable {
 			}
 			return;
 		}
+		// The background check offers a release once: a window left open would otherwise say it again at every check.
+		if (!upToDate && this.globalState.get<string>(offeredKey) === offer.version) {
+			return;
+		}
+		await this.globalState.update(offeredKey, offer.version);
 		const download = vscode.l10n.t("Download");
 		const releaseNotes = vscode.l10n.t("Release Notes");
 		const choice = await vscode.window.showInformationMessage(

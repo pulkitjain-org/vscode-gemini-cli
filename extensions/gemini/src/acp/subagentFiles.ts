@@ -16,7 +16,7 @@
 
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
-import { isRecord, writeJsonAtomic } from './fsUtil';
+import { isRecord, KeyedQueue, writeJsonAtomic } from './fsUtil';
 
 /** The agents folder under a `.gemini` folder's parent: the user's home, or a project. */
 export function subagentsFolder(root: string): string {
@@ -70,12 +70,17 @@ export function isAcknowledged(record: Acknowledgements, root: string, agent: Ac
 	return record[path.resolve(root)]?.[agent.name] === agent.hash;
 }
 
-async function changeAcknowledgements(file: string, change: (record: Acknowledgements) => boolean): Promise<void> {
-	const record = await readAcknowledgements(file);
-	if (change(record)) {
-		// Two spaces and no final newline, as the CLI writes it.
-		await writeJsonAtomic(file, record, { indent: 2, newline: false });
-	}
+/** The changes to each record, one after another: two read together would each write back without the other's entry. */
+const changes = new KeyedQueue();
+
+function changeAcknowledgements(file: string, change: (record: Acknowledgements) => boolean): Promise<void> {
+	return changes.run(file, async () => {
+		const record = await readAcknowledgements(file);
+		if (change(record)) {
+			// Two spaces and no final newline, as the CLI writes it.
+			await writeJsonAtomic(file, record, { indent: 2, newline: false });
+		}
+	});
 }
 
 /** Records that the user approved `agent`'s file for `root`, as the CLI's own prompt does. */

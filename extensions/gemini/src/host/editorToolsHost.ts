@@ -4,9 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { promises as fs } from 'node:fs';
-import * as path from 'node:path';
 import * as vscode from 'vscode';
-import type { CodeCall, CodeDiagnostic, CodeLocation, CodeTarget, EditorBackend } from '../acp/editorTools';
+import { type CodeCall, type CodeDiagnostic, type CodeLocation, type CodeTarget, type EditorBackend, filesUnder } from '../acp/editorTools';
 import { changedSince, gitHead } from '../acp/index/gitChanges';
 
 /** How long a read waits for a language server; a cold one loading a large project answers later, and the index answers meanwhile. */
@@ -139,18 +138,9 @@ export class EditorToolsHost implements EditorBackend {
 	}
 }
 
-/**
- * The folder's files with uncommitted changes, under `folder` as it was given:
- * git names them from the repository's real path, which differs when the
- * folder was opened through a link (such as /tmp, which is /private/tmp).
- */
+/** The folder's files with uncommitted changes, under `folder` as it was given, which is how git's answer names them (`changedSince`). */
 async function changedFiles(folder: string): Promise<string[]> {
-	const changed = (await changedSince(folder, await gitHead(folder)))?.paths ?? [];
-	const real = await fs.realpath(folder).catch(() => folder);
-	return changed.flatMap(file => {
-		const relative = path.relative(real, file);
-		return relative && !relative.startsWith('..') && !path.isAbsolute(relative) ? [path.join(folder, relative)] : [];
-	});
+	return filesUnder(folder, (await changedSince(folder, await gitHead(folder)))?.paths ?? []);
 }
 
 /** The files TypeScript's language server checks. */

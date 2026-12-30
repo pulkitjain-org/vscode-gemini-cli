@@ -1041,6 +1041,8 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		const mr = { project, mr: String(iid) };
 		const refs = this.saved.refs;
 		const posted = new Set<string>();
+		// A reply that posted while its thread could not be resolved is posted: what failed is said with the result, each reason once.
+		const warnings = new Set<string>();
 		let comments = 0;
 		let replies = 0;
 		try {
@@ -1056,7 +1058,10 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 					}, repository);
 					comments++;
 				} else if (item.kind === 'reply') {
-					await this.deps.tools.write('gitlab_reply', { ...mr, discussion: item.discussion, text: item.text, resolve: item.resolve }, repository);
+					const made = await this.deps.tools.write('gitlab_reply', { ...mr, discussion: item.discussion, text: item.text, resolve: item.resolve }, repository);
+					if (made.warning) {
+						warnings.add(made.warning);
+					}
 					replies++;
 				} else {
 					await this.deps.tools.write('gitlab_resolve', { ...mr, discussion: item.discussion }, repository);
@@ -1077,17 +1082,18 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		}
 		const total = comments + replies;
 		const one = total === 1;
+		const withWarnings = (done: string) => warnings.size ? vscode.l10n.t("{0} {1}", done, [...warnings].join(' ')) : done;
 		if (this.author) {
 			// The author goes on with the threads that are left: the page and what is still drafted stay.
-			this.done = one ? vscode.l10n.t("Posted 1 reply to !{0}.", iid) : vscode.l10n.t("Posted {0} replies to !{1}.", total, iid);
+			this.done = withWarnings(one ? vscode.l10n.t("Posted 1 reply to !{0}.", iid) : vscode.l10n.t("Posted {0} replies to !{1}.", total, iid));
 			await this.readThreads();
 			this.deps.changed();
 			this.deps.posted();
 			return this.render();
 		}
-		this.done = mode === 'approve' ? (total ? (one ? vscode.l10n.t("Approved !{0} and posted 1 comment.", iid) : vscode.l10n.t("Approved !{0} and posted {1} comments.", iid, total)) : vscode.l10n.t("Approved !{0}.", iid))
+		this.done = withWarnings(mode === 'approve' ? (total ? (one ? vscode.l10n.t("Approved !{0} and posted 1 comment.", iid) : vscode.l10n.t("Approved !{0} and posted {1} comments.", iid, total)) : vscode.l10n.t("Approved !{0}.", iid))
 			: mode === 'request' ? (one ? vscode.l10n.t("Posted 1 comment and requested changes on !{0}.", iid) : vscode.l10n.t("Posted {0} comments and requested changes on !{1}.", total, iid))
-				: one ? vscode.l10n.t("Posted 1 comment to !{0}.", iid) : vscode.l10n.t("Posted {0} comments to !{1}.", total, iid);
+				: one ? vscode.l10n.t("Posted 1 comment to !{0}.", iid) : vscode.l10n.t("Posted {0} comments to !{1}.", total, iid));
 		// An approval is the review's last word, so its reviewer and checkout go with it; after comments alone, or a request for changes, a second round is likely and they are offered instead.
 		this.cleaned = mode === 'approve' && await this.deps.removeReviewerNow(this).catch(() => false);
 		this.offerRemove = !this.cleaned;

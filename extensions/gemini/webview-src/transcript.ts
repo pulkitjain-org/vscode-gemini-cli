@@ -16,7 +16,7 @@ import { updateActivity } from './activity';
 import { format, indexOfItem, isNearBottom as nearBottom, itemToReveal, termRanges, withAppended, type ItemOf } from './chatLogic';
 import { el } from './dom';
 import { render, renderEmpty, renderNotice, renderStall, setToolCallOpen, updateThought } from './items';
-import { renderStreamingReply, streamingReplies, updateStreamingReply } from './streamingReply';
+import { renderStreamingReply, setLateDraw, streamingReplies, updateStreamingReply } from './streamingReply';
 import { autoOpened, elements, expanded, foldOpen, runOpen, state, strings, thoughtTimes, ui } from './view';
 import { isSlot, VirtualBlocks } from './virtualBlocks';
 import { renderFoldHead, renderPinned, renderRunRow, type FoldState } from './work';
@@ -255,7 +255,8 @@ function addOrUpdate(item: TranscriptItem, live: boolean): boolean {
 			elements.get(item.id)?.querySelector<HTMLButtonElement>('button.primary')?.focus();
 		}
 	}
-	return item.kind === 'user';
+	// Only a prompt just sent: one updated in place, as by a reaction to it, leaves the view where the user reads.
+	return index === -1 && item.kind === 'user';
 }
 
 /** Questions already announced, so an update to one is not announced again. */
@@ -899,8 +900,16 @@ export function setTransientNotice(text: string): void {
 	setTimeout(() => notice.remove(), 6000);
 }
 
+// A long reply's tail drawn late grows the view outside any batch of updates: a view that was at the bottom stays there,
+// as after a batch, rather than being taken for one the user scrolled away from.
+setLateDraw(draw => {
+	const stick = isNearBottom();
+	draw();
+	settleScroll(stick);
+});
 scrollButton.addEventListener('click', () => {
-	transcript.scrollTo({ top: transcript.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+	// At once while a reply streams: a smooth scroll aims at the height there was at the click, and would stop short of what came since.
+	transcript.scrollTo({ top: transcript.scrollHeight, behavior: state.busy || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 	ui.input.focus();
 });
 transcript.addEventListener('scroll', onScroll, { passive: true });

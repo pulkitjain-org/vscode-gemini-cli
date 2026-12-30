@@ -215,6 +215,41 @@ describe('an agent\'s Side Chat page', () => {
 		await settle();
 	});
 
+	it('leaves the answer in flight when Earlier\'s list goes back to the thread it belongs to', async () => {
+		const running = await ask('Still going?');
+		await click('Earlier Side Chats');
+		(all('.sc-thread-open').find(node => node.getAttribute('aria-current') === 'true') as unknown as HTMLButtonElement).click();
+		await settle();
+		const back = { stopped: running.signal.aborted, pending: texts('.sc-question').at(-1), actions: texts('.sc-actions button').at(-1) };
+		running.answer({ answer: 'Yes.' });
+		await settle();
+		expect({ back, answered: texts('.sc-answer').at(-1) }).toEqual({ back: { stopped: false, pending: 'Still going?', actions: 'Stop' }, answered: 'Yes.' });
+	});
+
+	it('keeps the keyboard in the page after Stop, Try Again and Delete', async () => {
+		await ask('One more?');
+		button('Stop').focus();
+		await click('Stop');
+		const afterStop = document.activeElement === input() as unknown;
+		(await ask('And this?')).answer({ error: 'No answer' });
+		await settle();
+		button('Try Again').focus();
+		await click('Try Again');
+		const afterRetry = document.activeElement === input() as unknown;
+		await click('Stop');
+		await click('New Side Chat');
+		(await ask('A second thread?')).answer({ answer: 'Yes.' });
+		await settle();
+		await click('Earlier Side Chats');
+		const remove = all('.sc-thread')[1].querySelector('.icon-button') as unknown as HTMLButtonElement;
+		remove.focus();
+		remove.click();
+		await settle();
+		const rows = all('.sc-thread');
+		expect({ afterStop, afterRetry, rows: rows.length, afterDelete: document.activeElement === rows[0].querySelector('.icon-button') as unknown }).toEqual({ afterStop: true, afterRetry: true, rows: 1, afterDelete: true });
+		await click('Back to the Side Chat');
+	});
+
 	it('says to open the agent\'s chat when it is not running', async () => {
 		chatOpen = false;
 		const before = asked.length;

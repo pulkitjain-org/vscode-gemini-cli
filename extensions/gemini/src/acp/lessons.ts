@@ -46,7 +46,8 @@ export function lessonRequest(group: LessonGroup, rules: string): { readonly sys
 		`- ${signal.title}`,
 		signal.sub ? ` (${signal.sub})` : '',
 		signal.file && signal.file !== signal.title ? ` in ${signal.file}` : '',
-		signal.detail ? `: ${signal.detail.replace(/\s+/g, ' ')}` : '',
+		// What a command printed is read by its lines.
+		signal.detail ? signal.kind === 'check' ? `, which ended with:\n${signal.detail}` : `: ${signal.detail.replace(/\s+/g, ' ')}` : '',
 	].join('')).join('\n');
 	const prompt = [
 		external('agent', `lessons:${group.kind}`, evidence),

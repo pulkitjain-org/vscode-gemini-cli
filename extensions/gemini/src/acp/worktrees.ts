@@ -124,21 +124,33 @@ export function hardenedGitEnv(cwd: string, env: NodeJS.ProcessEnv = process.env
 }
 
 /**
+ * How long a git command that stays on this machine may take. Far longer than
+ * any does: it ends one held by a hook or a signing prompt that never
+ * returns, behind which every later command in the repository would wait.
+ */
+const localGitTimeoutMs = 10 * 60_000;
+
+/**
  * Runs git in `cwd`; rejects with its stderr. A command that talks to a
  * server (fetch, push...) is given up after `networkGitTimeoutMs`, runs ssh
  * in batch mode unless the user set their own, and fails in plain words for
  * the usual problems (no VPN, no sign-in); the raw stderr stays on the error.
+ * Any other is ended after `localGitTimeoutMs`, or `timeoutMs` for one known
+ * to take longer, and says so.
  */
-export async function git(cwd: string, args: readonly string[]): Promise<string> {
+export async function git(cwd: string, args: readonly string[], timeoutMs?: number): Promise<string> {
 	const network = networkCommands.includes(args[0]);
 	const ssh = network && !await ownSsh(cwd) ? { GIT_SSH_COMMAND: batchSsh } : {};
+	const timeout = timeoutMs ?? (network ? networkGitTimeoutMs : localGitTimeoutMs);
 	return new Promise((resolve, reject) => {
-		execFile('git', args, { cwd, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', ...ssh, ...hardenedGitEnv(cwd) }, ...network ? { timeout: networkGitTimeoutMs } : {} }, (err, stdout, stderr) => {
+		execFile('git', args, { cwd, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', ...ssh, ...hardenedGitEnv(cwd) }, timeout }, (err, stdout, stderr) => {
 			if (err) {
 				const raw = String(stderr);
 				const detail = (raw.trim() || err.message).split('\n').filter(line => !/^hint:/.test(line)).join('\n');
 				const problem = network ? (err.killed ? 'timeout' : gitNetworkProblem(raw)) : undefined;
-				reject(new GitError(problem ? gitNetworkMessage(problem) : detail, raw || detail, problem));
+				// Ended by the time limit, not by too much output, which also ends it. The error names the command alone, without its options or a commit's message.
+				const timedOut = !network && err.killed && err.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
+				reject(new GitError(problem ? gitNetworkMessage(problem) : timedOut ? `git ${args.find((arg, i) => !arg.startsWith('-') && args[i - 1] !== '-c')} timed out after ${timeout / 1000} s and was stopped. A hook or a signing prompt may be waiting for an answer.` : detail, raw || detail, problem));
 			} else {
 				resolve(String(stdout));
 			}
@@ -424,13 +436,21 @@ export interface WorktreeStatus {
 }
 
 /**
+ * Every uncommitted change in `folder` by name and state, as git lists them. It walks the whole
+ * tree, so one that needs it twice (Clean Up: the count, and what the copy holds) reads it once.
+ */
+export function copyStatus(folder: string): Promise<string> {
+	return git(folder, ['status', '--porcelain=v1', '-z', '--untracked-files=normal']);
+}
+
+/**
  * How many files in `folder` are changed and not committed, new files included. The one count behind
  * every "does this copy hold work" question: it never depends on the user's own git settings
  * (`status.showUntrackedFiles=no` hides new files from a plain `git status`, and a copy holding
  * only new files then read as empty).
  */
-export async function uncommittedCount(folder: string): Promise<number> {
-	const entries = (await git(folder, ['status', '--porcelain=v1', '-z', '--untracked-files=normal'])).split('\0');
+export async function uncommittedCount(folder: string, status: (folder: string) => Promise<string> = copyStatus): Promise<number> {
+	const entries = (await status(folder)).split('\0');
 	let count = 0;
 	for (let i = 0; i < entries.length; i++) {
 		if (!entries[i]) {
@@ -445,9 +465,9 @@ export async function uncommittedCount(folder: string): Promise<number> {
 	return count;
 }
 
-export async function worktreeStatus(worktree: AgentWorktree, into: string): Promise<WorktreeStatus> {
+export async function worktreeStatus(worktree: AgentWorktree, into: string, status?: (folder: string) => Promise<string>): Promise<WorktreeStatus> {
 	const [uncommitted, onBranch, elsewhere] = await Promise.all([
-		uncommittedCount(worktree.folder),
+		uncommittedCount(worktree.folder, status),
 		unmergedCommits(worktree.folder, worktree.branch, into),
 		offBranchCommits(worktree.folder, worktree.branch, into),
 	]);

@@ -435,7 +435,7 @@ export class AgentStarter {
 					// Other windows see the folder as in use while the turn runs: their Clean Up leaves it.
 					void (activity.busy ? markBusy(folder) : clearBusy(folder)).catch(() => undefined);
 					// A contained agent's git commands can write the repository's hooks and settings: noted now, put back when the turn ends.
-					void this.guardTurn(record.id, cwd, activity.busy);
+					void this.guardTurn(record.id, cwd, activity.busy).catch(err => host.service.writeLog(`Could not guard the repository of ${cwd} for the turn: ${err instanceof Error ? err.message : String(err)}`));
 					host.turnChanged(record.id);
 					// Verify: a new turn stops a run of the checks, and a turn that changed files may start one.
 					void host.features.verifyTurn(record.id, activity.busy).catch(err => host.service.writeLog(`Verify: ${err instanceof Error ? err.message : String(err)}`));

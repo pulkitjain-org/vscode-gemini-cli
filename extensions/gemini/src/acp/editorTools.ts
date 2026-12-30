@@ -106,6 +106,18 @@ export const editorToolsInstruction = '- code_type, code_diagnostics, code_calls
 /** The most references, calls or diagnostics a result lists. */
 const maxListed = 50;
 const maxFiles = 50;
+/** The most one of these tools' results says, in characters, as the index's own do (index/format.ts). */
+const maxResultChars = 8_000;
+/** The most of one source line or message a result shows: a minified file's line can be megabytes long. */
+const maxLineChars = 200;
+
+function cut(line: string): string {
+	return line.length > maxLineChars ? `${line.slice(0, maxLineChars)}\u2026` : line;
+}
+
+function capped(text: string): string {
+	return text.length > maxResultChars ? `${text.slice(0, maxResultChars)}\n\u2026` : text;
+}
 
 /** The last part of a dotted name: `checkout` in `CartService.checkout`. */
 export function baseName(symbol: string): string {
@@ -142,15 +154,15 @@ function relative(folder: string, file: string): string {
 export function formatExactReferences(folder: string, locations: readonly CodeLocation[]): string {
 	const inside = locations.filter(l => !relative(folder, l.file).startsWith('..'));
 	const shown = inside.slice(0, maxListed);
-	return [
+	return capped([
 		`References from the language server (exact: the same symbol, through imports and aliases${inside.length > shown.length ? `; showing ${shown.length} of ${inside.length}` : `; ${inside.length}`}):`,
-		...shown.map(l => `  ${relative(folder, l.file)}:${l.line}${l.text ? `  ${l.text.trim()}` : ''}`),
-	].join('\n');
+		...shown.map(l => `  ${relative(folder, l.file)}:${l.line}${l.text ? `  ${cut(l.text.trim())}` : ''}`),
+	].join('\n'));
 }
 
 export function formatHover(target: CodeTarget, folder: string, text: string | undefined): string {
 	return text?.trim()
-		? `${target.name} at ${relative(folder, target.file)}:${target.line}, from the language server:\n${text.trim()}`
+		? capped(`${target.name} at ${relative(folder, target.file)}:${target.line}, from the language server:\n${text.trim()}`)
 		: `The language server has nothing to say about ${target.name} at ${relative(folder, target.file)}:${target.line}. Check the line, or read the definition with find_symbol.`;
 }
 
@@ -163,10 +175,10 @@ export function formatDiagnostics(folder: string, files: number, diagnostics: re
 		return `No errors or warnings in ${files} ${files === 1 ? 'file' : 'files'}, from the language servers.`;
 	}
 	const shown = [...diagnostics].sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'error' ? -1 : 1)).slice(0, maxListed);
-	return [
+	return capped([
 		`${errors} ${errors === 1 ? 'error' : 'errors'} and ${diagnostics.length - errors} ${diagnostics.length - errors === 1 ? 'warning' : 'warnings'} in ${files} ${files === 1 ? 'file' : 'files'}${diagnostics.length > shown.length ? ` (showing ${shown.length})` : ''}:`,
-		...shown.map(d => `  ${d.severity} ${relative(folder, d.file)}:${d.line}  ${d.message.replace(/\s+/g, ' ').trim()}${d.source ? ` (${d.source})` : ''}`),
-	].join('\n');
+		...shown.map(d => `  ${d.severity} ${relative(folder, d.file)}:${d.line}  ${cut(d.message.replace(/\s+/g, ' ').trim())}${d.source ? ` (${d.source})` : ''}`),
+	].join('\n'));
 }
 
 export function formatCalls(target: CodeTarget, folder: string, direction: 'incoming' | 'outgoing', calls: readonly CodeCall[]): string {
@@ -175,10 +187,10 @@ export function formatCalls(target: CodeTarget, folder: string, direction: 'inco
 		return direction === 'incoming' ? `Nothing calls ${where}, as far as the language server knows.` : `${where} calls nothing the language server resolves.`;
 	}
 	const shown = calls.slice(0, maxListed);
-	return [
+	return capped([
 		direction === 'incoming' ? `Callers of ${where}${calls.length > shown.length ? `, ${shown.length} of ${calls.length}` : ''}:` : `${where} calls${calls.length > shown.length ? `, ${shown.length} of ${calls.length}` : ''}:`,
-		...shown.map(call => `  ${call.name} · ${relative(folder, call.file)}:${call.line}`),
-	].join('\n');
+		...shown.map(call => `  ${cut(call.name)} · ${relative(folder, call.file)}:${call.line}`),
+	].join('\n'));
 }
 
 /**
@@ -200,6 +212,19 @@ export function errorsNotice(folder: string, diagnostics: readonly CodeDiagnosti
 
 /** The note when no language server answered, so the agent knows the index answered alone. */
 export const noLanguageServer = 'No language server answered for this file (none for its language, or still loading), so this comes from the index alone.';
+
+/**
+ * Those of `files` under `folder`, compared as they are written: git's
+ * changed files are named under the folder as it was opened, so neither side
+ * has its links resolved. Through a link (such as /tmp, which is
+ * /private/tmp) the real path is another, and nothing would be under it.
+ */
+export function filesUnder(folder: string, files: readonly string[]): string[] {
+	return files.filter(file => {
+		const inside = path.relative(folder, file);
+		return !!inside && !inside.startsWith('..') && !path.isAbsolute(inside);
+	});
+}
 
 /** The files a diagnostics call names, inside `folder`, at most {@link maxFiles}. */
 export function diagnosticFiles(folder: string, paths: unknown): string[] | undefined {

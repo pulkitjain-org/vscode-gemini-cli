@@ -63,6 +63,8 @@ const short = (title: string) => title.length > detailTitleLength ? `${title.sli
 export class UniversalSearch {
 
 	private readonly chats: ChatSearch;
+	/** Counts the searches: the popup asks again with each key and drops the answers a later one overtook. */
+	private asked = 0;
 
 	constructor(directory: string, private readonly host: UniversalSearchHost) {
 		this.chats = new ChatSearch(directory);
@@ -72,8 +74,9 @@ export class UniversalSearch {
 		const agents = this.host.agents();
 		const byId = new Map(agents.map(agent => [agent.id, agent]));
 		const now = Date.now();
+		const asked = ++this.asked;
 		const [found, files] = await Promise.all([
-			this.chats.search(agents.map(agent => agent.id), query, agent => this.host.conversation(agent)),
+			this.chats.search(agents.map(agent => agent.id), query, agent => this.host.conversation(agent), () => asked === this.asked),
 			query.trim() ? this.host.files(query.trim(), shownFiles + 1).catch(() => []) : [],
 		]);
 		const named = matchAgents(agents, query);

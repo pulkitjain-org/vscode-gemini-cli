@@ -133,6 +133,14 @@ describe('subagents', () => {
 		});
 	});
 
+	it('keeps every approval when several are recorded together', async () => {
+		const file = acknowledgementsFile(path.join(dir, '.gemini'));
+		const project = path.join(dir, 'shop');
+		await write(file, JSON.stringify({ [project]: { a: 'h1' } }));
+		await Promise.all(['one', 'two', 'three'].map(name => carryAcknowledgements(file, project, path.join(dir, 'worktrees', name))));
+		expect(Object.keys(await readAcknowledgements(file)).map(root => path.basename(root)).sort()).toEqual(['one', 'shop', 'three', 'two']);
+	});
+
 	it('leaves the record alone when there is nothing to change', async () => {
 		const file = acknowledgementsFile(path.join(dir, '.gemini'));
 		await carryAcknowledgements(file, path.join(dir, 'shop'), path.join(dir, 'tree'));

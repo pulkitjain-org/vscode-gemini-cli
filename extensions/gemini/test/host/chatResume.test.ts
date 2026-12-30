@@ -19,8 +19,12 @@ function chat(resetsIn: number | undefined, quota?: readonly { model: string; us
 	const error = turnErrorNotice({ kind: 'quota', message: 'quota', model: 'gemini-3-pro', ...resetsIn !== undefined ? { resetsAt: start + resetsIn } : {} }, start);
 	transcript.addNotice(error.text, 'error', error.actions);
 	const log: string[] = [];
-	const state = { busy: false };
-	const resume = new ChatResume(transcript, { isBusy: () => state.busy, retry: () => log.push(`retry at +${Date.now() - start}`), fireActivity: () => log.push('activity') },
+	const state = { busy: false, free: () => undefined as void };
+	const untilNotBusy = () => new Promise<void>(resolve => state.free = () => {
+		state.busy = false;
+		resolve();
+	});
+	const resume = new ChatResume(transcript, { isBusy: () => state.busy, untilNotBusy, retry: () => log.push(`retry at +${Date.now() - start}`), fireActivity: () => log.push('activity') },
 		{ usage: () => quota ? { refresh: async () => ({ kind: 'ok' as const, quota, at: start }) } as never : undefined });
 	const notice = () => transcript.items.flatMap(item => item.kind === 'notice' ? [{ actions: item.actions, note: item.note }] : [])[0];
 	const id = transcript.items[0].id;
@@ -86,20 +90,46 @@ describe('Resume at Reset', () => {
 		expect([c.notice(), c.resume.resumesAt, c.log]).toEqual([{ actions: ['resumeAtReset', 'retry', 'switchModel'], note: undefined }, undefined, ['activity', 'activity']]);
 	});
 
-	it('sends nothing when a turn started meanwhile, when the chat is busy at the reset, or after the chat is gone', () => {
+	it('sends nothing when a turn started meanwhile, or after the chat is gone', () => {
 		const moved = chat(hour);
 		moved.resume.start(moved.id);
 		// As a message the user sent themself: the next turn takes the notice's buttons.
 		moved.transcript.clearNoticeActions();
 		const noLongerWaits = moved.resume.resumesAt;
-		const busy = chat(hour);
-		busy.resume.start(busy.id);
-		busy.state.busy = true;
 		const gone = chat(hour);
 		gone.resume.start(gone.id);
 		gone.resume.dispose();
 		vi.advanceTimersByTime(6 * hour);
-		expect([noLongerWaits, moved.notice(), moved.log, busy.log, gone.log, vi.getTimerCount()]).toEqual([undefined, { actions: undefined, note: undefined }, ['activity'], ['activity', 'activity'], ['activity'], 0]);
+		expect([noLongerWaits, moved.notice(), moved.log, gone.log, vi.getTimerCount()]).toEqual([undefined, { actions: undefined, note: undefined }, ['activity'], ['activity'], 0]);
+	});
+
+	it('waits for a chat that is busy at the reset, such as one compacting, and sends once it is free; Cancel Resume still calls it off meanwhile', async () => {
+		const waiting = { actions: ['cancelResume', 'retry', 'switchModel'], note: 'Sends your message again at 10:00 AM, while this window stays open.' };
+		const offered = { actions: ['resumeAtReset', 'retry', 'switchModel'], note: undefined };
+		const busy = chat(hour);
+		busy.resume.start(busy.id);
+		busy.state.busy = true;
+		const cancelled = chat(hour);
+		cancelled.resume.start(cancelled.id);
+		cancelled.state.busy = true;
+		const moved = chat(hour);
+		moved.resume.start(moved.id);
+		moved.state.busy = true;
+		vi.advanceTimersByTime(2 * hour);
+		const atReset = [busy.notice(), [...busy.log]];
+		cancelled.resume.cancel(cancelled.id);
+		// The work that kept the chat busy was a turn of its own: it took the notice's buttons.
+		moved.transcript.clearNoticeActions();
+		busy.state.free();
+		cancelled.state.free();
+		moved.state.free();
+		await vi.advanceTimersByTimeAsync(0);
+		expect({ atReset, busy: [busy.notice(), busy.log], cancelled: [cancelled.notice(), cancelled.log], moved: [moved.notice(), moved.log] }).toEqual({
+			atReset: [waiting, ['activity']],
+			busy: [offered, ['activity', `retry at +${2 * hour}`, 'activity']],
+			cancelled: [offered, ['activity', 'activity']],
+			moved: [{ actions: undefined, note: undefined }, ['activity', 'activity']],
+		});
 	});
 
 	it('sends at once when the reset passed while the notice stood there', () => {

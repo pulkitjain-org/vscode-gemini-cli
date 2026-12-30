@@ -28,6 +28,8 @@ let renderMarkdown: ((text: string) => Node[]) | undefined;
 let pendingAnswer: HTMLElement | undefined;
 let pendingText = '';
 let drawTimer: ReturnType<typeof setTimeout> | undefined;
+/** The next draw shows the thread's end wherever it was scrolled to: another thread, or a question just asked. */
+let toEnd = true;
 
 const head = el('header', 'sc-head');
 const body = el('section', 'sc-body');
@@ -70,7 +72,7 @@ form.addEventListener('submit', event => {
 	}
 });
 input.addEventListener('keydown', event => {
-	if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+	if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
 		event.preventDefault();
 		form.requestSubmit();
 	}
@@ -128,17 +130,26 @@ function drawThread(shown: SideChatView): void {
 	body.append(pendingAnswer, actions);
 }
 
+/** Whether the thread is scrolled to its end, or near it: only then does a growing answer keep it there. */
+function atEnd(): boolean {
+	return body.scrollHeight - body.scrollTop - body.clientHeight < 40;
+}
+
 /** The answer so far, or Answering... before its first words. */
 function drawPending(): void {
 	if (!pendingAnswer) {
 		return;
 	}
+	// Someone reading further up stays there while the answer streams.
+	const follow = atEnd();
 	if (pendingText) {
 		pendingAnswer.replaceChildren(...markdown(pendingText));
 	} else {
 		pendingAnswer.replaceChildren(el('span', 'sc-thinking', strings.answering));
 	}
-	body.scrollTop = body.scrollHeight;
+	if (follow) {
+		body.scrollTop = body.scrollHeight;
+	}
 }
 
 function drawList(shown: SideChatView): void {
@@ -173,6 +184,13 @@ function draw(): void {
 	clearTimeout(drawTimer);
 	drawTimer = undefined;
 	pendingAnswer = undefined;
+	// Every button under the heading is drawn again: the one with focus, if any, is found again by its place.
+	const active = document.activeElement;
+	const focused = active instanceof HTMLElement && body.contains(active) ? { index: [...body.querySelectorAll('button')].indexOf(active as HTMLButtonElement), label: active.textContent, listing: body.classList.contains('listing') } : undefined;
+	// A thread read further up stays where it is when an answer ends or another view of it comes.
+	const follow = toEnd || body.classList.contains('listing') || atEnd();
+	const top = body.scrollTop;
+	toEnd = false;
 	body.replaceChildren();
 	body.classList.toggle('listing', listing);
 	earlier.setAttribute('aria-pressed', String(listing));
@@ -185,7 +203,14 @@ function draw(): void {
 		drawList(view);
 	} else {
 		drawThread(view);
-		body.scrollTop = body.scrollHeight;
+		body.scrollTop = follow ? body.scrollHeight : top;
+	}
+	if (focused) {
+		const buttons = [...body.querySelectorAll('button')];
+		// In Earlier's list, the row that took a deleted one's place, or the last; in the thread, the same button if it
+		// is still there. Otherwise the question box (Stop and Try Again are gone once pressed), or Back from an emptied list.
+		const next = listing && focused.listing ? buttons[Math.min(focused.index, buttons.length - 1)] : buttons[focused.index]?.textContent === focused.label && !focused.listing ? buttons[focused.index] : undefined;
+		(next ?? (listing ? earlier : input)).focus();
 	}
 }
 
@@ -210,6 +235,9 @@ start(message => {
 			// A question asked or answered meanwhile (one handed over from /btw's panel) shows in its thread, not behind the list.
 			if (message.view.pending || view && message.view.current === view.current && message.view.exchanges.length > view.exchanges.length) {
 				listing = false;
+			}
+			if (!view || message.view.current !== view.current || (message.view.pending && !view.pending)) {
+				toEnd = true;
 			}
 			view = message.view;
 			draw();

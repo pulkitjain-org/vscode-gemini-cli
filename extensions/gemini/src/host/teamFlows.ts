@@ -58,6 +58,8 @@ interface ChecksPlace {
 /** Where Open Merge Request keeps the targets the user chose, by project, and how many. */
 const recentTargetsKey = 'gemini.team.recentTargets';
 const maxRecentTargets = 5;
+/** How long Open Merge Request waits for its description to be written before the box is the user's again. */
+const descriptionDraftMs = 30_000;
 
 /** Where an agent works and the GitLab project and branch there. */
 interface GitPlace {
@@ -401,6 +403,8 @@ export class TeamFlows implements vscode.Disposable {
 		let mrInfo: { iid: number; url: string; target: string } | undefined;
 		/** The steps of this flow that went through, so pressing again after a failure doesn't repeat them: a move, a time log. */
 		const finished = new Map<string, string>();
+		/** Counts the comment drafts asked for: one that arrives after another move was picked was written for that earlier move, and is dropped. */
+		let drafts = 0;
 		const flow: TeamFlowPanel<MoveTicketView> = new (this.pages().TeamFlowPanel<MoveTicketView>)(this.extensionUri, mode === 'log' ? vscode.l10n.t("Log Time on {0}", ticket) : vscode.l10n.t("Move {0}", ticket), 'jira', vscode.l10n.t("Reading {0}...", ticket), async (action, value) => {
 			const view = flow.view;
 			if (!view) {
@@ -414,9 +418,13 @@ export class TeamFlows implements vscode.Disposable {
 					}
 					flow.update({ selected: transition.id, comment: flow.field('comment', view.comment) });
 					if (!flow.fields.has('commentEdited')) {
+						const draft = ++drafts;
 						flow.update({ generating: true });
 						const text = await this.draft(jiraCommentRequest({ key: ticket, summary: view.summary, to: transition.to, ...mrInfo ? { mr: mrInfo } : {} }));
-						flow.update({ generating: false, ...text ? { comment: text, commentRev: view.commentRev + 1 } : {} });
+						if (draft !== drafts) {
+							return;
+						}
+						flow.update({ generating: false, ...text ? { comment: text, commentRev: (flow.view?.commentRev ?? view.commentRev) + 1 } : {} });
 						flow.fields.delete('comment');
 					}
 					return;
@@ -500,9 +508,12 @@ export class TeamFlows implements vscode.Disposable {
 				// Same as the user picking it: drafts the comment.
 				await (async () => {
 					const transition = views.find(t => t.id === selected)!;
+					const draft = ++drafts;
 					flow.update({ selected, generating: true });
 					const text = await this.draft(jiraCommentRequest({ key: ticket, summary: issue.summary, to: transition.to, ...mrInfo ? { mr: mrInfo } : {} }));
-					flow.update({ generating: false, ...text ? { comment: text, commentRev: 1 } : {} });
+					if (draft === drafts) {
+						flow.update({ generating: false, ...text ? { comment: text, commentRev: 1 } : {} });
+					}
 				})();
 			}
 		} catch (err) {
@@ -688,6 +699,10 @@ export class TeamFlows implements vscode.Disposable {
 			case 'openExisting':
 				return void openTeamLink(view.existing?.url ?? '');
 			case 'submit':
+				// The page disables Open meanwhile: the description being written would not be in the merge request.
+				if (view.generating) {
+					return;
+				}
 				this.keepTyped(flow);
 				return flow.busy(vscode.l10n.t("Pushing {0}...", gp.branch), async () => {
 					// Committing mid-turn would push half the agent's edits, and its own git commit would meet our index.lock.
@@ -766,17 +781,35 @@ export class TeamFlows implements vscode.Disposable {
 	private async generateDescription(flow: TeamFlowPanel<OpenMrView>, gp: GitPlace): Promise<void> {
 		const view = flow.view!;
 		flow.update({ generating: true });
-		await fetchBranches(gp.cwd, gp.remote, [view.target!]).catch(() => undefined);
-		const summary = await branchSummary(gp.cwd, `${gp.remote}/${view.target}`);
-		const jira = this.tools.connectors.jira;
-		const ticket = view.ticket && jira ? await jira.issue(view.ticket.key).catch(() => undefined) : undefined;
-		const text = await this.draft(mrDescriptionRequest({
-			title: flow.field('title', view.title), target: view.target!, ...summary,
-			...ticket ? { ticket: { key: ticket.key, summary: ticket.summary, description: ticket.description, url: ticket.url } } : {},
-		}));
-		const fallback = [view.ticket ? `Closes [${view.ticket.key}](${view.ticket.url})` : '', '### What changes', '', summary.commits || '-', '', '### How to test', '', '1. '].join('\n').trim();
+		const writing = (async () => {
+			await fetchBranches(gp.cwd, gp.remote, [view.target!]).catch(() => undefined);
+			const summary = await branchSummary(gp.cwd, `${gp.remote}/${view.target}`);
+			const jira = this.tools.connectors.jira;
+			const ticket = view.ticket && jira ? await jira.issue(view.ticket.key).catch(() => undefined) : undefined;
+			const text = await this.draft(mrDescriptionRequest({
+				title: flow.field('title', view.title), target: view.target!, ...summary,
+				...ticket ? { ticket: { key: ticket.key, summary: ticket.summary, description: ticket.description, url: ticket.url } } : {},
+			}));
+			return { text, commits: summary.commits };
+		})();
+		// A request that stalls would leave the box disabled for good: after a while it is the user's again, with the outline to fill in.
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		let written: { readonly text?: string; readonly commits?: string } | undefined;
+		try {
+			written = await Promise.race([writing, new Promise<undefined>(resolve => timer = setTimeout(() => resolve(undefined), descriptionDraftMs))]);
+		} catch (err) {
+			flow.update({ generating: false });
+			throw err;
+		} finally {
+			clearTimeout(timer);
+			writing.catch(() => undefined);
+		}
+		const fallback = [view.ticket ? `Closes [${view.ticket.key}](${view.ticket.url})` : '', '### What changes', '', written?.commits || '-', '', '### How to test', '', '1. '].join('\n').trim();
 		const current = flow.view!;
-		flow.update({ generating: false, description: text ?? fallback, descriptionRev: current.descriptionRev + 1, describedFor: undefined });
+		flow.update({ generating: false, description: written?.text ?? fallback, descriptionRev: current.descriptionRev + 1, describedFor: undefined });
+		if (!written) {
+			flow.fail(new Error(vscode.l10n.t("Gemini took too long to write the description. Write it yourself, or press Regenerate.")));
+		}
 		this.describedFor.set(flow, view.target!);
 		flow.fields.delete('description');
 	}

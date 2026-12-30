@@ -26,7 +26,7 @@ import { checksFolderName } from './checksBranch';
 import { samePath, writeFileAtomic } from './fsUtil';
 import { foldersTwoDown, type WorktreeCandidate } from './storageUsage';
 import { mergedCopyUntouched } from './take';
-import { allReviewsHome, allThreadsHome, type AgentWorktree, currentBranch, git, inBatches, isAgentFolder, isReviewCheckout, mainRepository, pathExists, uncommittedCount, worktreeStatus, type WorktreeStatus } from './worktrees';
+import { allReviewsHome, allThreadsHome, type AgentWorktree, copyStatus, currentBranch, git, inBatches, isAgentFolder, isReviewCheckout, mainRepository, pathExists, uncommittedCount, worktreeStatus, type WorktreeStatus } from './worktrees';
 
 /** How many agents' worktrees are asked of git at once. */
 const batchSize = 8;
@@ -45,8 +45,15 @@ export interface CleanupAgents {
 
 /** What Clean Up may offer of the agents' worktrees; `home` holds ~/.geminicode. */
 export async function cleanupWorktrees(agents: CleanupAgents, home: string = os.homedir()): Promise<WorktreeCandidate[]> {
+	// Each copy's changes are read from git once, for its count and for what it holds (`copyMark`): the read walks the whole tree.
+	const statuses = new Map<string, Promise<string>>();
+	const changes = (folder: string) => {
+		const read = statuses.get(folder) ?? copyStatus(folder);
+		statuses.set(folder, read);
+		return read;
+	};
 	// A count git couldn't give is no status at all: such a worktree is never offered.
-	const statusOf = (worktree: AgentWorktree, into: string | undefined) => into ? worktreeStatus(worktree, into).then(status => status.commits === undefined ? undefined : status, () => undefined) : Promise.resolve(undefined);
+	const statusOf = (worktree: AgentWorktree, into: string | undefined) => into ? worktreeStatus(worktree, into, changes).then(status => status.commits === undefined ? undefined : status, () => undefined) : Promise.resolve(undefined);
 	const ofRecord = async (record: AgentRecord): Promise<WorktreeCandidate[]> => {
 		const found: WorktreeCandidate[] = [];
 		const project = record.project;
@@ -76,7 +83,7 @@ export async function cleanupWorktrees(agents: CleanupAgents, home: string = os.
 			const repository = await agents.repositoryOf(record);
 			if (repository && await pathExists(record.worktree.folder)) {
 				// A review checkout is GeminiCode's own copy of the merge request: only uncommitted changes would be lost.
-				const uncommitted = await uncommittedCount(record.worktree.folder).catch(() => undefined);
+				const uncommitted = await uncommittedCount(record.worktree.folder, changes).catch(() => undefined);
 				found.push({ agent: record.id, kind: 'review', repository, worktree: record.worktree, status: uncommitted === undefined ? undefined : { uncommitted, commits: 0 } });
 			}
 		}
@@ -92,13 +99,13 @@ export async function cleanupWorktrees(agents: CleanupAgents, home: string = os.
 	const inThreads = (await Promise.all(threadFolders.map(subfolders))).flat();
 	// Run Checks on a Branch keeps its checkouts one folder further down, in <repository>/checks.
 	const checksFolders = (await Promise.all(leftOver.filter(folder => path.basename(folder) === checksFolderName).map(subfolders))).flat().filter(folder => !owned(folder));
-	for (const [i, each] of (await inBatches(checksFolders, batchSize, checksWorktree)).entries()) {
+	for (const [i, each] of (await inBatches(checksFolders, batchSize, folder => checksWorktree(folder, changes))).entries()) {
 		if (each) {
 			found.push({ agent: checksFolders[i], kind: 'checks', ...each });
 		}
 	}
 	const unknown = [...leftOver, ...inThreads].filter(folder => !owned(folder));
-	const removed = await inBatches(unknown, batchSize, removedWorktree);
+	const removed = await inBatches(unknown, batchSize, folder => removedWorktree(folder, changes));
 	for (const [i, each] of removed.entries()) {
 		if (each) {
 			found.push({ agent: unknown[i], kind: 'removed', ...each });
@@ -116,7 +123,7 @@ export async function cleanupWorktrees(agents: CleanupAgents, home: string = os.
 		if (candidate.kind === 'leftover') {
 			return candidate;
 		}
-		return await busyElsewhere(candidate.worktree.folder, home) ? undefined : { ...candidate, seen: await copyMark(candidate.worktree.folder) };
+		return await busyElsewhere(candidate.worktree.folder, home) ? undefined : { ...candidate, seen: await copyMark(candidate.worktree.folder, changes) };
 	});
 	return idle.filter((candidate): candidate is WorktreeCandidate => !!candidate);
 }
@@ -204,7 +211,7 @@ export async function retryLeftovers(file: string, owned: readonly string[], hom
  * what the checks wrote in it goes with it. One from before, on its branch,
  * counts what is uncommitted; the branch stays either way.
  */
-async function checksWorktree(folder: string): Promise<{ readonly repository: string; readonly worktree: AgentWorktree; readonly status: WorktreeStatus | undefined } | undefined> {
+async function checksWorktree(folder: string, changes: (folder: string) => Promise<string>): Promise<{ readonly repository: string; readonly worktree: AgentWorktree; readonly status: WorktreeStatus | undefined } | undefined> {
 	try {
 		const [top, repository] = await Promise.all([git(folder, ['rev-parse', '--show-toplevel']).then(out => out.trim()), mainRepository(folder)]);
 		if (!samePath(top, folder) || samePath(repository, folder)) {
@@ -212,7 +219,7 @@ async function checksWorktree(folder: string): Promise<{ readonly repository: st
 		}
 		const branch = await git(folder, ['symbolic-ref', '--quiet', '--short', 'HEAD']).then(out => out.trim(), () => '');
 		const status = branch
-			? await uncommittedCount(folder).then(uncommitted => ({ uncommitted, commits: 0 }), () => undefined)
+			? await uncommittedCount(folder, changes).then(uncommitted => ({ uncommitted, commits: 0 }), () => undefined)
 			// Detached at a commit some branch or remote has: nothing here is anyone's work.
 			: await git(folder, ['rev-list', '--count', 'HEAD', '--not', '--branches', '--remotes']).then(count => ({ uncommitted: 0, commits: Number(count.trim()) || 0 }), () => undefined);
 		return { repository, worktree: { folder, cwd: folder, branch, base: '' }, status };
@@ -226,7 +233,7 @@ async function checksWorktree(folder: string): Promise<{ readonly repository: st
  * undefined for a folder that isn't a linked worktree's top. Its commits
  * count as unmerged unless another branch or a remote has them.
  */
-async function removedWorktree(folder: string): Promise<{ readonly repository: string; readonly worktree: AgentWorktree; readonly status: WorktreeStatus | undefined } | undefined> {
+async function removedWorktree(folder: string, changes: (folder: string) => Promise<string>): Promise<{ readonly repository: string; readonly worktree: AgentWorktree; readonly status: WorktreeStatus | undefined } | undefined> {
 	try {
 		const [top, repository, branch] = await Promise.all([git(folder, ['rev-parse', '--show-toplevel']).then(out => out.trim()), mainRepository(folder), currentBranch(folder)]);
 		if (!samePath(top, folder) || samePath(repository, folder)) {
@@ -234,7 +241,7 @@ async function removedWorktree(folder: string): Promise<{ readonly repository: s
 		}
 		const worktree: AgentWorktree = { folder, cwd: folder, branch, base: '' };
 		const status = await Promise.all([
-			uncommittedCount(folder),
+			uncommittedCount(folder, changes),
 			// --exclude names a branch as --branches lists it, without refs/heads/; branch names can't hold glob characters.
 			git(folder, ['rev-list', '--count', 'HEAD', '--not', `--exclude=${branch}`, '--branches', '--remotes']),
 		]).then(([uncommitted, count]) => ({ uncommitted, commits: Number(count.trim()) || 0 }), () => undefined);

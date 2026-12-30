@@ -10,6 +10,7 @@
 import type { Attachment } from '../src/acp/attachments';
 import type { TranscriptItem } from '../src/acp/chatTranscript';
 import type { ItemUpdate, TextAppend } from '../src/acp/textDeltas';
+import type { TextEdit } from './markdownEdit';
 import { thoughtPreview } from './streaming';
 
 export type ItemOf<K extends TranscriptItem['kind']> = Extract<TranscriptItem, { kind: K }>;
@@ -189,6 +190,23 @@ export function withSubagentMention(text: string, start: number, query: string, 
 /** `text` without the "@query" at `start`. */
 export function withoutMention(text: string, start: number, query: string): string {
 	return text.slice(0, start) + text.slice(start + 1 + query.length);
+}
+
+/**
+ * The one edit that makes `value` into `next`, leaving the caret at `caret`: what they share at the start and at
+ * the end is left alone, so the box takes it as typing and keeps its undo history.
+ */
+export function editBetween(value: string, next: string, caret: number): TextEdit {
+	const most = Math.min(value.length, next.length);
+	let start = 0;
+	while (start < most && value[start] === next[start]) {
+		start++;
+	}
+	let kept = 0;
+	while (kept < most - start && value[value.length - 1 - kept] === next[next.length - 1 - kept]) {
+		kept++;
+	}
+	return { start, end: value.length - kept, text: next.slice(start, next.length - kept), selectionStart: caret, selectionEnd: caret };
 }
 
 /** The folder part of a workspace-relative path, or "" at the root. */

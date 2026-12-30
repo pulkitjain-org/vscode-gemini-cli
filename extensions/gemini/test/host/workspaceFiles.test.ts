@@ -29,7 +29,7 @@ function fakeIndex(files: string[]) {
 		return state.files;
 	});
 	const names = async (query: string) => (await index.search(query, 10)).map(match => match.relative);
-	return { state, names };
+	return { state, names, index };
 }
 
 describe('the @ picker\'s file list from the workspace index', () => {
@@ -51,6 +51,22 @@ describe('the @ picker\'s file list from the workspace index', () => {
 		release();
 		await vi.waitFor(async () => expect(await names('cart')).toHaveLength(2));
 		expect([during, reads, state.reads]).toEqual([[['src/cart.ts'], ['src/cart.ts']], 2, 2]);
+	});
+
+	it('reads the list again only after the index changed, once it is told of changes', async () => {
+		const { state, names, index } = fakeIndex(['src/cart.ts']);
+		await names('cart');
+		index.indexChanged();
+		vi.setSystemTime(Date.now() + 6_000);
+		state.files = ['src/cart.ts', 'src/cartTotals.ts'];
+		await names('cart');
+		await vi.waitFor(async () => expect(await names('cart')).toHaveLength(2));
+		const afterChange = state.reads;
+		// Minutes of typing with the index as it was: the list in hand is the index's.
+		vi.setSystemTime(Date.now() + 5 * 60_000);
+		await names('cart');
+		await names('tax');
+		expect([afterChange, state.reads]).toEqual([2, 2]);
 	});
 
 	it('keeps the list in hand when a re-read fails', async () => {

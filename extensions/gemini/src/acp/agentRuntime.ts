@@ -262,16 +262,23 @@ export class AgentRuntime {
 		return { dispose };
 	}
 
-	/** Counts `turn` as running until it settles, for `busy`; `sessionId` names the session it runs in, so its process is marked healthy when it ends. */
-	async trackTurn<T>(turn: Promise<T>, sessionId?: string): Promise<T> {
+	/**
+	 * Counts `turn` as running until it settles, for `busy`; `sessionId` names
+	 * the session it runs in, so its process is marked healthy when the turn
+	 * ends with what `answered` takes for the agent's own answer.
+	 */
+	async trackTurn<T>(turn: Promise<T>, sessionId?: string, answered: (result: T) => boolean = () => true): Promise<T> {
 		if (this.turns++ === 0) {
 			this.onDidBecomeBusyEmitter.fire();
 		}
 		try {
 			const result = await turn;
 			// A served prompt is what makes the process healthy (sidecar.ts): the one that served it, a folder's own or the shared one.
-			const folder = sessionId === undefined ? undefined : this.sessionFolders.get(sessionId);
-			(folder?.sidecar ?? this.sidecar).markHealthy();
+			// A turn the user stopped is not one: a CLI that hangs on every prompt and dies would get its restarts back each time.
+			if (answered(result)) {
+				const folder = sessionId === undefined ? undefined : this.sessionFolders.get(sessionId);
+				(folder?.sidecar ?? this.sidecar).markHealthy();
+			}
 			return result;
 		} finally {
 			if (--this.turns === 0) {

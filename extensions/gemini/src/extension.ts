@@ -187,6 +187,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	statusBar.attach({ connections: teamTools, index: workspaceIndex, audit: teamTools.audit });
 	agentsView.index = workspaceIndex;
 	indexForFiles.current = workspaceIndex;
+	// The @ picker reads the index's file list again only when the index says it changed, where it used to every 10 s.
+	context.subscriptions.push(workspaceIndex.onDidChangeStatus(status => { if (status.state.kind !== 'building') { fileIndex.indexChanged(); } }));
 	const docsSources = workspaceIndex.docs = new DocsSources(workspaceIndex, log);
 	// A tool connecting, or the browser or the index turned on or off, changes what a new session gets: the spare follows.
 	context.subscriptions.push(

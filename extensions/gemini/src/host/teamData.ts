@@ -11,6 +11,7 @@ import type { SnykFinding } from '../acp/snyk';
 import { sonarProjectKeyIn, type SonarGate } from '../acp/sonar';
 import { isReleaseBranch, sortReleaseBranches } from '../acp/teamDefaults';
 import { TeamToolError, type TeamErrorKind, type TeamToolId } from '../acp/teamHttp';
+import { snapshotFor } from '../acp/teamSnapshot';
 import { gitlabProjectOf } from '../acp/teamTools';
 import { foldersTrusted } from '../acp/trustedFolders';
 import { getApprovalPolicy } from './configuration';
@@ -60,6 +61,8 @@ type Source = keyof TeamSnapshot;
 
 const sourceTool: Record<Source, TeamToolId> = { tickets: 'jira', reviews: 'gitlab', mine: 'gitlab', releases: 'gitlab', quality: 'sonar', snyk: 'snyk' };
 const storageKey = 'gemini.home.teamData';
+/** Beside the sources in the saved snapshot: the folder its repository's sources were read for. */
+const repositoryKey = 'repository';
 /** Snyk runs a full test, so it is refreshed at most this often. */
 const snykMaxAgeMs = 6 * 60 * 60_000;
 /** One source may take this long before the page stops waiting on it. */
@@ -82,11 +85,18 @@ export class TeamData implements vscode.Disposable {
 	private snapshotValue: { [K in Source]?: Fetched<unknown> };
 	private running: Promise<void> | undefined;
 	private lastRefresh = 0;
-	/** The open threads of a merge request as it was at its last change, for `threadCountMs`; unset to read every one again. */
-	private openThreads: ((key: string) => Promise<number>) | undefined;
+	/**
+	 * The open threads of a merge request as it was at its last change, for `threadCountMs`; unset to read every one again.
+	 * It reads with the sign-in it was made for, so one made for an earlier token is not used: GitLab would refuse every count.
+	 */
+	private openThreads: { readonly gitlab: object; readonly count: (key: string) => Promise<number> } | undefined;
+	/** The folder the repository's sources (release branches, quality, Snyk) on the cards were read for. */
+	private repository: string | undefined;
 
 	constructor(private readonly state: vscode.Memento, private readonly connections: TeamConnections) {
 		const saved: Record<string, Fetched<unknown> | undefined> = { ...state.get<Record<string, Fetched<unknown>>>(storageKey) };
+		const savedFor: unknown = saved[repositoryKey];
+		this.repository = typeof savedFor === 'string' ? savedFor : undefined;
 		this.snapshotValue = {};
 		// Sources an older version kept (such as `sprint`) are dropped; a fetch that was running when the window closed isn't any more.
 		for (const key of Object.keys(sourceTool) as Source[]) {
@@ -146,6 +156,13 @@ export class TeamData implements vscode.Disposable {
 
 	private async run(folder: string | undefined, qualityBranch?: string): Promise<void> {
 		this.lastRefresh = Date.now();
+		// The saved snapshot is every window's: what it holds of another repository goes before anything is fetched.
+		const own = snapshotFor(this.snapshotValue, this.repository, folder);
+		this.repository = folder;
+		if (own !== this.snapshotValue) {
+			this.snapshotValue = own;
+			this.save();
+		}
 		const connected = this.connections.connected;
 		const { jira, gitlab, sonar, snyk } = this.connections.connectors;
 		const defaults = folder ? await this.connections.defaults(folder).catch(() => ({})) : {};
@@ -172,10 +189,15 @@ export class TeamData implements vscode.Disposable {
 					// GitLab's own flag is only set in a project that makes threads block a merge, so the
 					// threads are counted wherever a merge request has comments at all.
 					// Every thread of a merge request is several pages: one that has not changed since it was counted is not read again on the timed refreshes.
-					const count = this.openThreads ??= memoizeAsync(key => {
-						const [project, iid] = JSON.parse(key) as [string, number];
-						return gitlab.discussions(project, iid).then(all => all.filter(d => !d.resolved && d.resolvable).length);
-					}, { ttlMs: threadCountMs, maxEntries: 50 });
+					if (this.openThreads?.gitlab !== gitlab) {
+						this.openThreads = {
+							gitlab, count: memoizeAsync(key => {
+								const [project, iid] = JSON.parse(key) as [string, number];
+								return gitlab.discussions(project, iid).then(all => all.filter(d => !d.resolved && d.resolvable).length);
+							}, { ttlMs: threadCountMs, maxEntries: 50 }),
+						};
+					}
+					const count = this.openThreads.count;
 					const open = !mr.draft && (mr.unresolved || mr.notes) ? await count(JSON.stringify([mr.project, mr.iid, mr.updatedAt])).catch(() => undefined) : undefined;
 					return open ? { ...mr, unresolved: true, unresolvedThreads: open } : mr;
 				}));
@@ -250,7 +272,7 @@ export class TeamData implements vscode.Disposable {
 	}
 
 	private save(): void {
-		void this.state.update(storageKey, this.snapshotValue);
+		void this.state.update(storageKey, { ...this.snapshotValue, ...this.repository === undefined ? {} : { [repositoryKey]: this.repository } });
 		this.onDidChangeEmitter.fire();
 	}
 }

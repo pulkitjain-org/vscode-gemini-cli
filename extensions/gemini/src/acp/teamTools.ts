@@ -473,7 +473,10 @@ async function richComment(uploads: Uploads, jira: JiraApi, key: string, args: R
 		made = await jira.commentDocument(key, appendAttachments(document ?? { type: 'doc', version: 1, content: [] }, attached), visibility);
 	} catch (err) {
 		if (attached.length) {
-			throw new Error(`${err instanceof Error ? err.message : String(err)} The files were attached to ${key} before the comment failed.`);
+			// As the error it was: a comment that got no answer in time may have posted, and stays unsure with the files named.
+			const unsure = err instanceof TeamToolError && err.detail.unsure;
+			const message = `${err instanceof Error ? err.message : String(err)} The files were attached to ${key}${unsure ? '' : ' before the comment failed'}.`;
+			throw err instanceof TeamToolError ? new TeamToolError(err.kind, message, err.status, err.detail) : new Error(message);
 		}
 		throw err;
 	}

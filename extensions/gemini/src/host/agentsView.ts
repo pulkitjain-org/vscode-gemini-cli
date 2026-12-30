@@ -10,6 +10,7 @@ import * as vscode from 'vscode';
 import type { DebugEntry } from './debug/debugEntry';
 import type { ChangeTotals } from '../acp/agentChanges';
 import { agentFolder, AgentRecord, AgentsModel, AgentsSnapshot, isArchived, triedIn, type StoredAgents } from '../acp/agents';
+import { changedRows, type DrawnAgents } from '../acp/agentRowChanges';
 import { setupsFile, sweepSetups } from '../acp/setupLeftovers';
 import { sweepVerifyScratch } from '../acp/verifyScratch';
 import { errorMessage } from '../acp/errors';
@@ -144,6 +145,8 @@ export class AgentsView implements vscode.Disposable {
 	/** The agent list, each agent's conversation and checkpoints, and Clean Up's storage. */
 	private readonly persistence: AgentPersistence;
 	private readonly live = new Map<string, LiveAgent>();
+	/** The agents as of the model's last change, to tell which rows the next one touches (`changedRows`). */
+	private drawn: DrawnAgents;
 	private readonly changesView: ChangesView;
 	private readonly tryChoices: TryChoices;
 	/** Each workspace folder's checked-out branch, as last read (`mergeIntoOf`). */
@@ -234,10 +237,10 @@ export class AgentsView implements vscode.Disposable {
 		return this.service.trust;
 	}
 
-	/** Lessons' store and Home's rows of it, loaded from dist/pages.js with the first signal or the first card. */
+	/** Lessons' store and Home's rows of it, loaded from dist/lessonsData.js with the first signal or the first card. */
 	get lessons(): LessonsData {
 		if (!this.lessonsData) {
-			this.lessonsData = new (extensionChunk<typeof import('../pages')>('pages')().LessonsData)(this.lessonsDir);
+			this.lessonsData = new (extensionChunk<typeof import('../lessonsData')>('lessonsData')().LessonsData)(this.lessonsDir);
 			this.disposables.push(this.lessonsData.store.onDidChange(() => this.onDidChangeLessonsEmitter.fire()), this.onDidChangeLessonsEmitter);
 		}
 		return this.lessonsData;
@@ -286,6 +289,7 @@ export class AgentsView implements vscode.Disposable {
 		saved: SavedAgents,
 	) {
 		this.model = new AgentsModel(saved.snapshot);
+		this.drawn = { workspaces: this.model.workspaces, agents: this.model.agents };
 		this.lessonsDir = vscode.Uri.joinPath(context.globalStorageUri, 'lessons').fsPath;
 		this.chatsDir = vscode.Uri.joinPath(context.globalStorageUri, 'agents').fsPath;
 		setProjectStrings(() => this.features.onDemand().projectStrings(), () => this.features.onDemand().forkCardStrings());
@@ -510,7 +514,15 @@ export class AgentsView implements vscode.Disposable {
 			this.onDidFocusEmitter,
 			this.model.onDidChange(() => {
 				this.persistence.persistSoon();
-				this.refresh();
+				// A busy agent's record changes many times a turn, in nothing the list shows: only its row is drawn again, not all of them.
+				const now = { workspaces: this.model.workspaces, agents: this.model.agents };
+				const rows = changedRows(this.drawn, now, id => this.live.has(id));
+				this.drawn = now;
+				if (rows) {
+					rows.forEach(id => this.refresh(id));
+				} else {
+					this.refresh();
+				}
 			}),
 			// Agents another window added, changed or removed.
 			...(store ? [store, store.watch(this.model, removed => removed.forEach(agent => this.stop(agent.id, false)))] : []),

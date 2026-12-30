@@ -10,7 +10,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Readable } from 'node:stream';
-import { checkIntegrity, cliCopiesToKeep, cliRegistry, Fetch, fetchCliVersions, installCli, pruneCliVersions, readTar, tarballUrl, TarReader } from '../../src/acp/cliInstall';
+import { checkIntegrity, cliCopiesToKeep, cliRegistry, Fetch, fetchCliVersions, installCli, markCliInUse, pruneCliVersions, readTar, tarballUrl, TarReader } from '../../src/acp/cliInstall';
 import { cliPatchMarker } from '../../src/acp/cliPatches';
 import { listManagedVersions, resolveCli } from '../../src/acp/cliResolution';
 
@@ -238,14 +238,34 @@ describe('checkIntegrity', () => {
 });
 
 describe('pruneCliVersions', () => {
+	const copy = (name: string) => {
+		fs.mkdirSync(path.join(dir, name, 'bundle'), { recursive: true });
+		fs.writeFileSync(path.join(dir, name, 'bundle', 'gemini.js'), '');
+	};
+
 	it('keeps the given versions and removes the rest and leftovers', async () => {
-		for (const name of ['0.60.0', '0.61.0', '0.62.0', '.tmp-0.63.0-abc', 'notes']) {
-			fs.mkdirSync(path.join(dir, name, 'bundle'), { recursive: true });
-			fs.writeFileSync(path.join(dir, name, 'bundle', 'gemini.js'), '');
-		}
-		expect((await pruneCliVersions(dir, ['0.62.0', '0.61.0'])).sort()).toEqual(['.tmp-0.63.0-abc', '0.60.0']);
+		['0.60.0', '0.61.0', '0.62.0', '.tmp-0.63.0-abc', 'notes'].forEach(copy);
+		const later = Date.now() + 2 * 60 * 60 * 1000;
+		expect((await pruneCliVersions(dir, ['0.62.0', '0.61.0'], () => true, later)).sort()).toEqual(['.tmp-0.63.0-abc', '0.60.0']);
 		expect((await listManagedVersions(dir)).sort()).toEqual(['0.61.0', '0.62.0']);
 		expect(fs.existsSync(path.join(dir, 'notes'))).toBe(true);
+	});
+
+	it('leaves the copy another window runs, and an install in progress', async () => {
+		['0.60.0', '0.61.0', '0.62.0', '.tmp-0.63.0-abc'].forEach(copy);
+		await markCliInUse(dir, ['0.60.0'], 100);
+		await markCliInUse(dir, ['0.61.0'], 200);
+		// Window 200 is gone; window 100 still runs 0.60.0.
+		const removed = await pruneCliVersions(dir, ['0.62.0'], pid => pid === 100);
+		expect({ removed, left: fs.readdirSync(dir).sort(), marks: fs.readdirSync(path.join(dir, '.in-use')) })
+			.toEqual({ removed: ['0.61.0'], left: ['.in-use', '.tmp-0.63.0-abc', '0.60.0', '0.62.0'], marks: ['100'] });
+	});
+
+	it('removes a window\'s mark when it stops using a managed copy', async () => {
+		['0.60.0', '0.62.0'].forEach(copy);
+		await markCliInUse(dir, ['0.60.0'], 100);
+		await markCliInUse(dir, [], 100);
+		expect(await pruneCliVersions(dir, ['0.62.0'], () => true)).toEqual(['0.60.0']);
 	});
 });
 
