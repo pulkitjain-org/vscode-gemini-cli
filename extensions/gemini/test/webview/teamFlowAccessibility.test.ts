@@ -57,7 +57,7 @@ describe('the Review page', () => {
 		});
 	});
 
-	it('cuts a long comment with Show more, which unfolds it and stays unfolded through a redraw; a short one has no button', () => {
+	it('cuts a long comment with Show More, which unfolds it and stays unfolded through a redraw; a short one has no button', () => {
 		sendToPage({ type: 'state', state: { view: review } });
 		const bodies = () => [...document.querySelectorAll('.flow-thread-body')] as HTMLElement[];
 		const more = () => document.querySelector('.flow-more') as HTMLElement;
@@ -65,8 +65,8 @@ describe('the Review page', () => {
 		more().click();
 		sendToPage({ type: 'state', state: { view: { ...review, summary: 'Two findings.' } } });
 		expect({ before, after: { clamped: bodies().map(body => body.classList.contains('clamped')), label: more().textContent, expanded: more().getAttribute('aria-expanded') } }).toEqual({
-			before: { clamped: [true, false], buttons: 1, label: 'Show more', expanded: 'false' },
-			after: { clamped: [false, false], label: 'Show less', expanded: 'true' },
+			before: { clamped: [true, false], buttons: 1, label: 'Show More', expanded: 'false' },
+			after: { clamped: [false, false], label: 'Show Less', expanded: 'true' },
 		});
 	});
 

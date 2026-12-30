@@ -45,6 +45,8 @@ run({
 		'evidence': path.join(srcDir, 'evidence.ts'),
 		// The Lessons page (src/host/lessonsPage.ts).
 		'lessons': path.join(srcDir, 'lessons.ts'),
+		// The Appearance page (src/host/appearance.ts).
+		'appearance': path.join(srcDir, 'appearance.ts'),
 		'katex-style': path.join(import.meta.dirname, 'node_modules', 'katex', 'dist', 'katex.min.css'),
 		'codicon': path.join(import.meta.dirname, 'node_modules', '@vscode', 'codicons', 'dist', 'codicon.css'),
 	},

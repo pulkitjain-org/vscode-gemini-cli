@@ -61,7 +61,13 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// The shared menu closing when the window loses focus or its button is redrawn: about 28.1 KB.
 	// Subagents: their rows under Loads, with Approve and the reason a file is not loaded, added about 1.1 KB where
 	// 0.4 KB was left: the budget went up by 1 KB for it.
-	'media/settings.js': 29_500,
+	// The page's own names for settings and their menu (Copy Setting ID, Reset to Default), search over the sections
+	// the page builds itself, the advanced settings behind a line per section, a field per property and a picker
+	// where a text box took magic words, the note under a number that cannot be saved, and opening at a named
+	// setting: about 35.3 KB. The budget went up by 6.5 KB for them.
+	'media/settings.js': 36_000,
+	// The Appearance page, about 2.6 KB: it was a script inside the page's own HTML, drawn again on every pick.
+	'media/appearance.js': 3_000,
 	// Connections, about 17.5 KB: the Jira sites after the first and Confluence's per-site Connect dialog added about 4 KB.
 	// The themed tooltip module and keepFocus took it to about 20.7 KB.
 	'media/connections.js': 21_500,
@@ -199,7 +205,10 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// about 8 KB with its strings where 1.5 KB was left: about 201.5 KB. The budget went up by 7 KB for it.
 	// Lessons' store and Home's rows of it moved to dist/lessonsData.js, about 4.5 KB: about 198.5 KB, and the budget
 	// came down by 2.5 KB.
-	'dist/pages.js': 199_500,
+	// A written name and control for each setting, and the Settings page's menus and confirmations, less the
+	// Appearance page's own styles and script (now media/appearance.css and media/appearance.js): about 200.3 KB.
+	// The budget went up by 1.5 KB for them.
+	'dist/pages.js': 201_000,
 	// Lessons' store, what recurred and Home's rows of it, about 7.7 KB (src/lessonsData.ts), loaded with the first
 	// signal or the first card: Home's second draw asks for the rows in every window that has a signal, and from
 	// dist/pages.js that loaded about 200 KB while the agent was starting.

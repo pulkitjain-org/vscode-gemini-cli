@@ -36,7 +36,7 @@ function view(options: { git?: boolean; projects?: boolean | HomeProject[]; ownB
 		modes: [{ id: 'default', name: 'Default', description: 'Asks before edits' }, { id: 'autoEdit', name: 'Auto Edit', description: 'Edits without asking' }],
 		dashboard: {
 			greeting: 'Good morning', context: 'shop',
-			quickActions: [{ label: 'Review', icon: 'diff', action: { kind: 'command', command: 'gemini.review' } }, { label: 'Run checks...', tool: 'snyk', action: { kind: 'command', command: 'gemini.team.runChecksOnBranch' } }],
+			quickActions: [{ label: 'Review', icon: 'diff', action: { kind: 'command', command: 'gemini.review' } }, { label: 'Run Checks...', tool: 'snyk', action: { kind: 'command', command: 'gemini.team.runChecksOnBranch' } }],
 			cards: [tickets], layout: [{ id: 'tickets', title: 'Your tickets', visible: true }, { id: 'gemini', title: 'Gemini', visible: false }], releaseBranches: [], refreshing: false,
 		},
 	};
@@ -292,7 +292,7 @@ describe('Home\'s one place per job', () => {
 		sendToPage({ type: 'view', view: view() });
 	});
 
-	it('offers Review and Run checks... under Actions in the + menu, with Files and no Mode section', async () => {
+	it('offers Review and Run Checks... under Actions in the + menu, with Files and no Mode section', async () => {
 		byId('plus').click();
 		const menu = byId('plus-menu');
 		await expect.poll(() => menu.hidden).toBe(false);
@@ -302,7 +302,7 @@ describe('Home\'s one place per job', () => {
 		rows[0].click();
 		expect({ headings, names: rows.map(row => row.querySelector('.menu-name')?.textContent), ran: posted, open: !menu.hidden }).toEqual({
 			headings: ['Actions'],
-			names: ['Review', 'Run checks...', 'Files'],
+			names: ['Review', 'Run Checks...', 'Files'],
 			ran: [{ type: 'action', action: { kind: 'command', command: 'gemini.review' } }],
 			open: false,
 		});

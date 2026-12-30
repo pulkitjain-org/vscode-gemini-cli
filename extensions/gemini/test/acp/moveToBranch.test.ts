@@ -38,7 +38,7 @@ describe('moveToBranch', () => {
 		]).toEqual([true, true, false, false, false, false]);
 	});
 
-	it('offers Move and undo here only when the agent has changes that can be undone', () => {
+	it('offers Move and Undo Here only when the agent has changes that can be undone', () => {
 		expect([moveChoices(0), moveChoices(2)]).toEqual([['move'], ['move', 'moveAndUndo']]);
 	});
 

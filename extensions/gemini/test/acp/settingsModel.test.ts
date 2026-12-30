@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { filterSettings, helpSegments, parseSettingValue, resolveNls, sectionId, sectionTitle, settingControl, settingLabel, settingSections, settingTarget, type ContributedSection, type SettingRow } from '../../src/acp/settingsModel';
+import { advancedCount, choicesFor, filterSections, filterSettings, helpSegments, numberProblem, parseSettingValue, resolveNls, revealTarget, sectionId, sectionTitle, settingControl, settingEntry, settingLabel, settingSections, settingTarget, type ContributedSection, type SettingRow } from '../../src/acp/settingsModel';
 
 const sections: ContributedSection[] = [
 	{
@@ -90,13 +90,102 @@ describe('settings model', () => {
 		]);
 	});
 
+	it('uses a written label in place of the generated one, and marks a setting whose change restarts the agent', () => {
+		const [section] = settingSections([{ title: 'T', properties: { 'gemini.approval.allowYolo': { type: 'boolean', default: false, tags: ['restartsAgent'] }, 'gemini.index.maxFileSizeKb': { type: 'number', default: 1024 }, 'gemini.cli.checkForUpdates': { type: 'boolean' }, 'gemini.app.checkForUpdates': { type: 'boolean' } } }], { 'gemini.approval.allowYolo': { label: 'Allow YOLO mode' }, 'gemini.app.checkForUpdates': { label: 'Check for GeminiCode updates' } });
+		expect(section.settings.map(setting => [setting.label, setting.restarts])).toEqual([['Allow YOLO mode', true], ['Max file size kb', undefined], ['Check for updates', undefined], ['Check for GeminiCode updates', undefined]]);
+	});
+
+	it('lays a better-fitting control over a setting, still checking a new value as the contribution stores it', () => {
+		const custom = { value: null, label: 'Custom', ask: true as const };
+		const [section] = settingSections([{
+			title: 'T', properties: {
+				'gemini.inlineEdit.model': { type: 'string', default: 'latestFlash' },
+				'gemini.audit.keepDays': { type: 'number', default: 90, minimum: 0 },
+				'gemini.agents.branchDefaults': { type: 'object', default: {} },
+			},
+		}], {
+			'gemini.inlineEdit.model': { control: 'picker', otherLabel: '{0}', choices: [{ value: 'latestFlash', label: 'Newest Flash' }, custom] },
+			'gemini.audit.keepDays': { control: 'picker', otherLabel: '{0} days', choices: [{ value: 7, label: '7 days' }, { value: 90, label: '90 days' }] },
+			'gemini.agents.branchDefaults': { control: 'fields', fields: [{ name: 'prefix', label: 'Branch prefix', control: 'text' }] },
+		});
+		const [model, days, defaults] = section.settings;
+		expect({
+			controls: section.settings.map(setting => [setting.control, setting.stored]),
+			typed: [parseSettingValue(model, 'gemini-3-pro'), parseSettingValue(model, null)],
+			days: [parseSettingValue(days, 45), parseSettingValue(days, -1)],
+			fields: [parseSettingValue(defaults, { prefix: 'team/' }), parseSettingValue(defaults, 'team/')],
+			shown: [choicesFor(model, 'latestFlash')?.map(choice => choice.label), choicesFor(model, 'gemini-3-pro')?.map(choice => choice.label), choicesFor(days, 45)?.map(choice => choice.label), choicesFor({ choices: [{ value: 'a', label: 'A' }] }, 'b')?.map(choice => choice.label)],
+		}).toEqual({
+			controls: [['picker', 'text'], ['picker', 'number'], ['fields', 'json']],
+			typed: [{ value: 'gemini-3-pro' }, undefined],
+			days: [{ value: 45 }, undefined],
+			fields: [{ value: { prefix: 'team/' } }, undefined],
+			shown: [['Newest Flash', 'Custom'], ['Newest Flash', 'gemini-3-pro', 'Custom'], ['7 days', '90 days', '45 days'], ['A']],
+		});
+	});
+
+	it('offers "not set" as a first choice where that is not the default, clearing the entry for it and writing any other choice, the default included', () => {
+		const [section] = settingSections([{ title: 'T', properties: { 'gemini.agents.defaultMode': { type: 'string', enum: ['default', 'autoEdit'], default: 'default' }, 'gemini.chat.sendWith': { type: 'string', enum: ['enter', 'cmdEnter'], default: 'enter' } } }], { 'gemini.agents.defaultMode': { unsetLabel: 'Follow the Gemini CLI' } });
+		const [mode, sendWith] = section.settings;
+		expect({
+			choices: mode.choices?.map(choice => choice.value),
+			follow: parseSettingValue(mode, null),
+			chosen: parseSettingValue(mode, 'default'),
+			refused: parseSettingValue(mode, 'yolo'),
+			written: [settingEntry(mode, undefined, false), settingEntry(mode, 'default', false), settingEntry(sendWith, 'enter', false), settingEntry(sendWith, 'enter', true), settingEntry(sendWith, 'cmdEnter', false)],
+		}).toEqual({
+			choices: [null, 'default', 'autoEdit'],
+			follow: { value: undefined },
+			chosen: { value: 'default' },
+			refused: undefined,
+			written: [undefined, 'default', undefined, 'enter', 'cmdEnter'],
+		});
+	});
+
+	it('shows a section\'s advanced settings once its line was pressed, and keeps a section that has only advanced ones for that line', () => {
+		const model = [
+			{ id: 'agents', settings: settingSections(sections)[1].settings },
+			{ id: 'cli', settings: [{ key: 'gemini.cliPath', label: 'Path', help: '', advanced: true }] },
+		];
+		const keys = (expanded?: ReadonlySet<string>) => filterSettings(model, '', expanded).map(section => [section.id, ...section.settings.map(setting => setting.key)]);
+		expect({ closed: keys(), open: keys(new Set(['agents'])), counts: model.map(advancedCount) }).toEqual({
+			closed: [['agents', 'gemini.agents.ownBranch', 'gemini.agents.defaultMode'], ['cli']],
+			open: [['agents', 'gemini.agents.ownBranch', 'gemini.agents.defaultMode', 'gemini.projects.maxRunningThreads'], ['cli']],
+			counts: [1, 1],
+		});
+	});
+
+	it('searches the sections the page builds itself by title, hint and rows', () => {
+		const own = [
+			{ title: 'MCP servers', hint: 'Tools agents can use.', rows: ['jira Personal stdio', 'gitlab Personal http'] },
+			{ title: 'Trusted Folders', hint: 'Where the Gemini CLI loads a folder\'s own settings.', rows: ['~/code/shop Trusted'] },
+			{ title: 'Gemini CLI', hint: 'Your own settings.', rows: ['Send usage statistics', 'Keep saved chats for'] },
+		];
+		expect(['', 'mcp', 'MCP gitlab', 'trust', 'usage statistics', 'none'].map(query => filterSections(own, query).map(section => section.shown ? section.rows.map(Number).join('') : '-'))).toEqual([
+			['11', '1', '11'], ['11', '-', '-'], ['01', '-', '-'], ['-', '1', '-'], ['-', '-', '10'], ['-', '-', '-'],
+		]);
+	});
+
+	it('finds where a link into the page lands: a setting by its key, with or without the prefix, or a section', () => {
+		const model = [{ id: 'agents', settings: [{ key: 'gemini.agents.ownBranch' }] }, { id: 'safety', settings: [{ key: 'gemini.approval.allowYolo' }] }];
+		expect(['gemini.approval.allowYolo', 'agents.ownBranch', 'safety', 'loads', 'gemini.nothing'].map(target => revealTarget(model, target, ['loads']))).toEqual([
+			{ section: 'safety', key: 'gemini.approval.allowYolo' }, { section: 'agents', key: 'gemini.agents.ownBranch' }, { section: 'safety' }, { section: 'loads' }, undefined,
+		]);
+	});
+
+	it('says which bounds a number field broke, for the note under it', () => {
+		expect([numberProblem({ minimum: 1 }, '0'), numberProblem({ minimum: 1, maximum: 8 }, '9'), numberProblem({ maximum: 8 }, '9'), numberProblem({}, 'abc'), numberProblem({ minimum: 1 }, ''), numberProblem({ minimum: 1, maximum: 8 }, '8'), numberProblem({}, '2.5')]).toEqual([
+			'atLeast', 'between', 'atMost', 'number', 'atLeast', undefined, undefined,
+		]);
+	});
+
 	it('models every setting GeminiCode contributes', () => {
 		const { contributes } = JSON.parse(readFileSync(path.join(__dirname, '..', '..', 'package.json'), 'utf8')) as { contributes: { configuration: ContributedSection[] } };
 		const model = settingSections(contributes.configuration);
 		const all = model.flatMap(section => section.settings);
 		expect(all.length).toBe(contributes.configuration.reduce((n, section) => n + Object.keys(section.properties).length, 0));
 		expect(all.filter(setting => !setting.help).map(setting => setting.key)).toEqual([]);
-		expect(model.map(section => section.title)).toHaveLength(8);
+		expect(model.map(section => section.title)).toHaveLength(10);
 	});
 });
 

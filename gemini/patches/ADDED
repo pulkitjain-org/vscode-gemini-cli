@@ -1,6 +1,7 @@
 .agents/skills/geminicode-real-app/SKILL.md
 .claude/CLAUDE.md
 build/lib/test/geminiGitAgentCopies.test.ts
+build/lib/test/geminiInitialColors.test.ts
 build/lib/test/geminiNodeCompileCacheTag.test.ts
 extensions/git/src/geminiAgentCopies.ts
 extensions/markdown-language-features/markdown-editor-src/geminiComments.css
@@ -49,3 +50,4 @@ src/vs/workbench/contrib/gemini/electron-browser/media/jetbrains-mono-latin-norm
 src/vs/workbench/contrib/gemini/test/common/geminiMarkdownCommentStore.test.ts
 src/vs/workbench/contrib/gemini/test/common/geminiModeState.test.ts
 src/vs/workbench/contrib/gemini/test/common/geminiSearchModel.test.ts
+src/vs/workbench/services/themes/common/geminiInitialColors.ts

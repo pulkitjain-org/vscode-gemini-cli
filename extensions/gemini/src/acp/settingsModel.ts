@@ -6,7 +6,9 @@
 // The Settings page's model, built from the extension's own contributed
 // configuration (package.json), so the page lists every setting and never
 // drifts from it: its sections in order, each setting with the control that
-// edits it, and what is advanced or deprecated.
+// edits it, and what is advanced or deprecated. The page's own words and
+// better-fitting controls are laid over it (`SettingPresentation`), and its
+// search, its "Show advanced" lines and the links into it are worked out here.
 
 export interface ContributedSetting {
 	readonly type?: string | readonly string[];
@@ -31,24 +33,66 @@ export interface ContributedSection {
 	readonly properties: Readonly<Record<string, ContributedSetting>>;
 }
 
-export type SettingControl = 'toggle' | 'picker' | 'number' | 'text' | 'list' | 'json';
+/** `fields` is an object setting drawn as a control per property. */
+export type SettingControl = 'toggle' | 'picker' | 'number' | 'text' | 'list' | 'json' | 'fields';
+
+export interface SettingChoice {
+	readonly value: unknown;
+	readonly label: string;
+	readonly help?: string;
+	/** Picking it asks for a value to type, such as a model's name, instead of setting one. */
+	readonly ask?: true;
+}
+
+/** One property of an object setting, with a control of its own. */
+export interface SettingField {
+	readonly name: string;
+	readonly label: string;
+	readonly control: 'toggle' | 'text' | 'picker';
+	readonly choices?: readonly SettingChoice[];
+	readonly placeholder?: string;
+}
+
+/**
+ * What the page shows for a setting in place of what its contribution alone
+ * gives: a written label, and a control that fits it better than its type
+ * does. The value is still checked against the contribution.
+ */
+export interface SettingPresentation {
+	readonly label?: string;
+	readonly control?: 'picker' | 'fields';
+	readonly choices?: readonly SettingChoice[];
+	readonly fields?: readonly SettingField[];
+	/** The label of a first choice that stands for no entry at all, where that differs from the default's. */
+	readonly unsetLabel?: string;
+	/** The label of a value in effect that is none of the choices; `{0}` is the value. */
+	readonly otherLabel?: string;
+}
 
 export interface SettingRow {
 	/** The full key, `gemini.agents.ownBranch`. */
 	readonly key: string;
-	/** The key's last part as words: "Own branch". */
+	/** The written label, else the key's last part as words: "Own branch". */
 	readonly label: string;
 	/** The description, with Markdown's code marks left as they are. */
 	readonly help: string;
 	readonly control: SettingControl;
 	readonly default: unknown;
-	readonly choices?: readonly { readonly value: unknown; readonly label: string; readonly help?: string }[];
+	readonly choices?: readonly SettingChoice[];
+	readonly fields?: readonly SettingField[];
+	/** The control the contribution's type calls for, when the page shows another: what a new value is checked as. */
+	readonly stored?: SettingControl;
+	/** The first choice, whose value is null, clears the setting; any other is written even when it is the default. */
+	readonly unset?: true;
+	readonly otherLabel?: string;
 	readonly minimum?: number;
 	readonly maximum?: number;
 	/** `machine`, `window`, `resource` or `application`; window when unsaid. */
 	readonly scope: string;
-	/** Hidden unless searched for, or shown under "Advanced". */
+	/** Hidden until searched for or until its section's "Show advanced" is pressed. */
 	readonly advanced: boolean;
+	/** Changing it restarts the agent (the `restartsAgent` tag). */
+	readonly restarts?: true;
 	/** Read for a release more, under its message; hidden unless searched for. */
 	readonly deprecated?: string;
 }
@@ -87,34 +131,42 @@ export function settingControl(setting: ContributedSetting): SettingControl {
 	return 'text';
 }
 
-function row(key: string, setting: ContributedSetting): SettingRow {
+function row(key: string, setting: ContributedSetting, written: SettingPresentation = {}): SettingRow {
 	const deprecated = setting.deprecationMessage ?? setting.markdownDeprecationMessage;
+	const control = settingControl(setting);
+	const contributed: readonly SettingChoice[] | undefined = setting.enum?.length ? setting.enum.map((value, i) => ({ value, label: setting.enumItemLabels?.[i] ?? String(value), ...setting.enumDescriptions?.[i] ? { help: setting.enumDescriptions[i] } : {} })) : undefined;
+	const choices = written.choices ?? contributed;
 	return {
 		key,
-		label: settingLabel(key),
+		label: written.label ?? settingLabel(key),
 		help: setting.markdownDescription ?? setting.description ?? '',
-		control: settingControl(setting),
+		control: written.control ?? control,
+		...written.control && written.control !== control ? { stored: control } : {},
 		default: setting.default,
-		...setting.enum?.length ? { choices: setting.enum.map((value, i) => ({ value, label: setting.enumItemLabels?.[i] ?? String(value), ...setting.enumDescriptions?.[i] ? { help: setting.enumDescriptions[i] } : {} })) } : {},
+		...choices ? { choices: written.unsetLabel === undefined ? choices : [{ value: null, label: written.unsetLabel }, ...choices] } : {},
+		...written.unsetLabel !== undefined ? { unset: true as const } : {},
+		...written.fields ? { fields: written.fields } : {},
+		...written.otherLabel !== undefined ? { otherLabel: written.otherLabel } : {},
 		...setting.minimum !== undefined ? { minimum: setting.minimum } : {},
 		...setting.maximum !== undefined ? { maximum: setting.maximum } : {},
 		scope: setting.scope ?? 'window',
 		advanced: !!setting.tags?.includes('advanced'),
+		...setting.tags?.includes('restartsAgent') ? { restarts: true as const } : {},
 		...deprecated ? { deprecated } : {},
 	};
 }
 
-/** The sections in their contributed order, each setting in its contributed order. */
-export function settingSections(configuration: readonly ContributedSection[]): SettingSection[] {
+/** The sections in their contributed order, each setting in its contributed order, with what `written` says of a setting laid over its contribution. */
+export function settingSections(configuration: readonly ContributedSection[], written: Readonly<Record<string, SettingPresentation>> = {}): SettingSection[] {
 	const sections = configuration
-		.map((section, index) => ({ title: section.title, order: section.order ?? index, settings: Object.entries(section.properties).map(([key, setting]) => row(key, setting)) }))
+		.map((section, index) => ({ title: section.title, order: section.order ?? index, settings: Object.entries(section.properties).map(([key, setting]) => row(key, setting, written[key])) }))
 		.sort((a, b) => a.order - b.order);
 	// Two settings with the same label (gemini.cli.checkForUpdates, gemini.app.checkForUpdates) are named by their group too.
 	const counts = new Map<string, number>();
 	for (const setting of sections.flatMap(section => section.settings)) {
 		counts.set(setting.label, (counts.get(setting.label) ?? 0) + 1);
 	}
-	return sections.map(section => ({ ...section, settings: section.settings.map(setting => (counts.get(setting.label) ?? 0) > 1 ? { ...setting, label: groupedLabel(setting.key) } : setting) }));
+	return sections.map(section => ({ ...section, settings: section.settings.map(setting => (counts.get(setting.label) ?? 0) > 1 && !written[setting.key]?.label ? { ...setting, label: groupedLabel(setting.key) } : setting) }));
 }
 
 /** Words in a key that are written in capitals. */
@@ -130,20 +182,112 @@ function groupedLabel(key: string): string {
 export type SearchableSetting = Pick<SettingRow, 'key' | 'label' | 'help' | 'choices' | 'advanced' | 'deprecated'>;
 
 /**
- * The sections with only the settings `query` matches, by key, label, help
- * or a choice; an empty query shows every section without its advanced and
- * deprecated settings. Sections left empty are left out.
+ * Where the sections the page builds itself, Gemini CLI and What agents
+ * load, sit among the contributed ones: package.json leaves orders 9 and 10
+ * free for them, so a contributed section ordered above this comes after them.
  */
-export function filterSettings<S extends { readonly settings: readonly SearchableSetting[] }>(sections: readonly S[], query: string): S[] {
-	const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+export const ownSectionsOrder = 9;
+
+/** A search's words: every one must be found. */
+function searchWords(query: string): string[] {
+	return query.toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+/**
+ * The sections with only the settings `query` matches, by key, label, help
+ * or a choice. An empty query shows every section without its deprecated
+ * settings, and without its advanced ones unless its id is in `expanded`
+ * ("Show advanced" was pressed); a section with nothing but advanced
+ * settings stays, empty, so that line has somewhere to show. With a query,
+ * sections left empty are left out.
+ */
+export function filterSettings<S extends { readonly id?: string; readonly settings: readonly SearchableSetting[] }>(sections: readonly S[], query: string, expanded: ReadonlySet<string> = new Set()): S[] {
+	const words = searchWords(query);
+	if (!words.length) {
+		return sections
+			.map(section => ({ ...section, settings: section.settings.filter(setting => !setting.deprecated && (!setting.advanced || (section.id !== undefined && expanded.has(section.id)))) }))
+			.filter((section, i) => section.settings.length || advancedCount(sections[i]));
+	}
 	const matches = (setting: SearchableSetting) => {
-		if (!words.length) {
-			return !setting.advanced && !setting.deprecated;
-		}
 		const text = [setting.key, setting.label, setting.help, ...(setting.choices ?? []).map(c => c.label)].join(' ').toLowerCase();
 		return words.every(word => text.includes(word));
 	};
 	return sections.map(section => ({ ...section, settings: section.settings.filter(matches) })).filter(section => section.settings.length);
+}
+
+/** How many settings a section's "Show advanced" line stands for: deprecated ones wait for a search. */
+export function advancedCount(section: { readonly settings: readonly Pick<SettingRow, 'advanced' | 'deprecated'>[] }): number {
+	return section.settings.filter(setting => setting.advanced && !setting.deprecated).length;
+}
+
+/** A section the page builds itself, such as MCP servers, as a search reads it: its title, its hint and each row's words. */
+export interface SearchableSection {
+	readonly title: string;
+	readonly hint: string;
+	readonly rows: readonly string[];
+}
+
+/**
+ * Which of the page's own sections `query` shows, and which of their rows:
+ * a row shows when every word is in it or in its section's title or hint, so
+ * a title that matches shows the whole section, and "mcp jira" the one
+ * server. An empty query shows everything.
+ */
+export function filterSections(sections: readonly SearchableSection[], query: string): { readonly shown: boolean; readonly rows: readonly boolean[] }[] {
+	const words = searchWords(query);
+	return sections.map(section => {
+		const heading = `${section.title} ${section.hint}`.toLowerCase();
+		const left = words.filter(word => !heading.includes(word));
+		const rows = section.rows.map(row => left.every(word => row.toLowerCase().includes(word)));
+		return { shown: !left.length || rows.includes(true), rows };
+	});
+}
+
+/**
+ * Where a link into the page lands: a setting, named by its key with or
+ * without `gemini.`, in its section, or a section by its id (`others` are
+ * the ids of the sections the page builds itself). Undefined when the page
+ * has neither.
+ */
+export function revealTarget(sections: readonly { readonly id: string; readonly settings: readonly Pick<SettingRow, 'key'>[] }[], target: string, others: readonly string[] = []): { readonly section: string; readonly key?: string } | undefined {
+	const wanted = target.trim();
+	for (const section of sections) {
+		const setting = section.settings.find(each => each.key === wanted || each.key === `gemini.${wanted}`);
+		if (setting) {
+			return { section: section.id, key: setting.key };
+		}
+	}
+	return sections.some(section => section.id === wanted) || others.includes(wanted) ? { section: wanted } : undefined;
+}
+
+/**
+ * The choices a picker shows for the value in effect: a value that is none
+ * of them, set by hand or typed after "Custom", is listed too, before the
+ * choice that asks, so the picker never shows blank. Only for a setting
+ * with an `otherLabel`; an enum's own choices are all it may hold.
+ */
+export function choicesFor(setting: Pick<SettingRow, 'choices' | 'otherLabel'>, value: unknown): readonly SettingChoice[] | undefined {
+	const choices = setting.choices;
+	if (!choices || setting.otherLabel === undefined || value === undefined || value === null || value === '' || choices.some(choice => !choice.ask && sameValue(choice.value, value))) {
+		return choices;
+	}
+	const other: SettingChoice = { value, label: setting.otherLabel.replace('{0}', String(value)) };
+	const ask = choices.findIndex(choice => choice.ask);
+	return ask < 0 ? [...choices, other] : [...choices.slice(0, ask), other, ...choices.slice(ask)];
+}
+
+/**
+ * Why a number field's text cannot be saved, as the bounds to name in the
+ * note under it: `between`, `atLeast`, `atMost`, or `number` when there are
+ * none. Undefined when the text is a number within them.
+ */
+export function numberProblem(setting: Pick<SettingRow, 'minimum' | 'maximum'>, text: string): 'between' | 'atLeast' | 'atMost' | 'number' | undefined {
+	const number = Number(text);
+	const { minimum, maximum } = setting;
+	if (text.trim() && Number.isFinite(number) && (minimum === undefined || number >= minimum) && (maximum === undefined || number <= maximum)) {
+		return undefined;
+	}
+	return minimum !== undefined && maximum !== undefined ? 'between' : minimum !== undefined ? 'atLeast' : maximum !== undefined ? 'atMost' : 'number';
 }
 
 /** `text` with each `%key%` replaced by the string package.nls.json gives it; an unknown key stays as written. */
@@ -209,9 +353,24 @@ export function settingTarget(scope: string, workspaceOpen: boolean): SettingTar
 	return scope === 'resource' && workspaceOpen ? 'workspace' : 'global';
 }
 
+/**
+ * What goes into the settings file for a value `parseSettingValue` took: no
+ * entry for the default, as the editor's Settings writes it, so the file
+ * stays as small as the user's choices. A workspace's entry is written as
+ * it is, since it overrides the user's, and so is a choice of a setting
+ * whose "not set" means something else than its default.
+ */
+export function settingEntry(setting: Pick<SettingRow, 'default' | 'unset'>, value: unknown, workspace: boolean): unknown {
+	return !workspace && !setting.unset && sameValue(value, setting.default) ? undefined : value;
+}
+
 /** `value` as the setting's control gives it, checked against the contribution; undefined when it does not fit. */
 export function parseSettingValue(setting: SettingRow, value: unknown): { readonly value: unknown } | undefined {
-	switch (setting.control) {
+	if (setting.unset && (value === null || value === undefined)) {
+		return { value: undefined };
+	}
+	const contributed = setting.unset ? setting.choices?.slice(1) : setting.choices;
+	switch (setting.stored ?? setting.control) {
 		case 'toggle':
 			return typeof value === 'boolean' ? { value } : undefined;
 		case 'number': {
@@ -225,12 +384,13 @@ export function parseSettingValue(setting: SettingRow, value: unknown): { readon
 			return { value: Number.isInteger(setting.default) && !Number.isInteger(number) ? Math.round(number) : number };
 		}
 		case 'picker':
-			return setting.choices?.some(choice => sameValue(choice.value, value)) ? { value } : undefined;
+			return contributed?.some(choice => !choice.ask && sameValue(choice.value, value)) ? { value } : undefined;
 		case 'text':
 			return typeof value === 'string' ? { value } : undefined;
 		case 'list':
 			return Array.isArray(value) && value.every(item => typeof item === 'string') ? { value: value.map(item => item.trim()).filter(Boolean) } : undefined;
 		case 'json':
+		case 'fields':
 			return value !== null && typeof value === 'object' && !Array.isArray(value) ? { value } : undefined;
 	}
 }

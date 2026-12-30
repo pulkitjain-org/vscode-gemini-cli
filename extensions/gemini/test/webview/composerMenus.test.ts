@@ -125,7 +125,7 @@ describe('Approve Plan', () => {
 		rows[1].click();
 		expect({ ...shown, posted: posted.filter(message => message.type === 'buildPlan'), closed: menu.hidden }).toEqual({
 			models: 'Builds with gemini-3.8-flash; planned with gemini-3-pro.',
-			rows: [['Yes, automatically accept edits', 'Build in Auto Edit', 'true'], ['Yes, manually accept edits', 'Build, Asking for Each Edit', 'false'], ['Not yet', undefined, null]],
+			rows: [['Yes, automatically accept edits', 'Build in Auto Edit', 'true'], ['Yes, manually accept edits', 'Build, Asking for Each Edit', 'false'], ['Not Yet', undefined, null]],
 			posted: [{ type: 'buildPlan', itemId: 'e1', mode: 'default' }],
 			closed: true,
 		});

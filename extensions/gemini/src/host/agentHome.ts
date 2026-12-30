@@ -822,7 +822,7 @@ export class AgentHome implements vscode.Disposable {
 			getStarted: vscode.l10n.t("Get started"),
 			composerPlaceholder: vscode.l10n.t("Describe a task, or paste a Jira, GitLab or Figma link..."),
 			moreActions: vscode.l10n.t("More Actions"),
-			fromTools: vscode.l10n.t("From your tools..."),
+			fromTools: vscode.l10n.t("From Your Tools..."),
 			fromToolsEmpty: vscode.l10n.t("Connect Jira or GitLab in Connections to start from a ticket or a merge request."),
 			tickets: vscode.l10n.t("Your tickets"),
 			mergeRequests: vscode.l10n.t("Merge requests"),

@@ -30,7 +30,7 @@
 .try-choice-menu:not([hidden]),
 .repo-menu:not([hidden]) {
 	position: fixed;
-	padding-top: 4px;
+	padding-top: var(--gc-space-1);
 }
 
 .menu[hidden] {
@@ -42,18 +42,18 @@
 }
 
 .menu-title {
-	padding: 4px 8px 0;
+	padding: var(--gc-space-1) var(--gc-space-2) 0;
 	font-size: var(--gc-text-sm);
 	font-weight: var(--gc-weight-semibold);
 }
 
 .menu-subtitle {
-	padding: 1px 8px 4px;
+	padding: 1px var(--gc-space-2) var(--gc-space-1);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	font-size: var(--gc-text-sm);
-	color: var(--gemini-faint);
+	color: var(--gemini-muted);
 }
 
 /* The "+" menu searches from a bar across its top; the branch menu from a box. */
@@ -61,8 +61,8 @@
 	display: block;
 	box-sizing: border-box;
 	width: calc(100% + 8px);
-	margin: -4px -4px 4px;
-	padding: 8px 12px;
+	margin: -4px -4px var(--gc-space-1);
+	padding: var(--gc-space-2) var(--gc-space-3);
 	border: none;
 	border-bottom: 1px solid var(--gemini-border);
 	outline: none;
@@ -74,27 +74,23 @@
 
 .foot-menu .menu-search {
 	width: calc(100% - 8px);
-	margin: 4px 4px 8px;
-	padding: 8px 8px;
+	margin: var(--gc-space-1) var(--gc-space-1) var(--gc-space-2);
+	padding: var(--gc-space-2) var(--gc-space-2);
 	border: 1px solid var(--vscode-foreground);
 	border-radius: var(--gc-radius-md);
 	background: var(--gemini-surface);
 	font-size: var(--gc-text-md);
 }
 
-.menu-search::placeholder {
-	color: var(--gemini-faint);
-}
-
 .menu-heading {
-	padding: 8px 8px 2px;
+	padding: var(--gc-space-2) var(--gc-space-2) 2px;
 	font-size: var(--gc-text-xs);
-	color: var(--gemini-faint);
+	color: var(--gemini-muted);
 }
 
 .menu-separator {
 	height: 1px;
-	margin: 4px 0;
+	margin: var(--gc-space-1) 0;
 	background: var(--gemini-border);
 }
 
@@ -105,11 +101,11 @@
 .menu-row {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gc-space-2);
 	margin: 0;
 	min-height: var(--gc-menu-row);
 	box-sizing: border-box;
-	padding: 0 8px;
+	padding: 0 var(--gc-space-2);
 	border-radius: var(--gc-radius-sm);
 	white-space: nowrap;
 	cursor: pointer;
@@ -121,7 +117,7 @@
 
 .menu-icon {
 	flex: none;
-	font-size: var(--gc-text-lg) !important;
+	font-size: var(--gc-icon) !important;
 	color: var(--gemini-muted);
 }
 
@@ -136,17 +132,17 @@
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	color: var(--gemini-faint);
+	color: var(--gemini-muted);
 }
 
 .menu-end {
 	display: flex;
 	flex: none;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gc-space-2);
 	margin-left: auto;
-	padding-left: 8px;
-	color: var(--gemini-faint);
+	padding-left: var(--gc-space-2);
+	color: var(--gemini-muted);
 }
 
 /* Fork Agent: a line from the left that splits into two arrows, as on the agent's row (icons/commands/fork-*.svg). */
@@ -170,14 +166,14 @@
 }
 
 .menu-end .codicon {
-	font-size: var(--gc-text-lg);
+	font-size: var(--gc-icon);
 }
 
 .menu-end-ok,
 .menu-end-warn {
 	display: inline-flex;
 	align-items: center;
-	gap: 4px;
+	gap: var(--gc-space-1);
 }
 
 .menu-end-ok { color: var(--gemini-ok); }
@@ -185,48 +181,16 @@
 
 .menu-end-ok .codicon,
 .menu-end-warn .codicon {
-	font-size: var(--gc-text-sm);
-}
-
-.menu-switch {
-	position: relative;
-	flex: none;
-	width: 28px;
-	height: 16px;
-	border-radius: var(--gc-radius-pill);
-	background: var(--gemini-switch-off);
-	transition: background var(--gc-motion);
-}
-
-.menu-switch::after {
-	content: "";
-	position: absolute;
-	top: 2px;
-	left: 2px;
-	width: 12px;
-	height: 12px;
-	border-radius: 50%;
-	background: var(--gemini-surface);
-	transition: transform var(--gc-motion);
-}
-
-.menu-switch.on {
-	background: var(--vscode-button-background);
-}
-
-.menu-switch.on::after {
-	transform: translateX(12px);
+	font-size: var(--gc-icon-sm);
 }
 
 .menu-empty {
-	padding: 8px;
 	white-space: normal;
-	color: var(--gemini-faint);
 }
 
 @media (prefers-reduced-motion: no-preference) {
 	.menu:not([hidden]) {
-		animation: gemini-menu-pop 120ms ease-out;
+		animation: gemini-menu-pop var(--gc-motion);
 	}
 }
 
@@ -246,7 +210,7 @@
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 8px;
+	gap: var(--gc-space-2);
 	width: 100%;
 	text-align: start;
 	cursor: pointer;
@@ -282,7 +246,7 @@
 	margin: 0;
 	overflow: visible;
 	max-width: min(320px, calc(100vw - 8px));
-	padding: 4px 8px;
+	padding: var(--gc-space-1) var(--gc-space-2);
 	border: var(--gc-hairline);
 	border-radius: var(--gc-radius-overlay);
 	background: var(--gemini-popover);

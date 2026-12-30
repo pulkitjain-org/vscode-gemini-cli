@@ -7,7 +7,7 @@ import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { CliExtension, isExtensionSource, parseExtensionList, parseMemoryList, runCliCommands } from '../acp/cliCommands';
-import { CliPreference, cliTunings, CliTuningKey, defaultApprovalModes, defaultKeepChats, isCliTuning, isCliTuningKey, isKeepChats, keepChatsChoices, keepChatsForever, readCliPreferences, setCliPreference } from '../acp/cliPreferences';
+import { CliPreference, cliTunings, CliTuningKey, defaultKeepChats, isCliTuning, isCliTuningKey, isKeepChats, keepChatsChoices, keepChatsForever, readCliPreferences, setCliPreference } from '../acp/cliPreferences';
 import { geminiDir } from '../acp/directRequest';
 import { appendMemory } from '../acp/memory';
 import { errorMessage } from '../acp/errors';
@@ -21,19 +21,18 @@ import { ownTrustRules, readTrustRules, staleTrustRules, type TrustLevel, type T
 import { trustRows, type TrustRow } from '../acp/trustRows';
 import type { AgentService } from './agentService';
 import { configSection, type getAgentCommand, getWorkspaceCwd, workspaceFolderPaths } from './configuration';
-import { configuredDefaultMode } from './defaultMode';
 import { developerToolsOn } from './developerTools';
 import { tildify } from './displayText';
 import { CliReport, ContextCostView, ExtensionView, FromSettingsPage, HookView, McpServerView, MemoryFileView, PreferencesView, RulesFileView, SettingRowView, SettingSectionView, SettingsPageView, SkillView, SubagentView, ToSettingsPage, TrustRowView, TrustView } from './panelProtocol';
 import { SettingsPageStrings } from './panelStrings';
 import type { forgetSkills } from './teamCommands';
-import { cliModeList } from '../acp/sessionSettings';
+import { defaultBranchPrefix } from './branchDefaults';
 import { PagePanel, PageShell, SinglePage } from './pagePanel';
 import { agentSetupTabs, agentSetupTabsLabel, agentSetupTitle, openAgentSetupTab } from './agentSetupTabs';
 import { ContextCost, heavyReadings, measureCalls } from '../acp/contextCost';
 import type { ContextMeasures } from './chat/chatContext';
 import { showError } from './errorNotice';
-import { ContributedSection, parseSettingValue, resolveNls, sameValue, sectionId, sectionTitle, SettingRow, settingSections, settingTarget } from '../acp/settingsModel';
+import { choicesFor, ContributedSection, ownSectionsOrder, parseSettingValue, resolveNls, revealTarget, sameValue, sectionId, sectionTitle, SettingChoice, settingEntry, SettingPresentation, SettingRow, settingSections, settingTarget } from '../acp/settingsModel';
 
 const viewType = 'gemini.projectSettings';
 /** The extension's own id, whose `packageJSON` holds the contributed settings. */
@@ -43,8 +42,13 @@ const extensionId = 'gemini-fork.gemini';
 interface ResolvedSection {
 	readonly id: string;
 	readonly title: string;
+	/** Its place among the sections, which decides whether it comes before or after the ones the page builds itself. */
+	readonly order: number;
 	readonly settings: readonly SettingRow[];
 }
+
+/** The sections the page builds itself, which a link into the page may name: Gemini CLI, What agents load and Trusted Folders. */
+const ownSections = ['cli', 'loads', 'trust'];
 
 /**
  * Project Helpers: what every Gemini agent loads when it starts. MCP servers,
@@ -96,6 +100,8 @@ export class SettingsPage implements vscode.Disposable {
 	private contextFolder: string | undefined;
 	/** The contributed settings, read once from the extension's package.json and package.nls.json. */
 	private contributed: Promise<readonly ResolvedSection[]> | undefined;
+	/** The section or setting a link into the page named, shown once the page has its view. */
+	private wanted: string | undefined;
 
 	/** `contextCost` measures what every model call carries in each folder and keeps the results (chatContext.ts). */
 	constructor(private readonly extensionUri: vscode.Uri, private readonly service: AgentService, private readonly host: SettingsHost, private readonly contextCost?: SettingsContextCost) {
@@ -104,7 +110,8 @@ export class SettingsPage implements vscode.Disposable {
 			...contextCost ? [contextCost.onDidChange(folder => folder === this.measuredFolder() && void this.update())] : [],
 			// A setting changed here, or in the editor's own Settings: every row shows its value in effect.
 			vscode.workspace.onDidChangeConfiguration(e => e.affectsConfiguration(configSection) && void this.update()),
-			vscode.commands.registerCommand('gemini.projectSettings', () => this.show()),
+			// A notice that mentions a setting passes its key, or a section's id, and the page opens there.
+			vscode.commands.registerCommand('gemini.projectSettings', (target?: unknown) => this.show(typeof target === 'string' ? target : undefined)),
 			vscode.commands.registerCommand('gemini.newSkill', () => this.newSkill()),
 			service.onDidChangeMcpProblems(() => void this.update()),
 			// GeminiCode's own trust changes and edits to the file elsewhere, such as the terminal's CLI.
@@ -122,8 +129,13 @@ export class SettingsPage implements vscode.Disposable {
 		);
 	}
 
-	show(): void {
+	/** Opens the page, at `target` when given: a setting's key or a section's id. */
+	show(target?: string): void {
+		this.wanted = target;
 		if (this.page.show()) {
+			if (target) {
+				void this.update();
+			}
 			return;
 		}
 		void this.refreshCli();
@@ -171,6 +183,11 @@ export class SettingsPage implements vscode.Disposable {
 			...view.memory.state === 'ready' ? view.memory.items.map(m => m.path) : [],
 		]);
 		page.post({ type: 'view', view });
+		const wanted = this.wanted && revealTarget(view.settings, this.wanted, ownSections);
+		this.wanted = undefined;
+		if (wanted) {
+			page.post({ type: 'reveal', ...wanted });
+		}
 	}
 
 	/**
@@ -304,7 +321,7 @@ export class SettingsPage implements vscode.Disposable {
 		const folder = this.measuredFolder();
 		const cost = this.contextCost?.cost(folder);
 		return {
-			settings: await this.settingsView(),
+			settings: await this.settingsView(readCliPreferences(personal).defaultApprovalMode),
 			servers,
 			skills, subagents, hooks, extensions: this.extensions, memory: this.memory, rules, preferences: this.preferencesView(personal),
 			contextCost: await this.contextCostView(folder, cost),
@@ -323,11 +340,21 @@ export class SettingsPage implements vscode.Disposable {
 		return this.contributed ??= (async () => {
 			const read = (file: string) => fs.readFile(path.join(this.extensionUri.fsPath, file), 'utf8');
 			const packageJson = (vscode.extensions.getExtension(extensionId)?.packageJSON ?? JSON.parse(await read('package.json'))) as { readonly contributes?: { readonly configuration?: ContributedSection | readonly ContributedSection[] } };
-			const strings = await read('package.nls.json').then(text => JSON.parse(text) as Readonly<Record<string, string>>, () => ({}));
+			const strings: Readonly<Record<string, string>> = await read('package.nls.json').then(text => JSON.parse(text) as Readonly<Record<string, string>>, () => ({}));
 			const configuration = packageJson.contributes?.configuration ?? [];
-			return settingSections(Array.isArray(configuration) ? configuration : [configuration as ContributedSection]).map(section => ({
+			const contributed = Array.isArray(configuration) ? configuration : [configuration as ContributedSection];
+			// A label the contribution's own strings give (`configuration.<key>.label`) comes first, then the page's written one.
+			const written: Record<string, SettingPresentation> = { ...settingWording() };
+			for (const key of contributed.flatMap(section => Object.keys(section.properties))) {
+				const label = strings[`configuration.${key.replace(/^gemini\./, '')}.label`];
+				if (label) {
+					written[key] = { ...written[key], label };
+				}
+			}
+			return settingSections(contributed, written).map(section => ({
 				id: sectionId(section.title),
 				title: sectionTitle(section.title, strings),
+				order: section.order,
 				settings: section.settings.map(setting => ({
 					...setting,
 					help: resolveNls(setting.help, strings),
@@ -338,33 +365,52 @@ export class SettingsPage implements vscode.Disposable {
 		})();
 	}
 
-	/** Every contributed setting with its value in effect, and where a change goes. */
-	private async settingsView(): Promise<SettingSectionView[]> {
+	/** Every contributed setting with its value in effect, and where a change goes; `cliMode` is the Gemini CLI's own default approval mode, which an unset mode follows. */
+	private async settingsView(cliMode: string): Promise<SettingSectionView[]> {
 		const sections = await this.contributedSettings();
 		const config = vscode.workspace.getConfiguration();
 		const workspaceOpen = !!vscode.workspace.workspaceFolders?.length;
-		return sections.map(section => ({
-			id: section.id,
-			title: section.title,
-			settings: section.settings.map((setting): SettingRowView => {
-				const value = config.get(setting.key);
-				return {
-					key: setting.key,
-					label: setting.label,
-					help: setting.help,
-					control: setting.control,
-					value,
-					default: setting.default,
-					...setting.choices ? { choices: setting.choices } : {},
-					...setting.minimum !== undefined ? { minimum: setting.minimum } : {},
-					...setting.maximum !== undefined ? { maximum: setting.maximum } : {},
-					target: settingTarget(setting.scope, workspaceOpen),
-					modified: !sameValue(value, setting.default),
-					advanced: setting.advanced,
-					...setting.deprecated ? { deprecated: setting.deprecated } : {},
-				};
-			}),
-		}));
+		const has = (section: ResolvedSection, key: string) => section.settings.some(setting => setting.key === key);
+		const audit = agentSetupTabs('loads').find(tab => tab.id === 'audit');
+		return sections.map(section => {
+			const links = [
+				...has(section, 'gemini.notifications') ? [{ id: 'appearance', label: vscode.l10n.t("Appearance") }] : [],
+				...audit && has(section, 'gemini.audit.keepDays') ? [{ id: audit.id, label: audit.label }] : [],
+			];
+			return {
+				id: section.id,
+				title: section.title,
+				...section.order > ownSectionsOrder ? { below: true as const } : {},
+				...has(section, 'gemini.approval.allowYolo') ? { trust: true as const } : {},
+				...links.length ? { links } : {},
+				settings: section.settings.map((setting): SettingRowView => {
+					// Where "not set" is a choice of its own, the value is what a settings file holds, never the default.
+					const info = setting.unset ? config.inspect(setting.key) : undefined;
+					const value = setting.unset ? info?.workspaceFolderValue ?? info?.workspaceValue ?? info?.globalValue ?? null : config.get(setting.key);
+					const choices = setting.unset && setting.choices
+						? [{ value: null, label: vscode.l10n.t("Follow the Gemini CLI ({0})", setting.choices.find(choice => choice.value === cliMode)?.label ?? cliMode) }, ...setting.choices.slice(1)]
+						: choicesFor(setting, value);
+					const held = value !== null && typeof value === 'object' ? value as Readonly<Record<string, unknown>> : {};
+					return {
+						key: setting.key,
+						label: setting.label,
+						help: setting.help,
+						control: setting.control,
+						value,
+						default: setting.default,
+						...choices ? { choices } : {},
+						...setting.fields ? { fields: setting.fields.map(field => field.choices ? { ...field, choices: choicesFor({ choices: field.choices, otherLabel: '{0}' }, held[field.name]) } : field) } : {},
+						...setting.minimum !== undefined ? { minimum: setting.minimum } : {},
+						...setting.maximum !== undefined ? { maximum: setting.maximum } : {},
+						target: settingTarget(setting.scope, workspaceOpen),
+						modified: setting.unset ? value !== null : !sameValue(value, setting.default),
+						advanced: setting.advanced,
+						...setting.restarts ? { restarts: true as const } : {},
+						...setting.deprecated ? { deprecated: setting.deprecated } : {},
+					};
+				}),
+			};
+		});
 	}
 
 	/** A row's control changed: the value, checked against the contribution, goes to the user's or the workspace's settings. */
@@ -379,8 +425,46 @@ export class SettingsPage implements vscode.Disposable {
 			return;
 		}
 		const workspace = settingTarget(setting.scope, !!vscode.workspace.workspaceFolders?.length) === 'workspace';
-		// The default is written as no entry, as the editor's Settings does, so the file stays as small as the user's choices.
-		await config.update(key, !workspace && sameValue(parsed.value, setting.default) ? undefined : parsed.value, workspace ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
+		await config.update(key, settingEntry(setting, parsed.value, workspace), workspace ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
+	}
+
+	/** A picker's choice that asks, such as "Custom model...": the value is typed into an input box, then saved as any other; `field` is the property of an object setting it goes to. */
+	private async askSetting(key: string, field?: string): Promise<void> {
+		const setting = (await this.contributedSettings()).flatMap(section => section.settings).find(each => each.key === key);
+		const part = field === undefined ? undefined : setting?.fields?.find(each => each.name === field);
+		if (!setting || (field !== undefined && !part)) {
+			return;
+		}
+		const now = vscode.workspace.getConfiguration().get<unknown>(key);
+		const held = now !== null && typeof now === 'object' ? now as Readonly<Record<string, unknown>> : {};
+		const current = part ? held[part.name] : now;
+		const typed = await vscode.window.showInputBox({
+			title: part ? vscode.l10n.t("{0}: {1}", setting.label, part.label) : setting.label,
+			prompt: vscode.l10n.t("A model's name, as the Gemini CLI knows it"),
+			value: typeof current === 'string' && !(part?.choices ?? setting.choices)?.some(choice => choice.value === current) ? current : '',
+			validateInput: value => value.trim() ? undefined : vscode.l10n.t("Enter a model's name."),
+		});
+		if (typed?.trim()) {
+			await this.setSetting(key, part ? { ...held, [part.name]: typed.trim() } : typed.trim());
+		}
+	}
+
+	/** Restart Agent: at once while nothing runs; while agents work, only after the user agreed to stop their turns. */
+	private async restartAgent(): Promise<void> {
+		const working = this.service.runtime.runningTurns;
+		if (working > 0) {
+			const restart = vscode.l10n.t("Restart");
+			const answer = await vscode.window.showWarningMessage(vscode.l10n.t("Restart the agent?"), {
+				modal: true,
+				detail: working === 1
+					? vscode.l10n.t("1 agent is working. Restarting stops its turn; its chat stays.")
+					: vscode.l10n.t("{0} agents are working. Restarting stops their turns; their chats stay.", working),
+			}, restart);
+			if (answer !== restart) {
+				return;
+			}
+		}
+		this.service.restart();
 	}
 
 	/** Reset: the setting leaves the user's settings and the workspace's, so the default applies again. */
@@ -514,16 +598,13 @@ export class SettingsPage implements vscode.Disposable {
 			[keepChatsForever]: vscode.l10n.t("Until I delete them"),
 		};
 		const values = keepChatsChoices.includes(preferences.keepChats) ? keepChatsChoices : [...keepChatsChoices, preferences.keepChats];
-		// The CLI's own names for its modes, as a session lists them.
-		const modeNames = new Map(cliModeList.map(mode => [mode.id, mode.name]));
-		const own = configuredDefaultMode();
+		const defaults = readCliPreferences({});
 		return {
 			...preferences,
 			keepChatsChoices: values.map(value => ({ value, label: value === defaultKeepChats ? vscode.l10n.t("{0} (default)", labels[value]) : labels[value] ?? value })),
-			defaultApprovalModeChoices: defaultApprovalModes.map(value => ({ value, label: value === 'default' ? vscode.l10n.t("{0} (the CLI's default)", modeNames.get(value) ?? value) : modeNames.get(value) ?? value })),
-			...own !== undefined ? { ownDefaultMode: modeNames.get(own) ?? own } : {},
 			tuning: tuningRows(preferences),
 			display: tildify(this.personalSettings()),
+			changed: resettablePreferences.filter(key => preferences[key] !== defaults[key]),
 		};
 	}
 
@@ -549,7 +630,7 @@ export class SettingsPage implements vscode.Disposable {
 					}
 					return;
 				case 'restart':
-					this.service.restart();
+					await this.restartAgent();
 					return;
 				case 'toggle':
 					await setServerEnabled(path.join(geminiDir(), 'mcp-server-enablement.json'), message.name, message.enabled);
@@ -607,6 +688,14 @@ export class SettingsPage implements vscode.Disposable {
 				case 'setPreference':
 					await this.setPreference(message.key, message.value);
 					break;
+				case 'resetPreference': {
+					// Back to the CLI's own default, written as the value so the file's other keys stay as they are.
+					const key = resettablePreferences.find(each => each === message.key);
+					if (key) {
+						await this.setPreference(key, readCliPreferences({})[key]);
+					}
+					break;
+				}
 				case 'installExtension':
 					await this.installExtension();
 					return;
@@ -640,6 +729,17 @@ export class SettingsPage implements vscode.Disposable {
 				case 'resetSetting':
 					await this.resetSetting(message.key);
 					break;
+				case 'askSetting':
+					await this.askSetting(message.key, message.field);
+					break;
+				case 'copySettingId':
+					if ((await this.contributedSettings()).some(section => section.settings.some(setting => setting.key === message.key))) {
+						await vscode.env.clipboard.writeText(message.key);
+					}
+					return;
+				case 'appearance':
+					await vscode.commands.executeCommand('gemini.appearance');
+					return;
 				case 'openTab':
 					// Answered by the page shell (PagePanel) before it reaches here.
 					return;
@@ -955,15 +1055,13 @@ export class SettingsPage implements vscode.Disposable {
 			written = await setCliPreference(file, key, value);
 		} else if ((key === 'permanentApproval' || key === 'planRouting' || key === 'usageStatistics') && typeof value === 'boolean') {
 			written = await setCliPreference(file, key, value);
-		} else if (key === 'defaultApprovalMode' && typeof value === 'string' && defaultApprovalModes.includes(value)) {
-			written = await setCliPreference(file, key, value);
 		} else if (isCliTuningKey(key) && isCliTuning(key, value)) {
 			written = await setCliPreference(file, key, value);
 		} else {
 			return;
 		}
 		if (!written) {
-			await this.cannotRewrite(file, isCliTuningKey(key) ? `"${cliTunings()[key].path[0]}"` : key === 'keepChats' || key === 'defaultApprovalMode' ? '"general"' : key === 'permanentApproval' ? '"security"' : key === 'planRouting' ? '"general"' : '"privacy"');
+			await this.cannotRewrite(file, isCliTuningKey(key) ? `"${cliTunings()[key].path[0]}"` : key === 'keepChats' ? '"general"' : key === 'permanentApproval' ? '"security"' : key === 'planRouting' ? '"general"' : '"privacy"');
 			return;
 		}
 		this.offerRestart(vscode.l10n.t("Saved to {0}. New agents use it.", tildify(file)));
@@ -1042,7 +1140,11 @@ export class SettingsPage implements vscode.Disposable {
 
 	private offerRestart(message: string): void {
 		const restart = vscode.l10n.t("Restart Agent");
-		void vscode.window.showInformationMessage(message, restart).then(choice => choice === restart && this.service.restart());
+		void vscode.window.showInformationMessage(message, restart).then(choice => {
+			if (choice === restart) {
+				void this.restartAgent();
+			}
+		});
 	}
 
 	private shell(): PageShell {
@@ -1065,14 +1167,14 @@ export function settingsPageStrings(): SettingsPageStrings {
 		contextTotal: vscode.l10n.t("{0} tokens in every model call"),
 		characters: vscode.l10n.t("{0} characters"),
 		title: vscode.l10n.t("Settings"),
-		subtitle: vscode.l10n.t("Every GeminiCode setting, and what every Gemini agent loads when it starts, shared with the gemini command in your terminal. Changes to loads apply to new agents."),
+		subtitle: vscode.l10n.t("Every GeminiCode setting, and what every Gemini agent loads when it starts, shared with the gemini command in your terminal. Changes to what agents load apply to new agents."),
 		restart: vscode.l10n.t("Restart Agent"),
 		servers: vscode.l10n.t("MCP servers"),
 		serversHint: vscode.l10n.t("Tools agents can use, such as GitHub, a database or your docs. A project's servers load once you trust its folder."),
 		addServer: vscode.l10n.t("Add Server"),
 		connections: vscode.l10n.t("Connections"),
 		noServers: vscode.l10n.t("No MCP servers yet."),
-		edit: vscode.l10n.t("Edit in settings"),
+		edit: vscode.l10n.t("Edit in Settings"),
 		enable: vscode.l10n.t("Use this server"),
 		failed: vscode.l10n.t("Failed to start: {0}"),
 		skills: vscode.l10n.t("Skills"),
@@ -1099,7 +1201,7 @@ export function settingsPageStrings(): SettingsPageStrings {
 		noExtensions: vscode.l10n.t("No extensions installed."),
 		enableExtension: vscode.l10n.t("Use this extension"),
 		updateExtension: vscode.l10n.t("Update"),
-		uninstallExtension: vscode.l10n.t("Uninstall"),
+		uninstallExtension: vscode.l10n.t("Uninstall\u2026"),
 		memory: vscode.l10n.t("Memory"),
 		memoryHint: vscode.l10n.t("The GEMINI.md files the CLI loads for this folder, from your home folder down to subfolders and extensions."),
 		addMemory: vscode.l10n.t("Add Memory"),
@@ -1113,11 +1215,8 @@ export function settingsPageStrings(): SettingsPageStrings {
 		missing: vscode.l10n.t("Not created yet"),
 		enableSkill: vscode.l10n.t("Use this skill"),
 		signIn: vscode.l10n.t("Sign In"),
-		preferences: vscode.l10n.t("Gemini CLI settings"),
+		preferences: vscode.l10n.t("Gemini CLI"),
 		preferencesHint: vscode.l10n.t("Your own settings in {0}. A project's .gemini/settings.json can override them."),
-		defaultApprovalMode: vscode.l10n.t("Default approval mode"),
-		defaultApprovalModeHint: vscode.l10n.t("The mode a new agent starts in, as the CLI's own /settings sets it. YOLO is picked on purpose, never by default."),
-		ownDefaultModeNote: vscode.l10n.t("GeminiCode's gemini.agents.defaultMode is set to {0}, which wins here; clear it to follow the CLI."),
 		permanentApproval: vscode.l10n.t("Allow for all future sessions"),
 		permanentApprovalHint: vscode.l10n.t("Permission prompts offer to allow a tool or command from now on, so trusted commands such as npm test stop asking in every new chat."),
 		planRouting: vscode.l10n.t("Plan with Pro, build with Flash"),
@@ -1128,28 +1227,125 @@ export function settingsPageStrings(): SettingsPageStrings {
 		keepChatsHint: vscode.l10n.t("The Gemini CLI deletes saved chats older than this, so they no longer show under Restore Session."),
 		trust: vscode.l10n.t("Trusted Folders"),
 		trustHint: vscode.l10n.t("Where the Gemini CLI loads a folder's own settings, hooks and MCP servers. Shared with the terminal."),
-		trustFolder: vscode.l10n.t("Trust Folder..."),
-		trustParent: vscode.l10n.t("Trust a Parent Folder..."),
-		neverTrust: vscode.l10n.t("Never Trust a Folder..."),
+		trustFolder: vscode.l10n.t("Trust Folder\u2026"),
+		trustParent: vscode.l10n.t("Trust a Parent Folder\u2026"),
+		neverTrust: vscode.l10n.t("Never Trust a Folder\u2026"),
 		removeTrust: vscode.l10n.t("Remove"),
 		noTrust: vscode.l10n.t("No trusted folders yet."),
 		search: vscode.l10n.t("Search settings"),
 		noMatches: vscode.l10n.t("No settings match \"{0}\"."),
 		sideIndex: vscode.l10n.t("Settings sections"),
-		loads: tabs.find(tab => tab.id === 'loads')?.label ?? '',
+		loads: vscode.l10n.t("What agents load"),
 		otherPages: tabs.filter(tab => tab.id !== 'loads').map(tab => ({ id: tab.id, label: tab.label })),
 		savedInWorkspace: vscode.l10n.t("Saved for this workspace"),
-		reset: vscode.l10n.t("Reset to default"),
+		reset: vscode.l10n.t("Reset to Default"),
 		advanced: vscode.l10n.t("Advanced"),
 		deprecated: vscode.l10n.t("Deprecated"),
 		addEntry: vscode.l10n.t("Add"),
 		removeEntry: vscode.l10n.t("Remove"),
 		entryPlaceholder: vscode.l10n.t("New entry"),
 		invalidJson: vscode.l10n.t("Not valid JSON; the last valid value is kept."),
+		numberBetween: vscode.l10n.t("Enter a whole number from {0} to {1}."),
+		numberAtLeast: vscode.l10n.t("Enter a whole number, {0} or more."),
+		numberAtMost: vscode.l10n.t("Enter a whole number, {0} or less."),
+		numberAny: vscode.l10n.t("Enter a number."),
+		restartsAgent: vscode.l10n.t("Restarts the agent"),
+		more: vscode.l10n.t("More Actions"),
+		copySettingId: vscode.l10n.t("Copy Setting ID"),
+		showAdvanced: vscode.l10n.t("Show {0} Advanced Settings"),
+		showAdvancedOne: vscode.l10n.t("Show 1 Advanced Setting"),
+		hideAdvanced: vscode.l10n.t("Hide Advanced Settings"),
 	};
 }
 
-/** A Trusted Folders row in plain words. */
+/** The Gemini CLI settings Reset puts back to the CLI's own default: every one the page offers. */
+const resettablePreferences: readonly Exclude<CliPreference, 'defaultApprovalMode'>[] = ['permanentApproval', 'planRouting', 'usageStatistics', 'keepChats', ...Object.keys(cliTunings()) as CliTuningKey[]];
+
+/**
+ * The page's own words for the settings, and the controls that fit a few of
+ * them better than their type does: a label per setting in place of one made
+ * from its key, a picker where a text box wanted magic words or a number had
+ * the same few choices as another page, and a field per property where an
+ * object was edited as JSON. @public: the page tests read it by name
+ * (`hostExport`), to check that every setting has a label.
+ */
+export function settingWording(): Readonly<Record<string, SettingPresentation>> {
+	const custom: SettingChoice = { value: null, label: vscode.l10n.t("Custom model\u2026"), ask: true };
+	const days = (count: number): SettingChoice => ({ value: count, label: count ? vscode.l10n.t("{0} days", count) : vscode.l10n.t("Forever") });
+	const labels: Readonly<Record<string, string>> = {
+		'gemini.projectId': vscode.l10n.t("Google Cloud project"),
+		'gemini.cli.checkForUpdates': vscode.l10n.t("Check for Gemini CLI updates"),
+		'gemini.app.checkForUpdates': vscode.l10n.t("Check for GeminiCode updates"),
+		'gemini.cliPath': vscode.l10n.t("Gemini CLI path"),
+		'gemini.cli.version': vscode.l10n.t("Gemini CLI version"),
+		'gemini.cli.registry': vscode.l10n.t("npm registry for the Gemini CLI"),
+		'gemini.agents.startEarly': vscode.l10n.t("Start the Gemini CLI when GeminiCode opens"),
+		'gemini.agents.defaultMode': vscode.l10n.t("Approval mode for new agents"),
+		'gemini.agents.ownBranch': vscode.l10n.t("Start each agent on its own branch"),
+		'gemini.agents.branchDefaults': vscode.l10n.t("Defaults for agents on a branch"),
+		'gemini.agents.worktreeSetup': vscode.l10n.t("Setup command for an agent's copy"),
+		'gemini.agents.idleCopyDays': vscode.l10n.t("Days before an unused copy is listed"),
+		'gemini.agents.allWorkspaceFolders': vscode.l10n.t("Let agents use every folder of the window"),
+		'gemini.projects.enabled': vscode.l10n.t("Projects"),
+		'gemini.projects.maxRunningThreads': vscode.l10n.t("Threads at once"),
+		'gemini.verify.maxRounds': vscode.l10n.t("Rounds of failed checks sent back"),
+		'gemini.debugMode.enabled': vscode.l10n.t("Debug mode"),
+		'gemini.approval.allowAutoEdit': vscode.l10n.t("Allow Auto Edit mode"),
+		'gemini.approval.allowYolo': vscode.l10n.t("Allow YOLO mode"),
+		'gemini.tools.allowShell': vscode.l10n.t("Let agents run shell commands"),
+		'gemini.tools.denyEnvironmentCommands': vscode.l10n.t("Block commands that print the environment"),
+		'gemini.mcp.allowedServers': vscode.l10n.t("Allowed MCP servers"),
+		'gemini.chat.sendWith': vscode.l10n.t("Send a message with"),
+		'gemini.chat.foldFinishedWork': vscode.l10n.t("Fold finished work"),
+		'gemini.chat.runCommands': vscode.l10n.t("Run on shell blocks"),
+		'gemini.chat.reactions.enabled': vscode.l10n.t("Emoji reactions"),
+		'gemini.chat.reactions.meanings': vscode.l10n.t("What reactions mean"),
+		'gemini.inlineEdit.enabled': vscode.l10n.t("Quick requests"),
+		'gemini.inlineEdit.model': vscode.l10n.t("Model for quick requests"),
+		'gemini.notifications': vscode.l10n.t("Notifications"),
+		'gemini.keepAwake': vscode.l10n.t("Keep the Mac awake while agents work"),
+		'gemini.home.openOnStartup': vscode.l10n.t("Open Home on startup"),
+		'gemini.layout.showAgentsInNewWorkspaces': vscode.l10n.t("Show the Agents pane in new workspaces"),
+		'gemini.usageMeter.enabled': vscode.l10n.t("Usage meter"),
+		'gemini.browser.enabled': vscode.l10n.t("Let agents use the browser"),
+		'gemini.browser.allowOtherSites': vscode.l10n.t("Let agents open other sites"),
+		'gemini.browser.keepSignIns': vscode.l10n.t("Keep agents' sign-ins"),
+		'gemini.browser.allowedOrigins': vscode.l10n.t("Allowed sites"),
+		'gemini.index.enabled': vscode.l10n.t("Workspace index"),
+		'gemini.index.buildOn': vscode.l10n.t("Build the index"),
+		'gemini.index.include': vscode.l10n.t("Also index"),
+		'gemini.index.exclude': vscode.l10n.t("Leave out of the index"),
+		'gemini.index.maxFileSizeKb': vscode.l10n.t("Largest file to index (KB)"),
+		'gemini.docs.enabled': vscode.l10n.t("Documentation from the web"),
+		'gemini.docs.allowedDomains': vscode.l10n.t("Allowed documentation sites"),
+		'gemini.team.openMergeRequestsIn': vscode.l10n.t("Open merge requests in"),
+		'gemini.team.runTeamServers': vscode.l10n.t("Run the tools' own MCP servers"),
+		'gemini.figma.viewports': vscode.l10n.t("Figma screen sizes"),
+		'gemini.audit.keepDays': vscode.l10n.t("Keep the audit log for"),
+		'gemini.developer.showTools': vscode.l10n.t("Show developer tools"),
+	};
+	const controls: Readonly<Record<string, SettingPresentation>> = {
+		// Not set, the Gemini CLI's own default applies, which is not this setting's default: a choice of its own, worded with the view.
+		'gemini.agents.defaultMode': { unsetLabel: '' },
+		// `latestFlash` and `sameAsChat` are words to pick, not to type; any other value is a model's name.
+		'gemini.inlineEdit.model': {
+			control: 'picker', otherLabel: '{0}',
+			choices: [{ value: 'latestFlash', label: vscode.l10n.t("Newest Flash") }, { value: 'sameAsChat', label: vscode.l10n.t("Same as the chat") }, custom],
+		},
+		'gemini.agents.branchDefaults': {
+			control: 'fields',
+			fields: [
+				{ name: 'prefix', label: vscode.l10n.t("Branch prefix"), control: 'text', placeholder: defaultBranchPrefix },
+				{ name: 'model', label: vscode.l10n.t("Model"), control: 'picker', choices: [{ value: '', label: vscode.l10n.t("The default model") }, custom] },
+				{ name: 'planFirst', label: vscode.l10n.t("Plan first"), control: 'toggle' },
+			],
+		},
+		// The choices Storage & Audit offers for the same setting.
+		'gemini.audit.keepDays': { control: 'picker', otherLabel: vscode.l10n.t("{0} days"), choices: [7, 30, 90, 365, 0].map(days) },
+	};
+	return Object.fromEntries(Object.keys({ ...labels, ...controls }).map(key => [key, { ...controls[key], ...labels[key] ? { label: labels[key] } : {} }]));
+}
+
 /** Why the CLI would not load a subagent's file. */
 function subagentProblem(problem: NonNullable<Subagent['problem']>): string {
 	switch (problem.kind) {

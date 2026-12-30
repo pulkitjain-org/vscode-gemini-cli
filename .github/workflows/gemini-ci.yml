@@ -180,8 +180,9 @@ jobs:
 
       - name: The fork's tests of its build script edits
         # The compile cache's version tag with a user id (build/lib/nodeCompileCache.ts), and which folders the git
-        # extension takes for an agent's copy (extensions/git/src/geminiAgentCopies.ts); Node's own test runner, no packages.
-        run: node --test build/lib/test/geminiNodeCompileCacheTag.test.ts build/lib/test/geminiGitAgentCopies.test.ts
+        # extension takes for an agent's copy (extensions/git/src/geminiAgentCopies.ts), and the first-paint colours against
+        # the two themes (geminiInitialColors.ts); Node's own test runner, no packages.
+        run: node --test build/lib/test/geminiNodeCompileCacheTag.test.ts build/lib/test/geminiGitAgentCopies.test.ts build/lib/test/geminiInitialColors.test.ts
 
       - name: Compile extension
         run: pnpm run gulp compile-extension:gemini

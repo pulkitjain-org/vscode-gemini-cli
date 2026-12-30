@@ -147,7 +147,7 @@ export function buildDashboard(input: DashboardInput): HomeDashboard {
 		context,
 		quickActions: [
 			{ label: vscode.l10n.t("Review"), icon: 'diff', action: command('gemini.review') },
-			...input.connected.has('snyk') || input.connected.has('sonar') ? [{ label: vscode.l10n.t("Run checks..."), tool: input.connected.has('snyk') ? 'snyk' as const : 'sonar' as const, action: command('gemini.team.runChecksOnBranch') }] : [],
+			...input.connected.has('snyk') || input.connected.has('sonar') ? [{ label: vscode.l10n.t("Run Checks..."), tool: input.connected.has('snyk') ? 'snyk' as const : 'sonar' as const, action: command('gemini.team.runChecksOnBranch') }] : [],
 		],
 		cards,
 		...nothingConnected ? { setup: setupSteps(input) } : {},
@@ -578,7 +578,7 @@ function geminiCard(input: DashboardInput, title: string): HomeCard {
 	const rows: HomeRow[] = [];
 	const used = input.usage?.length ? Math.max(...input.usage.map(q => q.used)) : undefined;
 	if (used !== undefined) {
-		rows.push({ title: vscode.l10n.t("Today: {0}% of daily requests", Math.round(used * 100)), bar: used, link: { label: vscode.l10n.t("Usage details"), action: command('gemini.showUsage') } });
+		rows.push({ title: vscode.l10n.t("Today: {0}% of daily requests", Math.round(used * 100)), bar: used, link: { label: vscode.l10n.t("Usage Details"), action: command('gemini.showUsage') } });
 	}
 	// The CLI's own counts, for every chat on this Mac today; nothing while there has been no request.
 	if (input.tokens?.requests) {
@@ -595,7 +595,7 @@ function geminiCard(input: DashboardInput, title: string): HomeCard {
 		input.versions.cli ? vscode.l10n.t("CLI {0}", input.versions.cli) : '',
 		input.projectId ? vscode.l10n.t("project {0}", input.projectId) : '',
 	].filter(Boolean).join(' · ');
-	rows.push({ icon: 'versions', title: about, link: { label: vscode.l10n.t("Audit log"), action: command('gemini.openAuditLog') } });
+	rows.push({ icon: 'versions', title: about, link: { label: vscode.l10n.t("Audit Log"), action: command('gemini.openAuditLog') } });
 	return { id: 'gemini', title, tool: 'gemini', rows, query: 'retrieveUserQuota · chats/*.jsonl · audit/*.jsonl' };
 }
 

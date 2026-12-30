@@ -73,23 +73,29 @@ describe('package.json', () => {
 		expect(contributes.configuration.some(section => Object.hasOwn(section.properties, 'gemini.developer.showTools'))).toBe(true);
 	});
 
-	it('orders the settings in eight sections, with the removed ones read for a release under a deprecation message', () => {
+	it('orders the settings in ten sections, leaving two places for the sections the Settings page builds, and marks the ones that restart the agent, with the removed ones read for a release under a deprecation message', () => {
 		const sections = contributes.configuration.map(section => ({ title: strings[section.title.slice(1, -1)], order: (section as { readonly order?: number }).order, settings: Object.keys(section.properties).length }));
 		const deprecated = contributes.configuration.flatMap(section => Object.entries(section.properties).filter(([, p]) => Object.hasOwn(p as object, 'deprecationMessage')).map(([key]) => key));
 		const enums = contributes.configuration.flatMap(section => Object.entries(section.properties).filter(([, p]) => Array.isArray((p as { enum?: unknown }).enum) && !Array.isArray((p as { enumItemLabels?: unknown }).enumItemLabels)).map(([key]) => key));
-		expect({ sections, deprecated, enums }).toEqual({
+		const restarts = contributes.configuration.flatMap(section => Object.entries(section.properties).filter(([, p]) => (p as { tags?: string[] }).tags?.includes('restartsAgent')).map(([key]) => key));
+		expect({ sections, deprecated, enums, restarts, restartSentences: Object.keys(strings).filter(key => key.startsWith('configuration.') && /restarts the agent/i.test(strings[key])) }).toEqual({
 			sections: [
-				{ title: 'Gemini: Account and CLI', order: 1, settings: 7 },
-				{ title: 'Gemini: Agents', order: 2, settings: 14 },
-				{ title: 'Gemini: Chat', order: 3, settings: 8 },
-				{ title: 'Gemini: Browser', order: 4, settings: 3 },
-				{ title: 'Gemini: Workspace Index and Docs', order: 5, settings: 5 },
-				{ title: 'Gemini: Team Tools', order: 6, settings: 3 },
-				{ title: 'Gemini: Safety and Limits', order: 7, settings: 10 },
-				{ title: 'Gemini: Developer', order: 8, settings: 1 },
+				{ title: 'Gemini: Account', order: 1, settings: 7 },
+				{ title: 'Gemini: Agents', order: 2, settings: 10 },
+				{ title: 'Gemini: Permissions and safety', order: 3, settings: 5 },
+				{ title: 'Gemini: Chat', order: 4, settings: 7 },
+				{ title: 'Gemini: Notifications and window', order: 5, settings: 5 },
+				{ title: 'Gemini: Browser', order: 6, settings: 4 },
+				{ title: 'Gemini: Index and docs', order: 7, settings: 7 },
+				{ title: 'Gemini: Team tools', order: 8, settings: 3 },
+				{ title: 'Gemini: Storage', order: 11, settings: 2 },
+				{ title: 'Gemini: Developer', order: 12, settings: 1 },
 			],
 			deprecated: ['gemini.storage.keepLogsDays'],
 			enums: [],
+			// The settings the agent's launch reads (agentLaunchSettings in src/host/configuration.ts).
+			restarts: ['gemini.projectId', 'gemini.cliPath', 'gemini.cli.version', 'gemini.agents.allWorkspaceFolders', 'gemini.approval.allowAutoEdit', 'gemini.approval.allowYolo', 'gemini.tools.allowShell', 'gemini.tools.denyEnvironmentCommands', 'gemini.mcp.allowedServers'],
+			restartSentences: [],
 		});
 	});
 

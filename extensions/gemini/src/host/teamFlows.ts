@@ -842,7 +842,7 @@ export class TeamFlows implements vscode.Disposable {
 
 	/** The reviews in progress, to pick one to continue; or another merge request to review. */
 	private async openReview(): Promise<void> {
-		const another = { label: `$(add) ${vscode.l10n.t("Review another merge request...")}`, review: undefined };
+		const another = { label: `$(add) ${vscode.l10n.t("Review Another Merge Request...")}`, review: undefined };
 		const items = this.reviews.inProgress.map(r => ({
 			label: `!${r.iid} ${r.title}`,
 			description: [r.project, r.comments ? vscode.l10n.t("draft: {0}", r.comments) : '', new Date(r.updatedAt).toLocaleString(vscode.env.language, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })].filter(Boolean).join(' \u00b7 '),

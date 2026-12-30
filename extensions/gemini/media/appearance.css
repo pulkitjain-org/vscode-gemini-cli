@@ -1,0 +1,192 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pulkit Jain. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* The Appearance page (webview-src/appearance.ts): the theme's cards, and the code font and the file icons as segmented controls. The column, the headings and the hints are panels.css's. */
+
+/* The code fonts that ship with GeminiCode, so each choice is drawn in its own font. */
+@font-face {
+	font-family: 'JetBrains Mono';
+	font-weight: 100 800;
+	src: url('./fonts/jetbrains-mono-latin-wght-normal.woff2') format('woff2');
+}
+
+@font-face {
+	font-family: 'Geist Mono';
+	font-weight: 100 800;
+	src: url('./fonts/geist-mono-latin-wght-normal.woff2') format('woff2');
+}
+
+.appearance-themes {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--gc-space-3);
+	margin-top: var(--gc-space-3);
+}
+
+/* A theme's card: a sketch of the theme over its name. */
+.appearance-theme {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 0;
+	width: 230px;
+	height: auto;
+	padding: 0;
+	overflow: hidden;
+	border: 1px solid var(--gemini-border);
+	border-radius: var(--gc-radius-lg);
+	font-size: var(--gc-text-md);
+	text-align: left;
+	transition: border-color var(--gc-motion);
+}
+
+.appearance-theme:hover {
+	border-color: var(--gemini-border-strong);
+}
+
+.appearance-theme.chosen {
+	border-color: var(--vscode-focusBorder);
+}
+
+/* The sketch keeps its theme's own colours whatever the window's theme is, forced colours included: it shows the other theme. */
+.appearance-preview {
+	display: flex;
+	height: 120px;
+	forced-color-adjust: none;
+}
+
+.appearance-side {
+	width: 30%;
+}
+
+.appearance-lines {
+	display: grid;
+	flex: 1;
+	align-content: start;
+	gap: var(--gc-space-2);
+	padding: var(--gc-space-3);
+}
+
+.appearance-lines i {
+	display: block;
+	height: 6px;
+	border-radius: var(--gc-radius-xs);
+}
+
+.appearance-lines .w45 { width: 45%; }
+.appearance-lines .w60 { width: 60%; }
+.appearance-lines .w70 { width: 70%; }
+.appearance-lines .w85 { width: 85%; }
+
+.appearance-theme.dark .appearance-side { background: #1f1f1f; }
+.appearance-theme.dark .appearance-lines { background: #181818; }
+.appearance-theme.dark i { background: #383a42; }
+.appearance-theme.dark i.on { background: #c2c6cf; }
+.appearance-theme.light .appearance-side { background: #f5f5f6; }
+.appearance-theme.light .appearance-lines { background: #ffffff; }
+.appearance-theme.light i { background: #d2d4d8; }
+.appearance-theme.light i.on { background: #41454e; }
+
+.appearance-theme-name {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--gc-space-2);
+	padding: var(--gc-space-2) var(--gc-space-3);
+	border-top: var(--gc-hairline);
+}
+
+/* The tick says which is chosen without colour. */
+.appearance-theme .codicon-check {
+	visibility: hidden;
+}
+
+.appearance-theme.chosen .codicon-check {
+	visibility: visible;
+}
+
+/* Text in the link colour, with a click area a full control high. */
+.appearance-more {
+	min-height: var(--gc-control);
+	margin-top: var(--gc-space-2);
+	padding: 0;
+}
+
+/* One control of several choices, as Home's Here / On Its Own Branch. */
+.appearance-seg {
+	display: inline-flex;
+	flex-wrap: wrap;
+	gap: 2px;
+	margin-top: var(--gc-space-2);
+	padding: 2px;
+	border: 1px solid var(--gemini-border);
+	border-radius: var(--gc-radius-md);
+}
+
+.appearance-seg button {
+	padding: 0 var(--gc-space-3);
+	border-color: transparent;
+	border-radius: var(--gc-radius-sm);
+	background: none;
+	color: var(--gemini-muted);
+}
+
+/* With :not(:disabled), so they hold over the pages' plain button when pointed at (glass.css). */
+.appearance-seg button:hover:not(:disabled) {
+	background: var(--gemini-hover);
+	color: var(--vscode-foreground);
+}
+
+.appearance-seg button.chosen,
+.appearance-seg button.chosen:hover:not(:disabled) {
+	background: var(--gc-pressed);
+	color: var(--vscode-foreground);
+}
+
+/* GeminiCode's icons on a few files; under another icon theme the names stay and the icons go. */
+.appearance-files {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--gc-space-2) var(--gc-space-4);
+	margin-top: var(--gc-space-3);
+	color: var(--gemini-muted);
+}
+
+.appearance-files span {
+	display: flex;
+	align-items: center;
+	gap: var(--gc-space-1);
+}
+
+.appearance-files img {
+	width: 16px;
+	height: 16px;
+}
+
+.appearance-files.plain img {
+	visibility: hidden;
+}
+
+/* The icons drawn for the window's own light or dark. */
+.appearance-files img.light,
+body:is(.vscode-light, .vscode-high-contrast-light) .appearance-files img.dark {
+	display: none;
+}
+
+body:is(.vscode-light, .vscode-high-contrast-light) .appearance-files img.light {
+	display: inline;
+}
+
+/* The contrast themes mark the chosen one with their own border, forced colours with the system's highlight. */
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) .appearance-seg button.chosen {
+	border-color: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+}
+
+@media (forced-colors: active) {
+	.appearance-theme.chosen,
+	.appearance-seg button.chosen {
+		border-color: Highlight;
+	}
+}

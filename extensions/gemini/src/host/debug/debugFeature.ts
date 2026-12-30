@@ -356,7 +356,7 @@ export class DebugFeature implements DebugFeatureApi {
 				continue;
 			}
 			const files = [...new Set(record.regions.map(region => region.file))];
-			const clean = vscode.l10n.t("Clean up");
+			const clean = vscode.l10n.t("Clean Up");
 			const open = vscode.l10n.t("Open");
 			void vscode.window.showWarningMessage(vscode.l10n.t("Debug code was left in {0} files by a Debug mode that ended with the window ({1}).", files.length, record.title || path.basename(record.folder)), clean, open).then(async picked => {
 				if (picked === open) {
@@ -366,7 +366,7 @@ export class DebugFeature implements DebugFeatureApi {
 				if (picked !== clean) {
 					return;
 				}
-				const anyway = vscode.l10n.t("Remove anyway");
+				const anyway = vscode.l10n.t("Remove Anyway");
 				const left: typeof record.regions[number][] = [];
 				for (const region of record.regions) {
 					const outcome = await this.editor.remove(region);

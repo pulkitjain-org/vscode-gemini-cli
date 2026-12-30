@@ -26,7 +26,7 @@ body.files-page {
 	flex: 1;
 	min-width: 0;
 	box-sizing: border-box;
-	padding: 56px 32px 24px;
+	padding: 56px var(--gc-space-6) var(--gc-space-5);
 	overflow-y: auto;
 }
 
@@ -60,9 +60,9 @@ body.files-page {
 .files-search {
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	margin-bottom: 16px;
-	padding: 8px 12px;
+	gap: var(--gc-space-2);
+	margin-bottom: var(--gc-space-4);
+	padding: var(--gc-space-2) var(--gc-space-3);
 	border: 1px solid var(--gemini-border-strong);
 	border-radius: var(--gc-radius-pill);
 	background: var(--vscode-input-background);
@@ -86,8 +86,8 @@ body.files-page {
 }
 
 .files-heading {
-	margin: 24px 0 8px;
-	padding: 0 8px;
+	margin: var(--gc-space-5) 0 var(--gc-space-2);
+	padding: 0 var(--gc-space-2);
 	color: var(--gemini-muted);
 	font-size: var(--gc-text-sm);
 	font-weight: var(--gc-weight-semibold);
@@ -96,10 +96,10 @@ body.files-page {
 button.files-row {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gc-space-2);
 	width: 100%;
 	min-width: 0;
-	padding: 4px 8px;
+	padding: var(--gc-space-1) var(--gc-space-2);
 	border: none;
 	border-radius: var(--gemini-radius-small);
 	background: transparent;
@@ -135,20 +135,21 @@ button.files-row:focus-visible {
 }
 
 .files-row.ignored {
-	color: var(--gemini-faint);
+	color: var(--gemini-muted);
 }
 
-.files-empty {
-	margin: 4px 0;
-	padding: 0 8px;
-	color: var(--gemini-muted);
+/* An empty folder is a line of the tree, not the list's empty state (tokens.css). */
+.files-tree-empty {
+	margin: var(--gc-space-1) 0;
+	padding: 0 var(--gc-space-2);
+	text-align: left;
 }
 
 .files-tree-header {
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	padding: 8px 8px 4px 16px;
+	gap: var(--gc-space-2);
+	padding: var(--gc-space-2) var(--gc-space-2) var(--gc-space-1) var(--gc-space-4);
 	color: var(--gemini-muted);
 }
 
@@ -165,7 +166,7 @@ button.files-row:focus-visible {
 	flex: 0 1 auto;
 	min-width: 0;
 	overflow: hidden;
-	padding: 1px 8px;
+	padding: 1px var(--gc-space-2);
 	border: 1px solid var(--gemini-border-strong);
 	border-radius: var(--gc-radius-pill);
 	font-size: var(--gc-text-sm);
@@ -177,7 +178,7 @@ button.files-row:focus-visible {
 .files-tree-rows {
 	flex: 1;
 	overflow: auto;
-	padding: 0 8px 12px;
+	padding: 0 var(--gc-space-2) var(--gc-space-3);
 }
 
 .tree-row {

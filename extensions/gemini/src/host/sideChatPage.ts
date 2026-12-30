@@ -274,7 +274,7 @@ export function sideChatStrings(): SideChatStrings {
 		noEarlier: vscode.l10n.t("Side chats you had with this agent show up here."),
 		threadMeta: vscode.l10n.t("{0} questions \u00b7 {1}"),
 		oneQuestion: vscode.l10n.t("1 question \u00b7 {0}"),
-		remove: vscode.l10n.t("Delete This Side Chat"),
+		remove: vscode.l10n.t("Remove This Side Chat"),
 		emptyTitle: vscode.l10n.t("Ask about this chat"),
 		empty: vscode.l10n.t("Ask about the conversation so far: what the agent changed, why it chose something, what's left. It answers from the chat alone, without stopping the agent or adding to its history. What you ask here is kept with the agent."),
 		placeholder: vscode.l10n.t("Ask about this chat"),

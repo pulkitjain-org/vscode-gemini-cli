@@ -133,8 +133,8 @@ if [ "$full" = 1 ] && touches '^(gemini/scripts/upstream-series\.sh|\.github/wor
 	step 'The upstream move, rehearsed on the pinned tag' gemini/scripts/upstream-series.sh rehearse
 fi
 
-if touches '^(build/lib/(nodeCompileCache\.ts|test/gemini[A-Za-z]*\.test\.ts)|extensions/git/src/geminiAgentCopies\.ts)$'; then
-	step "The fork's tests of its build script edits" node --test build/lib/test/geminiNodeCompileCacheTag.test.ts build/lib/test/geminiGitAgentCopies.test.ts
+if touches '^(build/lib/(nodeCompileCache\.ts|test/gemini[A-Za-z]*\.test\.ts)|extensions/git/src/geminiAgentCopies\.ts|extensions/gemini/themes/|src/vs/workbench/services/themes/common/(geminiInitialColors|workbenchThemeService)\.ts)'; then
+	step "The fork's tests of its build script edits" node --test build/lib/test/geminiNodeCompileCacheTag.test.ts build/lib/test/geminiGitAgentCopies.test.ts build/lib/test/geminiInitialColors.test.ts
 fi
 
 # The scripts' project (extensions/gemini/tsconfig.scripts.json) reads the site's and gemini/scripts' .mts files too.

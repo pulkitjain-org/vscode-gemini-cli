@@ -5,30 +5,99 @@
 
 // The Settings page (src/host/settingsPage.ts): every gemini.* setting from
 // the extension's contribution, in its sections, with a side index and a
-// search box; below them, what every agent loads. The frame is built once;
+// search box; among them the sections the page builds itself, the Gemini
+// CLI's own settings and what every agent loads. The frame is built once;
 // each view from the host patches the settings rows in place and redraws the
-// Loads sections, so a change never loses the search or the focused control.
+// page's own sections, so a change never loses the search or the focused
+// control. The search covers both kinds.
 
 import type { CliReport, ContextCostView, ExtensionView, FromSettingsPage, HookView, McpServerView, MemoryFileView, PreferencesView, RulesFileView, SettingRowView, SettingSectionView, SettingsPageView, SkillView, SubagentView, ToSettingsPage, TrustRowView, TrustView } from '../src/host/panelProtocol';
 import type { SettingsPageStrings } from '../src/host/panelStrings';
-import { filterSettings, helpSegments, sameValue } from '../src/acp/settingsModel';
+import { advancedCount, filterSections, filterSettings, helpSegments, numberProblem, sameValue, type SettingChoice } from '../src/acp/settingsModel';
+import { Menu } from './menu';
 import { button, el, format, icon } from './panelDom';
 import { bootPage } from './panelBoot';
 import { selectMenu, type SelectMenu } from './selectMenu';
+import { settingsSection } from './settingsStorage';
 import { setTip } from './tooltip';
 
 const { strings, post, main: page, start } = bootPage<ToSettingsPage, FromSettingsPage, SettingsPageStrings>();
 
+/** A one-line detail that may be cut with an ellipsis: the whole text is its tooltip. */
+function cut(className: string, text: string): HTMLElement {
+	const node = el('span', className, text);
+	setTip(node, text);
+	return node;
+}
+
+/** A section the page builds itself; the search reads its title, hint and rows (`applyFilter`). */
 function section(title: string, hint: string, action?: HTMLElement): HTMLElement {
-	const node = el('section', 'settings-section');
-	const header = el('div', 'section-header');
-	const text = el('div');
-	text.append(el('h2', undefined, title), el('p', 'hint', hint));
-	header.append(text);
-	if (action) {
-		header.append(action);
-	}
-	node.append(header);
+	return settingsSection(title, hint, action, 'own-section');
+}
+
+interface MoreRow {
+	readonly icon?: string;
+	readonly name: string;
+	run(): void;
+}
+
+/**
+ * The page's one menu of further actions, opened under whichever ... button
+ * was pressed: a setting's, an extension's or the header's. What is seldom
+ * wanted or hard to take back (Reset, Uninstall, Restart Agent) waits in it,
+ * a step away from the controls beside it.
+ */
+const openMore = (() => {
+	const element = el('div', 'settings-more-menu');
+	element.hidden = true;
+	// An anchor of its own, so no button gets the menu's own click handler.
+	const hiddenAnchor = el('span');
+	hiddenAnchor.hidden = true;
+	document.body.append(element, hiddenAnchor);
+	let state: { readonly anchor: HTMLElement; readonly rows: readonly MoreRow[] } | undefined;
+	const menu = new Menu({
+		element,
+		anchor: hiddenAnchor,
+		label: strings.more,
+		// Under its button, or over it near the bottom, its right edge on the button's.
+		onOpen: () => {
+			const box = (state?.anchor ?? hiddenAnchor).getBoundingClientRect();
+			const width = Math.min(220, innerWidth - 16);
+			element.style.width = `${width}px`;
+			element.style.left = `${Math.max(8, Math.min(box.right - width, innerWidth - width - 8))}px`;
+			const below = innerHeight - box.bottom > 120;
+			element.style.top = below ? `${box.bottom + 4}px` : 'auto';
+			element.style.bottom = below ? 'auto' : `${innerHeight - box.top + 4}px`;
+		},
+		returnFocus: () => state?.anchor.isConnected ? state.anchor : document.body,
+		sections: () => [{
+			rows: (state?.rows ?? []).map(row => ({
+				...row.icon ? { icon: row.icon } : {},
+				name: row.name,
+				run: () => {
+					menu.close();
+					row.run();
+				},
+			})),
+		}],
+		empty: () => '',
+		tip: setTip,
+	});
+	return (anchor: HTMLElement, rows: readonly MoreRow[]) => {
+		if (menu.isOpenFrom(anchor)) {
+			menu.close();
+			return;
+		}
+		state = { anchor, rows };
+		menu.setAnchor(anchor);
+		menu.open();
+	};
+})();
+
+/** A ... button that opens the menu with `rows`, read when it is pressed; `label` says whose actions they are. */
+function moreButton(label: string, rows: () => readonly MoreRow[]): HTMLButtonElement {
+	const node = button('icon-button more', '', () => openMore(node, rows()), 'ellipsis', strings.more);
+	node.setAttribute('aria-label', label ? `${strings.more}: ${label}` : strings.more);
 	return node;
 }
 
@@ -59,7 +128,7 @@ function serverRow(server: McpServerView): HTMLElement {
 	const toggle = switchButton(server.enabled, `${strings.enable}: ${server.name}`, strings.enable, enabled => post({ type: 'toggle', name: server.name, enabled }));
 	const main = el('div', 'row-main');
 	const title = el('div', 'row-title');
-	title.append(el('span', 'name', server.name), el('span', 'tag', server.scope), el('span', 'tag subtle', server.transport));
+	title.append(el('span', 'name', server.name), el('span', 'tag', server.scope), cut('tag subtle', server.transport));
 	main.append(title, el('div', 'row-detail mono', server.target));
 	if (server.problem) {
 		const problem = el('div', 'row-problem');
@@ -116,23 +185,30 @@ function subagentRow(agent: SubagentView): HTMLElement {
 	return row;
 }
 
-/** A setting with a switch, its name and what it does. */
-function preferenceRow(label: string, hint: string, on: boolean, onChange: (on: boolean) => void): HTMLElement {
+/** Reset on a Gemini CLI setting that differs from the CLI's own default: in the row's menu, as a GeminiCode setting's is. */
+function preferenceReset(key: string, label: string): HTMLElement {
+	return moreButton(label, () => [{ icon: 'discard', name: strings.reset, run: () => post({ type: 'resetPreference', key }) }]);
+}
+
+/** A setting with a switch, its name and what it does; `reset` is its key when it differs from the default. */
+function preferenceRow(label: string, hint: string, on: boolean, onChange: (on: boolean) => void, reset?: string): HTMLElement {
 	const row = el('div', `row preference${on ? '' : ' off'}`);
 	const main = el('div', 'row-main');
 	const title = el('div', 'row-title');
 	title.append(el('span', 'name', label));
 	main.append(title, el('div', 'row-detail', hint));
 	row.append(switchButton(on, label, label, onChange), main);
+	if (reset) {
+		row.append(preferenceReset(reset, label));
+	}
 	return row;
 }
 
-/** The Keep saved chats menu, drawn again with the page. */
 /** The preference selects' menus, disposed with the next render. */
 const preferenceMenus: SelectMenu[] = [];
 
-/** A preference with a few values, as a themed select; the menus are disposed with the next render. */
-function selectRow(id: string, label: string, hint: string, choices: readonly { readonly value: string; readonly label: string }[], current: string, onChange: (value: string) => void): HTMLElement {
+/** A preference with a few values, as a themed select; the menus are disposed with the next render. `reset` is its key when it differs from the default. */
+function selectRow(id: string, label: string, hint: string, choices: readonly { readonly value: string; readonly label: string }[], current: string, onChange: (value: string) => void, reset?: string): HTMLElement {
 	const row = el('div', 'row preference');
 	const main = el('div', 'row-main');
 	const title = el('div', 'row-title');
@@ -152,6 +228,9 @@ function selectRow(id: string, label: string, hint: string, choices: readonly { 
 	const menu = selectMenu(select, label);
 	preferenceMenus.push(menu);
 	row.append(main, menu.element);
+	if (reset) {
+		row.append(preferenceReset(reset, label));
+	}
 	return row;
 }
 
@@ -160,17 +239,18 @@ function preferencesSection(preferences: PreferencesView): HTMLElement {
 		menu.dispose();
 	}
 	const node = section(strings.preferences, format(strings.preferencesHint, preferences.display));
+	node.id = 'section-cli';
+	const changed = (key: string) => preferences.changed.includes(key) ? key : undefined;
 	const list = el('div', 'rows');
-	list.append(selectRow('default-approval-mode', strings.defaultApprovalMode, preferences.ownDefaultMode ? `${strings.defaultApprovalModeHint} ${format(strings.ownDefaultModeNote, preferences.ownDefaultMode)}` : strings.defaultApprovalModeHint, preferences.defaultApprovalModeChoices, preferences.defaultApprovalMode, value => post({ type: 'setPreference', key: 'defaultApprovalMode', value })));
 	list.append(
-		preferenceRow(strings.permanentApproval, strings.permanentApprovalHint, preferences.permanentApproval, value => post({ type: 'setPreference', key: 'permanentApproval', value })),
-		preferenceRow(strings.planRouting, strings.planRoutingHint, preferences.planRouting, value => post({ type: 'setPreference', key: 'planRouting', value })),
-		preferenceRow(strings.usageStatistics, strings.usageStatisticsHint, preferences.usageStatistics, value => post({ type: 'setPreference', key: 'usageStatistics', value })),
+		preferenceRow(strings.permanentApproval, strings.permanentApprovalHint, preferences.permanentApproval, value => post({ type: 'setPreference', key: 'permanentApproval', value }), changed('permanentApproval')),
+		preferenceRow(strings.planRouting, strings.planRoutingHint, preferences.planRouting, value => post({ type: 'setPreference', key: 'planRouting', value }), changed('planRouting')),
+		preferenceRow(strings.usageStatistics, strings.usageStatisticsHint, preferences.usageStatistics, value => post({ type: 'setPreference', key: 'usageStatistics', value }), changed('usageStatistics')),
 	);
-	list.append(selectRow('keep-chats', strings.keepChats, strings.keepChatsHint, preferences.keepChatsChoices, preferences.keepChats, value => post({ type: 'setPreference', key: 'keepChats', value })));
+	list.append(selectRow('keep-chats', strings.keepChats, strings.keepChatsHint, preferences.keepChatsChoices, preferences.keepChats, value => post({ type: 'setPreference', key: 'keepChats', value }), changed('keepChats')));
 	// The numbers the CLI is tuned by: their words and choices are the host's.
 	for (const row of preferences.tuning) {
-		list.append(selectRow(`tuning-${row.key}`, row.label, row.hint, row.choices, row.current, value => post({ type: 'setPreference', key: row.key, value: Number(value) })));
+		list.append(selectRow(`tuning-${row.key}`, row.label, row.hint, row.choices, row.current, value => post({ type: 'setPreference', key: row.key, value: Number(value) }), changed(row.key)));
 	}
 	node.append(list);
 	return node;
@@ -183,7 +263,7 @@ function hookRow(hook: HookView): HTMLElement {
 	const title = el('div', 'row-title');
 	title.append(el('span', 'name', hook.event), el('span', 'tag', hook.scope));
 	if (hook.matcher) {
-		title.append(el('span', 'tag subtle mono', format(strings.hookMatcher, hook.matcher)));
+		title.append(cut('tag subtle mono', format(strings.hookMatcher, hook.matcher)));
 	}
 	main.append(title, el('div', 'row-detail mono', hook.command));
 	row.append(toggle, main, button('icon-button', '', () => post({ type: 'openFile', path: hook.file, needle: JSON.stringify(hook.command) }), 'go-to-file', strings.edit));
@@ -195,14 +275,15 @@ function extensionRow(extension: ExtensionView): HTMLElement {
 	const toggle = switchButton(extension.active, `${strings.enableExtension}: ${extension.name}`, strings.enableExtension, on => post({ type: 'extension', action: on ? 'enable' : 'disable', name: extension.name }));
 	const main = el('div', 'row-main');
 	const title = el('div', 'row-title');
-	title.append(el('span', 'name', extension.name), el('span', 'tag subtle', extension.version));
+	title.append(el('span', 'name', extension.name), cut('tag subtle', extension.version));
 	if (extension.detail) {
 		title.append(el('span', 'tag', extension.detail));
 	}
 	main.append(title, el('div', 'row-detail mono', extension.source ?? ''));
+	// Uninstall waits in the menu, a step away from Update.
 	row.append(toggle, main,
 		button('icon-button', '', () => post({ type: 'extension', action: 'update', name: extension.name }), 'cloud-download', strings.updateExtension),
-		button('icon-button', '', () => post({ type: 'extension', action: 'uninstall', name: extension.name }), 'trash', strings.uninstallExtension));
+		moreButton(extension.name, () => [{ icon: 'trash', name: strings.uninstallExtension, run: () => post({ type: 'extension', action: 'uninstall', name: extension.name }) }]));
 	return row;
 }
 
@@ -257,7 +338,7 @@ function rulesRow(rules: RulesFileView): HTMLElement {
 	const row = el('div', `row rules${rules.exists ? '' : ' off'}`);
 	const main = el('div', 'row-main');
 	const title = el('div', 'row-title');
-	title.append(icon('book'), el('span', 'name', rules.label), el('span', 'tag subtle mono', rules.display));
+	title.append(icon('book'), el('span', 'name', rules.label), cut('tag subtle mono', rules.display));
 	main.append(title, el('div', 'row-detail', rules.exists ? rules.preview ?? '' : strings.missing));
 	row.append(main, rules.exists
 		? button('secondary', strings.open, () => post({ type: 'openFile', path: rules.path }), 'go-to-file')
@@ -268,7 +349,9 @@ function rulesRow(rules: RulesFileView): HTMLElement {
 function trustRow(rule: TrustRowView): HTMLElement {
 	const row = el('div', 'row trust');
 	const main = el('div', 'row-main');
-	main.append(el('div', 'row-title trust-folder', rule.folder));
+	const folder = el('div', 'row-title trust-folder', rule.folder);
+	setTip(folder, rule.folder);
+	main.append(folder);
 	if (rule.detail) {
 		main.append(el('div', 'row-detail', rule.detail));
 	}
@@ -288,17 +371,20 @@ function trustRow(rule: TrustRowView): HTMLElement {
 /** Trusted Folders: a row per rule of the Gemini CLI's trust file, and the buttons that add one. */
 function trustSection(trust: TrustView): HTMLElement {
 	const node = section(strings.trust, strings.trustHint);
+	node.classList.add('trust-section');
 	if (trust.state !== 'ready') {
 		const line = el('p', `hint trust-note${trust.state === 'unreadable' ? ' problem' : ''}`);
 		line.append(icon(trust.state === 'off' ? 'info' : 'warning'), el('span', undefined, trust.message));
 		node.append(line);
 		return node;
 	}
+	// Never Trust stands apart from the two that trust, at the row's far end and in the warning colour.
 	const actions = el('div', 'section-actions trust-actions');
 	actions.append(
 		button('primary', strings.trustFolder, () => post({ type: 'trustFolder', kind: 'folder' })),
 		button('secondary', strings.trustParent, () => post({ type: 'trustFolder', kind: 'parent' })),
-		button('secondary', strings.neverTrust, () => post({ type: 'trustFolder', kind: 'never' })));
+		el('span', 'actions-spacer'),
+		button('quiet never-trust', strings.neverTrust, () => post({ type: 'trustFolder', kind: 'never' })));
 	node.append(listOf(trust.rows, trustRow, strings.noTrust), actions);
 	return node;
 }
@@ -368,16 +454,16 @@ function contextSection(cost: ContextCostView, developer: boolean): HTMLElement 
 	return node;
 }
 
-/** A setting's control: the element to put in the row, and how a new value from the host shows in it. */
+/** A setting's control: the element to put in the row, and how the row as the host last sent it shows in it. */
 interface RowControl {
 	readonly element: HTMLElement;
-	set(value: unknown): void;
+	set(row: SettingRowView): void;
 	/** Lets go of what the control holds outside its row, such as a menu's document listeners. */
 	dispose?(): void;
 }
 
-/** A text or number field; the value goes to the host when it is committed (change), not on every keystroke. */
-function fieldControl(row: SettingRowView): RowControl {
+/** A text or number field; the value goes to the host when it is committed (change), not on every keystroke. A number that cannot be saved is marked, with `note` saying what can. */
+function fieldControl(row: SettingRowView, note: (text: string | undefined) => void): RowControl {
 	const input = el('input', 'setting-field');
 	input.type = row.control === 'number' ? 'number' : 'text';
 	input.setAttribute('aria-label', row.label);
@@ -390,55 +476,136 @@ function fieldControl(row: SettingRowView): RowControl {
 		}
 		input.step = Number.isInteger(row.default) ? '1' : 'any';
 	}
+	const mark = (text: string | undefined) => {
+		input.classList.toggle('invalid', !!text);
+		input.setAttribute('aria-invalid', String(!!text));
+		note(text);
+	};
 	input.addEventListener('change', () => {
-		if (row.control === 'number') {
-			const number = Number(input.value);
-			if (input.value.trim() && Number.isFinite(number)) {
-				post({ type: 'setSetting', key: row.key, value: number });
-			}
-		} else {
+		if (row.control !== 'number') {
 			post({ type: 'setSetting', key: row.key, value: input.value });
+			return;
+		}
+		const problem = numberProblem(row, input.value);
+		mark(problem === 'between' ? format(strings.numberBetween, row.minimum!, row.maximum!)
+			: problem === 'atLeast' ? format(strings.numberAtLeast, row.minimum!)
+				: problem === 'atMost' ? format(strings.numberAtMost, row.maximum!)
+					: problem ? strings.numberAny : undefined);
+		if (!problem) {
+			post({ type: 'setSetting', key: row.key, value: Number(input.value) });
 		}
 	});
 	return {
 		element: input,
-		set: value => {
+		set: ({ value }) => {
 			// Never under the user's typing: the host's value comes back once the change is saved.
 			if (document.activeElement !== input) {
 				input.value = value === undefined || value === null ? '' : String(value);
+				// The value in effect is in the field again, so there is nothing left to mark.
+				if (input.classList.contains('invalid')) {
+					mark(undefined);
+				}
 			}
 		},
 	};
 }
 
-/** An enum setting as a themed select; a choice's help is its row's tooltip, and the chosen one's the button's. */
-function pickerControl(row: SettingRowView): RowControl {
+/** A themed select over `choices`, which may change with the value in effect; a choice's help is its row's tooltip, and the chosen one's the button's. */
+function choicePicker(label: string, onPick: (choice: SettingChoice) => void): { readonly element: HTMLElement; set(choices: readonly SettingChoice[], value: unknown): void; dispose(): void } {
 	const select = el('select', 'select');
-	select.setAttribute('aria-label', row.label);
-	const choices = row.choices ?? [];
-	choices.forEach((choice, i) => {
-		const option = el('option', undefined, choice.label);
-		option.value = String(i);
-		if (choice.help) {
-			option.dataset.tip = choice.help;
-		}
-		select.append(option);
-	});
+	select.setAttribute('aria-label', label);
+	let shown: readonly SettingChoice[] = [];
+	let current = '';
 	select.addEventListener('change', () => {
-		const choice = choices[Number(select.value)];
+		const choice = shown[Number(select.value)];
+		if (choice?.ask) {
+			// Nothing is chosen until the host has asked for the value: the button keeps saying what is in effect.
+			select.value = current;
+			menu.sync();
+		}
 		if (choice) {
-			post({ type: 'setSetting', key: row.key, value: choice.value });
+			onPick(choice);
 		}
 	});
-	const menu = selectMenu(select, row.label);
+	const menu = selectMenu(select, label);
 	return {
 		element: menu.element,
-		set: value => {
-			const index = choices.findIndex(choice => sameValue(choice.value, value));
-			select.value = index >= 0 ? String(index) : '';
+		set: (choices, value) => {
+			if (!sameValue(choices, shown)) {
+				shown = choices;
+				select.replaceChildren(...choices.map((choice, i) => {
+					const option = el('option', undefined, choice.label);
+					option.value = String(i);
+					if (choice.help) {
+						option.dataset.tip = choice.help;
+					}
+					return option;
+				}));
+			}
+			const index = choices.findIndex(choice => !choice.ask && sameValue(choice.value, value));
+			current = index >= 0 ? String(index) : '';
+			select.value = current;
 			menu.sync();
 		},
 		dispose: () => menu.dispose(),
+	};
+}
+
+/** An enum setting, or one the host gave choices, as a themed select; a choice that asks goes to the host, which asks for the value. */
+function pickerControl(row: SettingRowView): RowControl {
+	const picker = choicePicker(row.label, choice => post(choice.ask ? { type: 'askSetting', key: row.key } : { type: 'setSetting', key: row.key, value: choice.value }));
+	return { element: picker.element, set: next => picker.set(next.choices ?? [], next.value), dispose: () => picker.dispose() };
+}
+
+/** An object setting as a labelled control per property; a change sends the whole object, without the properties left empty or off. */
+function fieldsControl(row: SettingRowView): RowControl {
+	const list = el('div', 'setting-fields');
+	let held: Readonly<Record<string, unknown>> = {};
+	const send = (name: string, value: unknown) => {
+		const next: Record<string, unknown> = { ...held, [name]: value };
+		if (value === '' || value === false) {
+			delete next[name];
+		}
+		held = next;
+		post({ type: 'setSetting', key: row.key, value: next });
+	};
+	const setters: ((next: SettingRowView) => void)[] = [];
+	const disposals: (() => void)[] = [];
+	(row.fields ?? []).forEach((field, i) => {
+		const line = el('label', 'setting-field-line');
+		const name = el('span', 'setting-field-name', field.label);
+		const label = `${row.label}: ${field.label}`;
+		if (field.control === 'toggle') {
+			const toggle = switchButton(false, label, field.label, on => send(field.name, on));
+			line.append(name, toggle);
+			setters.push(() => setSwitch(toggle, held[field.name] === true));
+		} else if (field.control === 'picker') {
+			const picker = choicePicker(label, choice => choice.ask ? post({ type: 'askSetting', key: row.key, field: field.name }) : send(field.name, choice.value));
+			line.append(name, picker.element);
+			setters.push(next => picker.set(next.fields?.[i]?.choices ?? [], held[field.name] ?? ''));
+			disposals.push(() => picker.dispose());
+		} else {
+			const input = el('input', 'setting-field');
+			input.type = 'text';
+			input.setAttribute('aria-label', label);
+			input.placeholder = field.placeholder ?? '';
+			input.addEventListener('change', () => send(field.name, input.value.trim()));
+			line.append(name, input);
+			setters.push(() => {
+				if (document.activeElement !== input) {
+					input.value = typeof held[field.name] === 'string' ? held[field.name] as string : '';
+				}
+			});
+		}
+		list.append(line);
+	});
+	return {
+		element: list,
+		set: next => {
+			held = next.value !== null && typeof next.value === 'object' ? next.value as Readonly<Record<string, unknown>> : {};
+			setters.forEach(set => set(next));
+		},
+		dispose: () => disposals.forEach(dispose => dispose()),
 	};
 }
 
@@ -471,7 +638,7 @@ function listControl(row: SettingRowView): RowControl {
 	}
 	return {
 		element: list,
-		set: value => {
+		set: ({ value }) => {
 			const next = Array.isArray(value) ? value.map(String) : [];
 			if (list.contains(document.activeElement) || sameValue(next, shown)) {
 				return;
@@ -501,7 +668,7 @@ function jsonControl(row: SettingRowView, note: (text: string | undefined) => vo
 	});
 	return {
 		element: area,
-		set: value => {
+		set: ({ value }) => {
 			if (document.activeElement !== area) {
 				area.value = JSON.stringify(value ?? {}, null, 2);
 				area.classList.remove('invalid');
@@ -518,13 +685,16 @@ interface SettingRowNode {
 	dispose(): void;
 }
 
-/** One gemini.* setting: its name and key, its help, a note when it is saved for the workspace, its control and Reset. */
+/** One gemini.* setting: its written name, a badge when changing it restarts the agent, its help, a note when it is saved for the workspace or cannot be saved, its control and its menu (Copy Setting ID, Reset). */
 function settingRow(first: SettingRowView): SettingRowNode {
 	const node = el('div', `row setting ${first.control}`);
 	node.dataset.key = first.key;
 	const main = el('div', 'row-main');
 	const title = el('div', 'row-title');
-	title.append(el('span', 'name', first.label), el('span', 'tag subtle mono', first.key));
+	title.append(el('span', 'name', first.label));
+	if (first.restarts) {
+		title.append(el('span', 'tag warn', strings.restartsAgent));
+	}
 	if (first.advanced) {
 		title.append(el('span', 'tag', strings.advanced));
 	}
@@ -545,48 +715,62 @@ function settingRow(first: SettingRowView): SettingRowNode {
 		const text = problem ?? (target === 'workspace' ? strings.savedInWorkspace : '');
 		noteText.textContent = text;
 		noteIcon.className = `codicon codicon-${problem ? 'warning' : 'root-folder'}`;
+		note.classList.toggle('problem', !!problem);
 		note.hidden = !text;
 	};
 	let shown = first;
+	const setProblem = (text: string | undefined) => {
+		problem = text;
+		setNote(shown.target);
+	};
 	const control: RowControl = first.control === 'toggle'
 		? (() => {
 			const toggle = switchButton(false, first.label, first.label, on => post({ type: 'setSetting', key: first.key, value: on }));
-			return { element: toggle, set: value => setSwitch(toggle, value === true) };
+			return { element: toggle, set: ({ value }) => setSwitch(toggle, value === true) };
 		})()
 		: first.control === 'picker' ? pickerControl(first)
 			: first.control === 'list' ? listControl(first)
-				: first.control === 'json' ? jsonControl(first, text => {
-					problem = text;
-					setNote(shown.target);
-				})
-					: fieldControl(first);
-	const reset = button('icon-button reset', '', () => post({ type: 'resetSetting', key: first.key }), 'discard', strings.reset);
+				: first.control === 'fields' ? fieldsControl(first)
+					: first.control === 'json' ? jsonControl(first, setProblem)
+						: fieldControl(first, setProblem);
+	// The key is for whoever edits settings.json or reports a problem; Reset shows once there is something to reset.
+	const more = moreButton(first.label, () => [
+		{ icon: 'copy', name: strings.copySettingId, run: () => post({ type: 'copySettingId', key: first.key }) },
+		...shown.modified ? [{ icon: 'discard', name: strings.reset, run: () => post({ type: 'resetSetting', key: first.key }) }] : [],
+	]);
 	const side = el('div', 'setting-control');
 	side.append(control.element);
 	if (first.control === 'toggle') {
-		node.append(control.element, main, reset);
+		node.append(control.element, main, more);
 	} else {
-		node.append(main, side, reset);
+		node.append(main, side, more);
 	}
 	return {
 		node,
 		apply: row => {
 			shown = row;
-			control.set(row.value);
-			reset.hidden = !row.modified;
+			control.set(row);
+			node.classList.toggle('modified', row.modified);
 			setNote(row.target);
 		},
 		dispose: () => control.dispose?.(),
 	};
 }
 
-/** The page's frame, built once: the header with the search box, the side index, the settings sections and the Loads sections. */
+/** The page's frame, built once: the header with the search box and its menu, the side index, and the sections in the page's order. */
 interface Frame {
 	readonly search: HTMLInputElement;
 	readonly index: HTMLElement;
+	readonly content: HTMLElement;
+	/** The contributed sections above the page's own. */
 	readonly sections: HTMLElement;
-	readonly noMatches: HTMLElement;
+	/** The Gemini CLI's own settings. */
+	readonly cli: HTMLElement;
+	/** What agents load: rules, memory, skills and the rest. */
 	readonly loads: HTMLElement;
+	/** The contributed sections below the page's own. */
+	readonly below: HTMLElement;
+	readonly noMatches: HTMLElement;
 }
 
 let frame: Frame | undefined;
@@ -594,8 +778,10 @@ let frame: Frame | undefined;
 let lastSettings: readonly SettingSectionView[] = [];
 const sectionNodes = new Map<string, HTMLElement>();
 const rowNodes = new Map<string, SettingRowNode>();
-/** The side index's links to sections on this page, by the section's id (`loads` for the Loads group). */
+/** The side index's links to sections on this page, by the section's id (`cli` and `loads` for the page's own). */
 const indexLinks = new Map<string, HTMLButtonElement>();
+/** The sections whose "Show advanced" line was pressed, by id. */
+const expanded = new Set<string>();
 
 function buildFrame(): Frame {
 	const header = el('header', 'settings-header');
@@ -613,7 +799,8 @@ function buildFrame(): Frame {
 			applyFilter();
 		}
 	});
-	actions.append(search, button('secondary', strings.restart, () => post({ type: 'restart' }), 'debug-restart'));
+	// Restart Agent stops every working agent's turn: in the menu, not a button beside the search box; the host asks first while any works.
+	actions.append(search, moreButton('', () => [{ icon: 'debug-restart', name: strings.restart, run: () => post({ type: 'restart' }) }]));
 	header.append(text, actions);
 	const layout = el('div', 'settings-layout');
 	const index = el('nav', 'settings-index');
@@ -622,18 +809,29 @@ function buildFrame(): Frame {
 	const sections = el('div', 'settings-sections');
 	const noMatches = el('p', 'empty settings-no-matches');
 	noMatches.hidden = true;
+	const cli = el('div', 'settings-cli');
 	const loads = el('div', 'settings-loads');
 	loads.id = 'section-loads';
-	content.append(sections, noMatches, loads);
+	const below = el('div', 'settings-sections settings-below');
+	content.append(sections, cli, loads, below, noMatches);
 	layout.append(index, content);
 	page.replaceChildren(header, layout);
-	return { search, index, sections, noMatches, loads };
+	return { search, index, content, sections, cli, loads, below, noMatches };
+}
+
+/** A section of this page by its id: a contributed one, or one of the page's own. */
+function sectionNode(id: string): HTMLElement | null | undefined {
+	return id === 'loads' ? frame?.loads : id === 'cli' ? frame?.cli : id === 'trust' ? frame?.content.querySelector<HTMLElement>('.trust-section') : sectionNodes.get(id);
+}
+
+/** Scrolls `node` to the top of the view, at once for someone who asked for less motion. */
+function scrollTo(node: HTMLElement | null | undefined, block: ScrollLogicalPosition = 'start'): void {
+	node?.scrollIntoView({ block, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 
 /** Scrolls to a section of this page and marks its link. */
 function goTo(id: string): void {
-	const target = id === 'loads' ? frame?.loads : sectionNodes.get(id);
-	target?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+	scrollTo(sectionNode(id));
 	markIndex(id);
 }
 
@@ -644,7 +842,7 @@ function markIndex(id: string): void {
 	}
 }
 
-/** The side index: the contributed sections, Loads, then the other Agent Setup pages. */
+/** The side index, in the page's order: the contributed sections with the page's own among them, then the other Settings tabs. */
 function buildIndex(index: HTMLElement, sections: readonly SettingSectionView[]): void {
 	indexLinks.clear();
 	const link = (id: string, label: string) => {
@@ -654,37 +852,53 @@ function buildIndex(index: HTMLElement, sections: readonly SettingSectionView[])
 		return node;
 	};
 	index.replaceChildren(
-		...sections.map(section => link(section.id, section.title)),
+		...sections.filter(section => !section.below).map(section => link(section.id, section.title)),
+		link('cli', strings.preferences),
 		link('loads', strings.loads),
+		...sections.filter(section => section.below).map(section => link(section.id, section.title)),
 		...strings.otherPages.map(tab => {
 			const node = button('index-link other', tab.label, () => post({ type: 'openTab', tab: tab.id }), 'link-external');
 			node.dataset.tab = tab.id;
 			return node;
 		}),
 	);
-	markIndex(sections[0]?.id ?? 'loads');
+	markIndex(sections[0]?.id ?? 'cli');
+}
+
+/** A contributed section's node: its heading, its rows, the line that shows its advanced settings, its links, and room for Trusted Folders. */
+function contributedSection(section: SettingSectionView): HTMLElement {
+	const node = el('section', 'settings-section');
+	node.id = `section-${section.id}`;
+	const header = el('div', 'section-header');
+	header.append(el('h2', undefined, section.title));
+	const advanced = button('link-button show-advanced', '', () => {
+		if (!expanded.delete(section.id)) {
+			expanded.add(section.id);
+		}
+		applyFilter();
+	});
+	advanced.append(el('span'));
+	node.append(header, el('div', 'rows'), advanced, el('div', 'section-links'), el('div', 'section-extra'));
+	return node;
 }
 
 /** The settings sections as the host sent them: rows patched in place, new ones made, gone ones removed. */
 function patchSettings(sections: readonly SettingSectionView[]): void {
 	const f = frame!;
-	if (sections.map(section => section.id).join() !== lastSettings.map(section => section.id).join()) {
+	const shape = (list: readonly SettingSectionView[]) => list.map(section => `${section.id}${section.below ? '+' : ''}`).join();
+	if (shape(sections) !== shape(lastSettings)) {
 		buildIndex(f.index, sections);
 	}
 	lastSettings = sections;
 	const keep = new Set<string>();
-	sections.forEach((section, i) => {
+	const place = (container: HTMLElement, list: readonly SettingSectionView[]) => list.forEach((section, i) => {
 		let node = sectionNodes.get(section.id);
 		if (!node) {
-			node = el('section', 'settings-section');
-			node.id = `section-${section.id}`;
-			const header = el('div', 'section-header');
-			header.append(el('h2', undefined, section.title));
-			node.append(header, el('div', 'rows'));
+			node = contributedSection(section);
 			sectionNodes.set(section.id, node);
 		}
-		if (f.sections.children[i] !== node) {
-			f.sections.insertBefore(node, f.sections.children[i] ?? null);
+		if (container.children[i] !== node) {
+			container.insertBefore(node, container.children[i] ?? null);
 		}
 		const rows = node.querySelector('.rows')!;
 		section.settings.forEach((row, j) => {
@@ -699,7 +913,15 @@ function patchSettings(sections: readonly SettingSectionView[]): void {
 			}
 			entry.apply(row);
 		});
+		const links = node.querySelector('.section-links')!;
+		const wanted = (section.links ?? []).map(link => link.id).join();
+		if (links.getAttribute('data-links') !== wanted) {
+			links.setAttribute('data-links', wanted);
+			links.replaceChildren(...(section.links ?? []).map(link => button('link-button', link.label, () => post(link.id === 'appearance' ? { type: 'appearance' } : { type: 'openTab', tab: link.id }), 'arrow-right')));
+		}
 	});
+	place(f.sections, sections.filter(section => !section.below));
+	place(f.below, sections.filter(section => section.below));
 	for (const [key, entry] of rowNodes) {
 		if (!keep.has(key)) {
 			entry.node.remove();
@@ -717,44 +939,99 @@ function patchSettings(sections: readonly SettingSectionView[]): void {
 	applyFilter();
 }
 
-/** Shows only what the search box matches: every section without its advanced and deprecated settings when it is empty. */
+/**
+ * Shows only what the search box matches. Empty, every section shows without
+ * its deprecated settings, and without its advanced ones until its "Show
+ * advanced" line is pressed. The page's own sections are searched by their
+ * title, hint and rows, so "mcp" finds the MCP servers and "trust" the
+ * Trusted Folders.
+ */
 function applyFilter(): void {
 	const f = frame;
 	if (!f) {
 		return;
 	}
 	const query = f.search.value.trim();
-	const shown = filterSettings(lastSettings, query);
+	const shown = filterSettings(lastSettings, query, expanded);
 	const rows = new Set(shown.flatMap(section => section.settings.map(setting => setting.key)));
 	const sections = new Set(shown.map(section => section.id));
 	for (const [key, entry] of rowNodes) {
 		entry.node.hidden = !rows.has(key);
 	}
-	for (const [id, node] of sectionNodes) {
-		node.hidden = !sections.has(id);
+	const own = [...f.content.querySelectorAll<HTMLElement>('.own-section')];
+	const ownRows = own.map(node => [...node.querySelectorAll<HTMLElement>('.rows > .row')]);
+	const matched = filterSections(own.map((node, i) => ({ title: node.querySelector('h2')?.textContent ?? '', hint: node.querySelector('.hint')?.textContent ?? '', rows: ownRows[i].map(row => row.textContent ?? '') })), query);
+	own.forEach((node, i) => {
+		node.hidden = !matched[i].shown;
+		ownRows[i].forEach((row, j) => row.hidden = !matched[i].rows[j]);
+	});
+	for (const section of lastSettings) {
+		const node = sectionNodes.get(section.id)!;
+		const count = query ? 0 : advancedCount(section);
+		const advanced = node.querySelector<HTMLElement>('.show-advanced')!;
+		advanced.hidden = !count;
+		advanced.querySelector('span')!.textContent = expanded.has(section.id) ? strings.hideAdvanced : count === 1 ? strings.showAdvancedOne : format(strings.showAdvanced, count);
+		advanced.setAttribute('aria-expanded', String(expanded.has(section.id)));
+		const anyRow = section.settings.some(setting => rows.has(setting.key));
+		// A box with no row in it is not drawn; a section found only by what the page put in it, Trusted Folders, still shows.
+		node.querySelector<HTMLElement>('.rows')!.hidden = !anyRow;
+		node.querySelector<HTMLElement>('.section-links')!.hidden = !!query;
+		node.hidden = !sections.has(section.id) && !node.querySelector('.own-section:not([hidden])');
+	}
+	for (const group of [f.cli, f.loads]) {
+		group.hidden = !group.querySelector('.own-section:not([hidden])');
 	}
 	for (const [id, link] of indexLinks) {
-		link.hidden = id === 'loads' ? !!query : !sections.has(id);
+		link.hidden = !!sectionNode(id)?.hidden;
 	}
 	for (const link of f.index.querySelectorAll<HTMLElement>('.index-link.other')) {
 		link.hidden = !!query;
 	}
-	f.loads.hidden = !!query;
-	f.noMatches.hidden = !query || shown.length > 0;
+	f.noMatches.hidden = !query || shown.length > 0 || matched.some(each => each.shown);
 	f.noMatches.textContent = format(strings.noMatches, query);
+}
+
+/** Opens the page where a link into it pointed: a section, or a setting's row, shown even when it is advanced or deprecated, marked, with its control focused. */
+function reveal(section: string, key?: string): void {
+	const f = frame;
+	if (!f) {
+		return;
+	}
+	f.search.value = '';
+	const entry = key ? rowNodes.get(key) : undefined;
+	if (!entry || !key) {
+		applyFilter();
+		goTo(section);
+		return;
+	}
+	expanded.add(section);
+	applyFilter();
+	if (entry.node.hidden) {
+		// Deprecated: only a search shows it.
+		f.search.value = key;
+		applyFilter();
+	}
+	for (const each of f.content.querySelectorAll('.row.revealed')) {
+		each.classList.remove('revealed');
+	}
+	entry.node.classList.add('revealed');
+	scrollTo(entry.node, 'center');
+	markIndex(section);
+	entry.node.querySelector<HTMLElement>('.switch, .select-menu-button, input, textarea')?.focus({ preventScroll: true });
 }
 
 /** Marks the section at the top of the view as the page scrolls. */
 function followScroll(): void {
 	const top = window.scrollY + 80;
 	let current: string | undefined;
-	for (const [id, node] of sectionNodes) {
-		if (!node.hidden && node.offsetTop <= top) {
+	let at = -1;
+	for (const id of indexLinks.keys()) {
+		const node = sectionNode(id);
+		// The lowest one that has reached the top.
+		if (node && !node.hidden && node.offsetTop <= top && node.offsetTop >= at) {
 			current = id;
+			at = node.offsetTop;
 		}
-	}
-	if (frame && !frame.loads.hidden && frame.loads.offsetTop <= top) {
-		current = 'loads';
 	}
 	if (current) {
 		markIndex(current);
@@ -763,9 +1040,9 @@ function followScroll(): void {
 
 window.addEventListener('scroll', followScroll, { passive: true });
 
-/** The Loads sections, drawn again with each view: rules, skills, MCP servers, Measure and the rest, as before the settings joined the page. */
+/** The page's own sections, drawn again with each view: the Gemini CLI's settings, what agents load, and Trusted Folders in the section the host put it in. */
 function drawLoads(view: SettingsPageView): void {
-	const loads = frame!.loads;
+	const f = frame!;
 	// Jira, GitLab, SonarQube, Snyk and Figma are connected on their own page, not added as servers.
 	const serverActions = el('div', 'section-actions');
 	serverActions.append(button('secondary', strings.connections, () => post({ type: 'connections' }), 'plug'), button('primary', strings.addServer, () => post({ type: 'addServer' }), 'add'));
@@ -799,22 +1076,30 @@ function drawLoads(view: SettingsPageView): void {
 	const heading = el('div', 'section-header settings-loads-header');
 	heading.append(el('h2', undefined, strings.loads));
 
-	// Re-drawing replaces every element of the group; keep keyboard focus on the same control.
-	const focused = document.activeElement instanceof HTMLElement && loads.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent : undefined;
-	loads.replaceChildren(heading, contextSection(view.contextCost, view.developer), servers, skills, subagents, hooks, extensions, memory, rules, trustSection(view.trust), preferencesSection(view.preferences));
+	// Trusted Folders belongs with the permissions: in the section the host names, else with what agents load.
+	const trust = trustSection(view.trust);
+	const trustHost = view.settings.find(each => each.trust);
+	const trustHolder = trustHost && sectionNodes.get(trustHost.id)?.querySelector('.section-extra');
+
+	// Re-drawing replaces every element of these sections; keep keyboard focus on the same control.
+	const focused = document.activeElement instanceof HTMLElement && document.activeElement.closest('.own-section') ? document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent : undefined;
+	f.cli.replaceChildren(preferencesSection(view.preferences));
+	f.loads.replaceChildren(heading, rules, memory, skills, subagents, servers, hooks, extensions, contextSection(view.contextCost, view.developer), ...trustHolder ? [] : [trust]);
+	trustHolder?.replaceChildren(trust);
 	if (focused) {
-		[...loads.querySelectorAll<HTMLElement>('button')].find(b => (b.getAttribute('aria-label') ?? b.textContent) === focused)?.focus();
+		[...f.content.querySelectorAll<HTMLElement>('.own-section button')].find(b => (b.getAttribute('aria-label') ?? b.textContent) === focused)?.focus();
 	}
+	applyFilter();
 }
 
-/** What the lists under "What your agents load" were last drawn from. */
+/** What the page's own sections were last drawn from. */
 let drawnLoads = '';
 
 function render(view: SettingsPageView): void {
 	frame ??= buildFrame();
 	patchSettings(view.settings);
-	// A changed setting sends the whole view again: the lists are drawn again only when something in them changed.
-	const from = JSON.stringify({ ...view, settings: undefined });
+	// A changed setting sends the whole view again: the page's own sections are drawn again only when something in them changed, or Trusted Folders moved.
+	const from = JSON.stringify({ ...view, settings: view.settings.find(each => each.trust)?.id });
 	if (from !== drawnLoads) {
 		drawnLoads = from;
 		drawLoads(view);
@@ -824,5 +1109,7 @@ function render(view: SettingsPageView): void {
 start(message => {
 	if (message.type === 'view') {
 		render(message.view);
+	} else if (message.type === 'reveal') {
+		reveal(message.section, message.key);
 	}
 });

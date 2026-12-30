@@ -1512,26 +1512,10 @@
             "type": "string",
             "default": "",
             "scope": "window",
-            "markdownDescription": "%configuration.projectId%"
-          },
-          "gemini.cliPath": {
-            "type": "string",
-            "default": "",
-            "scope": "machine",
+            "markdownDescription": "%configuration.projectId%",
             "tags": [
-              "advanced"
-            ],
-            "markdownDescription": "%configuration.cliPath%"
-          },
-          "gemini.cli.version": {
-            "type": "string",
-            "default": "",
-            "scope": "machine",
-            "pattern": "^$|^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$",
-            "tags": [
-              "advanced"
-            ],
-            "markdownDescription": "%configuration.cli.version%"
+              "restartsAgent"
+            ]
           },
           "gemini.cli.checkForUpdates": {
             "type": "boolean",
@@ -1551,14 +1535,26 @@
               "usesOnlineServices"
             ]
           },
-          "gemini.agents.startEarly": {
-            "type": "boolean",
-            "default": true,
+          "gemini.cliPath": {
+            "type": "string",
+            "default": "",
             "scope": "machine",
             "tags": [
-              "advanced"
+              "advanced",
+              "restartsAgent"
             ],
-            "markdownDescription": "%configuration.agents.startEarly%"
+            "markdownDescription": "%configuration.cliPath%"
+          },
+          "gemini.cli.version": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "pattern": "^$|^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$",
+            "tags": [
+              "advanced",
+              "restartsAgent"
+            ],
+            "markdownDescription": "%configuration.cli.version%"
           },
           "gemini.cli.registry": {
             "type": "string",
@@ -1568,6 +1564,15 @@
               "advanced"
             ],
             "markdownDescription": "%configuration.cli.registry%"
+          },
+          "gemini.agents.startEarly": {
+            "type": "boolean",
+            "default": true,
+            "scope": "machine",
+            "tags": [
+              "advanced"
+            ],
+            "markdownDescription": "%configuration.agents.startEarly%"
           }
         }
       },
@@ -1605,6 +1610,27 @@
             "scope": "machine",
             "markdownDescription": "%configuration.agents.ownBranch%"
           },
+          "gemini.agents.branchDefaults": {
+            "type": "object",
+            "default": {},
+            "scope": "window",
+            "properties": {
+              "prefix": {
+                "type": "string",
+                "description": "%configuration.agents.branchDefaults.prefix%"
+              },
+              "model": {
+                "type": "string",
+                "description": "%configuration.agents.branchDefaults.model%"
+              },
+              "planFirst": {
+                "type": "boolean",
+                "description": "%configuration.agents.branchDefaults.planFirst%"
+              }
+            },
+            "additionalProperties": false,
+            "markdownDescription": "%configuration.agents.branchDefaults%"
+          },
           "gemini.agents.worktreeSetup": {
             "type": "string",
             "default": "",
@@ -1622,7 +1648,10 @@
             "type": "boolean",
             "default": false,
             "scope": "machine",
-            "markdownDescription": "%configuration.agents.allWorkspaceFolders%"
+            "markdownDescription": "%configuration.agents.allWorkspaceFolders%",
+            "tags": [
+              "restartsAgent"
+            ]
           },
           "gemini.projects.enabled": {
             "type": "boolean",
@@ -1660,72 +1689,66 @@
               "advanced"
             ],
             "markdownDescription": "%configuration.debugMode.enabled%"
-          },
-          "gemini.notifications": {
-            "type": "string",
-            "enum": [
-              "all",
-              "needsYou",
-              "off"
-            ],
-            "enumItemLabels": [
-              "%configuration.notifications.all.label%",
-              "%configuration.notifications.needsYou.label%",
-              "%configuration.notifications.off.label%"
-            ],
-            "enumDescriptions": [
-              "%configuration.notifications.all%",
-              "%configuration.notifications.needsYou%",
-              "%configuration.notifications.off%"
-            ],
-            "default": "all",
-            "scope": "application",
-            "markdownDescription": "%configuration.notifications%"
-          },
-          "gemini.keepAwake": {
+          }
+        }
+      },
+      {
+        "title": "%configuration.safetyTitle%",
+        "order": 3,
+        "properties": {
+          "gemini.approval.allowAutoEdit": {
             "type": "boolean",
             "default": true,
             "scope": "machine",
-            "markdownDescription": "%configuration.keepAwake%"
+            "markdownDescription": "%configuration.approval.allowAutoEdit%",
+            "tags": [
+              "restartsAgent"
+            ]
           },
-          "gemini.home.openOnStartup": {
+          "gemini.approval.allowYolo": {
             "type": "boolean",
-            "default": true,
-            "markdownDescription": "%configuration.home.openOnStartup%",
-            "scope": "machine"
+            "default": false,
+            "scope": "machine",
+            "markdownDescription": "%configuration.approval.allowYolo%",
+            "tags": [
+              "restartsAgent"
+            ]
           },
-          "gemini.layout.showAgentsInNewWorkspaces": {
+          "gemini.tools.allowShell": {
             "type": "boolean",
             "default": true,
             "scope": "machine",
-            "markdownDescription": "%configuration.layout.showAgentsInNewWorkspaces%"
+            "markdownDescription": "%configuration.tools.allowShell%",
+            "tags": [
+              "restartsAgent"
+            ]
           },
-          "gemini.agents.branchDefaults": {
-            "type": "object",
-            "default": {},
-            "scope": "window",
-            "properties": {
-              "prefix": {
-                "type": "string",
-                "description": "%configuration.agents.branchDefaults.prefix%"
-              },
-              "model": {
-                "type": "string",
-                "description": "%configuration.agents.branchDefaults.model%"
-              },
-              "planFirst": {
-                "type": "boolean",
-                "description": "%configuration.agents.branchDefaults.planFirst%"
-              }
+          "gemini.tools.denyEnvironmentCommands": {
+            "type": "boolean",
+            "default": true,
+            "scope": "machine",
+            "markdownDescription": "%configuration.tools.denyEnvironmentCommands%",
+            "tags": [
+              "restartsAgent"
+            ]
+          },
+          "gemini.mcp.allowedServers": {
+            "type": "array",
+            "items": {
+              "type": "string"
             },
-            "additionalProperties": false,
-            "markdownDescription": "%configuration.agents.branchDefaults%"
+            "default": [],
+            "scope": "machine",
+            "markdownDescription": "%configuration.mcp.allowedServers%",
+            "tags": [
+              "restartsAgent"
+            ]
           }
         }
       },
       {
         "title": "%configuration.chatTitle%",
-        "order": 3,
+        "order": 4,
         "properties": {
           "gemini.chat.sendWith": {
             "type": "string",
@@ -1788,15 +1811,6 @@
             },
             "markdownDescription": "%configuration.chat.reactions.meanings%"
           },
-          "gemini.usageMeter.enabled": {
-            "type": "boolean",
-            "default": true,
-            "scope": "machine",
-            "markdownDescription": "%configuration.usageMeter.enabled%",
-            "tags": [
-              "usesOnlineServices"
-            ]
-          },
           "gemini.inlineEdit.enabled": {
             "type": "boolean",
             "default": true,
@@ -1812,8 +1826,62 @@
         }
       },
       {
+        "title": "%configuration.notificationsTitle%",
+        "order": 5,
+        "properties": {
+          "gemini.notifications": {
+            "type": "string",
+            "enum": [
+              "all",
+              "needsYou",
+              "off"
+            ],
+            "enumItemLabels": [
+              "%configuration.notifications.all.label%",
+              "%configuration.notifications.needsYou.label%",
+              "%configuration.notifications.off.label%"
+            ],
+            "enumDescriptions": [
+              "%configuration.notifications.all%",
+              "%configuration.notifications.needsYou%",
+              "%configuration.notifications.off%"
+            ],
+            "default": "all",
+            "scope": "application",
+            "markdownDescription": "%configuration.notifications%"
+          },
+          "gemini.keepAwake": {
+            "type": "boolean",
+            "default": true,
+            "scope": "machine",
+            "markdownDescription": "%configuration.keepAwake%"
+          },
+          "gemini.home.openOnStartup": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%configuration.home.openOnStartup%",
+            "scope": "machine"
+          },
+          "gemini.layout.showAgentsInNewWorkspaces": {
+            "type": "boolean",
+            "default": true,
+            "scope": "machine",
+            "markdownDescription": "%configuration.layout.showAgentsInNewWorkspaces%"
+          },
+          "gemini.usageMeter.enabled": {
+            "type": "boolean",
+            "default": true,
+            "scope": "machine",
+            "markdownDescription": "%configuration.usageMeter.enabled%",
+            "tags": [
+              "usesOnlineServices"
+            ]
+          }
+        }
+      },
+      {
         "title": "%configuration.browserTitle%",
-        "order": 4,
+        "order": 6,
         "properties": {
           "gemini.browser.enabled": {
             "type": "boolean",
@@ -1832,12 +1900,21 @@
             "default": false,
             "scope": "machine",
             "markdownDescription": "%configuration.browser.keepSignIns%"
+          },
+          "gemini.browser.allowedOrigins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "scope": "machine",
+            "markdownDescription": "%configuration.browser.allowedOrigins%"
           }
         }
       },
       {
         "title": "%configuration.indexTitle%",
-        "order": 5,
+        "order": 7,
         "properties": {
           "gemini.index.enabled": {
             "type": "boolean",
@@ -1884,6 +1961,14 @@
             "scope": "resource",
             "markdownDescription": "%configuration.index.exclude%"
           },
+          "gemini.index.maxFileSizeKb": {
+            "type": "number",
+            "default": 1024,
+            "minimum": 16,
+            "maximum": 16384,
+            "scope": "machine",
+            "markdownDescription": "%configuration.index.maxFileSizeKb%"
+          },
           "gemini.docs.enabled": {
             "type": "boolean",
             "default": true,
@@ -1892,12 +1977,21 @@
             "tags": [
               "usesOnlineServices"
             ]
+          },
+          "gemini.docs.allowedDomains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "scope": "machine",
+            "markdownDescription": "%configuration.docs.allowedDomains%"
           }
         }
       },
       {
         "title": "%configuration.teamTitle%",
-        "order": 6,
+        "order": 8,
         "properties": {
           "gemini.team.openMergeRequestsIn": {
             "type": "string",
@@ -1934,68 +2028,9 @@
         }
       },
       {
-        "title": "%configuration.safetyTitle%",
-        "order": 7,
+        "title": "%configuration.storageTitle%",
+        "order": 11,
         "properties": {
-          "gemini.approval.allowAutoEdit": {
-            "type": "boolean",
-            "default": true,
-            "scope": "machine",
-            "markdownDescription": "%configuration.approval.allowAutoEdit%"
-          },
-          "gemini.approval.allowYolo": {
-            "type": "boolean",
-            "default": false,
-            "scope": "machine",
-            "markdownDescription": "%configuration.approval.allowYolo%"
-          },
-          "gemini.tools.allowShell": {
-            "type": "boolean",
-            "default": true,
-            "scope": "machine",
-            "markdownDescription": "%configuration.tools.allowShell%"
-          },
-          "gemini.tools.denyEnvironmentCommands": {
-            "type": "boolean",
-            "default": true,
-            "scope": "machine",
-            "markdownDescription": "%configuration.tools.denyEnvironmentCommands%"
-          },
-          "gemini.mcp.allowedServers": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "default": [],
-            "scope": "machine",
-            "markdownDescription": "%configuration.mcp.allowedServers%"
-          },
-          "gemini.browser.allowedOrigins": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "default": [],
-            "scope": "machine",
-            "markdownDescription": "%configuration.browser.allowedOrigins%"
-          },
-          "gemini.docs.allowedDomains": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "default": [],
-            "scope": "machine",
-            "markdownDescription": "%configuration.docs.allowedDomains%"
-          },
-          "gemini.index.maxFileSizeKb": {
-            "type": "number",
-            "default": 1024,
-            "minimum": 16,
-            "maximum": 16384,
-            "scope": "machine",
-            "markdownDescription": "%configuration.index.maxFileSizeKb%"
-          },
           "gemini.audit.keepDays": {
             "type": "number",
             "default": 90,
@@ -2014,7 +2049,7 @@
       },
       {
         "title": "%configuration.developerTitle%",
-        "order": 8,
+        "order": 12,
         "properties": {
           "gemini.developer.showTools": {
             "type": "boolean",

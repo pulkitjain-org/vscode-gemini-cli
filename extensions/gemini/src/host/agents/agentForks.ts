@@ -132,7 +132,7 @@ export class AgentForks {
 		await live.controller.whenRestored;
 		const undoable = live.changes.files.filter(file => file.original !== undefined);
 		const choices = moveChoices(undoable.length);
-		const buttons = choices.map(choice => ({ title: choice === 'move' ? vscode.l10n.t("Move") : vscode.l10n.t("Move and undo here"), choice }));
+		const buttons = choices.map(choice => ({ title: choice === 'move' ? vscode.l10n.t("Move") : vscode.l10n.t("Move and Undo Here"), choice }));
 		// Edits made after the agent's go too, as the Changes panel's Undo All says: name the files.
 		const foreign = choices.includes('moveAndUndo') ? await foreignEdits(undoable) : [];
 		const detail = [
