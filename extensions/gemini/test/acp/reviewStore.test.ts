@@ -23,6 +23,16 @@ describe('review store', () => {
 		}
 	});
 
+	it('drops commit ids that are not ids from a review\'s file, which can be edited and whose ids go to git', async () => {
+		dir = mkdtempSync(path.join(os.tmpdir(), 'reviews-'));
+		const store = new ReviewStore(dir);
+		const good = { baseSha: 'a'.repeat(40), headSha: 'b'.repeat(40), startSha: 'a'.repeat(40) };
+		await store.save({ ...review(1), refs: good });
+		await store.save({ ...review(2), refs: { ...good, headSha: '--output=/tmp/x' } });
+		expect([(await store.get('vca/cms-vca2', 1))?.refs, (await store.get('vca/cms-vca2', 2))?.refs, (await store.list()).map(r => !!r.refs).sort()])
+			.toEqual([good, undefined, [false, true]]);
+	});
+
 	it('keeps each review until it is removed or two weeks untouched, the last changed first', async () => {
 		dir = mkdtempSync(path.join(os.tmpdir(), 'reviews-'));
 		let t = Date.parse('2026-10-01T09:00:00Z');

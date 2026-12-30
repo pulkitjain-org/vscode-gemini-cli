@@ -5,6 +5,7 @@
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { isCommitId } from '../acp/gitlab';
 import { type LineChange, parseLineChanges } from '../acp/reviewDraft';
 import { git } from '../acp/worktrees';
 
@@ -51,7 +52,7 @@ export class ReviewDiffs implements vscode.TextDocumentContentProvider, vscode.D
 
 	/** `file`'s text at `sha`; empty when it isn't there. */
 	text(repository: string, sha: string, file: string): Promise<string> {
-		if (!sha) {
+		if (!isCommitId(sha)) {
 			return Promise.resolve('');
 		}
 		const key = `${repository}\0${sha}\0${file}`;
@@ -76,7 +77,7 @@ export class ReviewDiffs implements vscode.TextDocumentContentProvider, vscode.D
 
 	/** What changed in `file` between two commits or trees, for moving a comment's line from one to the other; undefined when git can't compare them (one is not in the clone). */
 	async changes(repository: string, from: string, to: string, file: string): Promise<LineChange[] | undefined> {
-		if (!from || !to) {
+		if (!isCommitId(from) || !isCommitId(to)) {
 			return undefined;
 		}
 		return git(repository, ['diff', '-U0', '--no-color', '--no-ext-diff', '--no-renames', from, to, '--', file]).then(parseLineChanges, () => undefined);
@@ -85,7 +86,7 @@ export class ReviewDiffs implements vscode.TextDocumentContentProvider, vscode.D
 	/** Fetches each commit the clone doesn't have yet; one that can't be fetched is left out quietly. */
 	async ensure(repository: string, remote: string, shas: readonly string[]): Promise<void> {
 		const missing: string[] = [];
-		for (const sha of shas.filter(Boolean)) {
+		for (const sha of shas.filter(isCommitId)) {
 			if (!await git(repository, ['cat-file', '-e', `${sha}^{commit}`]).then(() => true, () => false)) {
 				missing.push(sha);
 			}

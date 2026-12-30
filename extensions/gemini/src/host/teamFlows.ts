@@ -387,6 +387,9 @@ export class TeamFlows implements vscode.Disposable {
 			return;
 		}
 		const defaults = await this.tools.workspaceDefaults(defaultsIn.folder);
+		// The writes read the team's settings again, by folder: the folder of the ones this page shows (the comment's
+		// visibility among them), which in a window of several folders need not be the one in front.
+		const writeIn = defaults.file ? path.dirname(path.dirname(defaults.file)) : place?.cwd ?? defaultsIn.folder;
 		key ??= place ? jiraKeyIn(`${place.branch ?? ''} ${place.title}`, defaults.jira?.projects) : undefined;
 		key ??= await this.pickTicket(jira);
 		if (!key) {
@@ -442,7 +445,7 @@ export class TeamFlows implements vscode.Disposable {
 							const step = `move:${transition.id}`;
 							if (!finished.has(step)) {
 								// The agent's jira_transition, by transition id: the same checks, the comment's visibility and the audit record.
-								const moved = await this.tools.write('jira_transition', { key: ref, to: transition.to, transition: transition.id, fields, ...comment ? { comment } : {} }, place?.cwd);
+								const moved = await this.tools.write('jira_transition', { key: ref, to: transition.to, transition: transition.id, fields, ...comment ? { comment } : {} }, writeIn);
 								finished.set(step, moved.warning
 									? vscode.l10n.t("Moved {0} to {1}. {2}", ticket, transition.to, moved.warning)
 									: vscode.l10n.t("Moved {0} to {1}{2}.", ticket, transition.to, comment ? vscode.l10n.t(" with the comment") : ''));
@@ -456,7 +459,7 @@ export class TeamFlows implements vscode.Disposable {
 							const step = `log:${spent}:${date}`;
 							if (!finished.has(step)) {
 								try {
-									await this.tools.write('jira_log_time', { key: ref, spent, started: started.toISOString(), ...workComment ? { comment: workComment } : {} }, place?.cwd);
+									await this.tools.write('jira_log_time', { key: ref, spent, started: started.toISOString(), ...workComment ? { comment: workComment } : {} }, writeIn);
 								} catch (err) {
 									// The move went through: say so, so pressing again logs only the time.
 									throw done.length ? new Error(vscode.l10n.t("{0} Logging the time failed: {1} Press the button again to log only the time.", done.join(' '), errorMessage(err))) : err;
@@ -702,6 +705,12 @@ export class TeamFlows implements vscode.Disposable {
 					const target = current.target;
 					this.rememberTarget(gp.project, target);
 					await this.host.inRepository(gp.cwd, async () => {
+						// The page read the branch when it opened. A folder switched to another since would have its changes
+						// committed there, and the old branch pushed without them.
+						const onBranch = await currentBranch(gp.cwd).catch(() => undefined);
+						if (onBranch !== gp.branch) {
+							throw new Error(vscode.l10n.t("The folder is no longer on {0}, so nothing was committed or pushed. Switch it back to {0}, or close this page and open the merge request from the branch it is on now.", gp.branch));
+						}
 						if (await uncommittedCount(gp.cwd)) {
 							// Checked again: a turn may have started while the page was open.
 							whenIdle();
@@ -999,6 +1008,7 @@ export class TeamFlows implements vscode.Disposable {
 	async fixInAgent(agentId: string, project: string, iid: number, text: string, threads: readonly Pick<MrThreadForFix, 'id'>[]): Promise<void> {
 		const gitlab = this.gitlab();
 		const mr = await gitlab.mr(project, iid, false);
+		refuseFork(mr);
 		const cwd = this.agents.agentPlace(agentId)?.cwd;
 		if (!cwd) {
 			throw new Error(vscode.l10n.t("The agent isn't running."));
@@ -1043,6 +1053,7 @@ export class TeamFlows implements vscode.Disposable {
 	 */
 	private async startFix(mr: GitLabMr, text: string, gitlab: GitLabClient): Promise<{ readonly id: string; readonly cwd: string; readonly remote: string; readonly controller: { send(text: string): Promise<void> }; readonly turn: Promise<void>; /** The user's own checkout, when the agent works in it. */ readonly yours?: string } | undefined> {
 		const { project, iid } = mr;
+		refuseFork(mr);
 		const existing = await this.agentOnBranch(project, mr.sourceBranch, gitlab);
 		if (existing) {
 			const { controller, turn } = await this.startTurn(existing.id, text);
@@ -1386,4 +1397,15 @@ function isMergeOptions(value: unknown): value is MergeOptions {
 
 function formatSize(bytes: number): string {
 	return bytes > 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+/**
+ * A fix is pushed to the merge request's source branch by name, on the project's remote. A merge
+ * request from a fork has its branch in another project: a push here would make, or move, a branch
+ * of that name in the target project.
+ */
+function refuseFork(mr: GitLabMr): void {
+	if (mr.fromFork) {
+		throw new Error(vscode.l10n.t("!{0} comes from a fork, so GeminiCode can't push a fix to its branch. Its author can fix it in the fork.", mr.iid));
+	}
 }

@@ -8,7 +8,7 @@ import { errorMessage } from '../acp/errors';
 import { samePath } from '../acp/fsUtil';
 import type { GitLabClient, GitLabDiffFile, GitLabDiscussion, GitLabMr } from '../acp/gitlab';
 import { jiraKeyIn } from '../acp/jira';
-import { diffFiles, fetchBranches, reviewWorktree } from '../acp/releaseMerge';
+import { diffFiles, fetchBranches, fetchMergeRequestHead, reviewWorktree } from '../acp/releaseMerge';
 import { addFixReplies, commentableRanges, draftFieldPattern, editableText, fileLabels, findingsToSend, foldFields, Hunk, inOneHunk, lineInDiff, mergeFindings, moveDraft, parseHunks, postItems, ReviewDraft, shortPath, splitSuggestion, threadPlace, threadsToFix, withoutPosted } from '../acp/reviewDraft';
 import { type LocalChanges, newLocalReview, reviewKey, type SavedReview } from '../acp/reviewStore';
 import { verifyForReader } from '../acp/verify';
@@ -344,7 +344,7 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 		// One in the agents' trusted worktrees folder is made again in the untrusted reviews folder, unless an agent's record still has it.
 		const branch = reviewBranch(iid, mr.sourceBranch);
 		const inUse = (folder: string) => this.deps.agents.summaries().some(a => !!a.worktree && samePath(a.worktree.folder, folder));
-		const worktree = await this.deps.inRepository(repository, () => reviewWorktree(repository, remote, mr.sourceBranch, branch, { inUse }));
+		const worktree = await this.deps.inRepository(repository, () => reviewWorktree(repository, remote, mr.sourceBranch, branch, { inUse, ...mr.fromFork ? { mergeRequest: iid } : {} }));
 		// Read-only from its session's first tool list: what the reviewer finds goes out only when the user posts it.
 		this.deps.tools.markReadOnlyFolder(worktree.cwd);
 		// The reviewer of an earlier review of this merge request works there already: it reviews again, so no second agent shares its folder.
@@ -1201,14 +1201,22 @@ export class ReviewSession implements vscode.Disposable, ReviewDiffHost {
 	private async ensureCommits(): Promise<void> {
 		const refs = this.saved.refs;
 		const { repository, remote } = this.saved;
-		await fetchBranches(repository, remote, [this.mr?.sourceBranch ?? this.saved.source, this.mr?.targetBranch ?? this.saved.target]).catch(() => undefined);
+		await Promise.all([this.fetchSource(), fetchBranches(repository, remote, [this.mr?.targetBranch ?? this.saved.target]).catch(() => undefined)]);
 		if (refs) {
 			await this.deps.diffs.ensure(repository, remote, [refs.baseSha, refs.headSha]);
 		}
 	}
 
+	/** Fetches the merge request's source: its branch, or for one from a fork its own head, since the branch is in another project. */
+	private async fetchSource(): Promise<void> {
+		const { repository, remote, iid } = this.saved;
+		await (this.mr?.fromFork ?? this.saved.fork
+			? fetchMergeRequestHead(repository, remote, iid)
+			: fetchBranches(repository, remote, [this.mr?.sourceBranch ?? this.saved.source])).catch(() => undefined);
+	}
+
 	private async movedText(head: string): Promise<string> {
-		await fetchBranches(this.saved.repository, this.saved.remote, [this.mr?.sourceBranch ?? this.saved.source]).catch(() => undefined);
+		await this.fetchSource();
 		const count = Number((await git(this.saved.repository, ['rev-list', '--count', `${this.head}..${head}`]).catch(() => '')).trim());
 		return count > 0
 			? vscode.l10n.t("The source branch has new commits since this review ({0}). Your draft stays; comments on lines that changed are labelled.", count)

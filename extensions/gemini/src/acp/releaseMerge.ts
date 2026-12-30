@@ -21,6 +21,17 @@ export async function fetchBranches(repository: string, remote: string, branches
 }
 
 /**
+ * Fetches merge request `iid`'s own head, which its project keeps as a ref whichever project the
+ * source branch is in, and resolves with the name it has here. A merge request from a fork can only
+ * be read this way: its branch is not in the project, and a branch of the same name there is another.
+ */
+export async function fetchMergeRequestHead(repository: string, remote: string, iid: number): Promise<string> {
+	const ref = `${remote}/merge-requests/${iid}`;
+	await git(repository, ['fetch', '--quiet', remote, `+refs/merge-requests/${iid}/head:refs/remotes/${ref}`]);
+	return ref;
+}
+
+/**
  * A worktree for the review of `remote/branch` (someone else's MR) on
  * GeminiCode's own local branch `local` (review/...), fetched first, in the
  * repository's reviews folder (`reviewsHome`), which the Gemini CLI never
@@ -32,14 +43,19 @@ export async function fetchBranches(repository: string, remote: string, branches
  * again in the reviews folder, unless `inUse` says an agent works there.
  * Only a folder GeminiCode made is ever reset like this: the branch checked
  * out anywhere else (the user's own checkout, say) is refused, since a
- * reset there would drop their work.
+ * reset there would drop their work. With `mergeRequest`, a merge request
+ * from a fork, the checkout is of that merge request's own head rather than
+ * of `remote/branch`.
  */
-export async function reviewWorktree(repository: string, remote: string, branch: string, local: string, options: { readonly subfolder?: string; readonly home?: string; readonly inUse?: (folder: string) => boolean } = {}): Promise<AgentWorktree> {
+export async function reviewWorktree(repository: string, remote: string, branch: string, local: string, options: { readonly subfolder?: string; readonly home?: string; readonly inUse?: (folder: string) => boolean; readonly mergeRequest?: number } = {}): Promise<AgentWorktree> {
 	if (!local.startsWith('review/')) {
 		throw new Error(`${local} isn't a review branch; GeminiCode resets only its own review/ branches.`);
 	}
 	const subfolder = options.subfolder ?? '';
-	await fetchBranches(repository, remote, [branch]);
+	const source = options.mergeRequest !== undefined ? await fetchMergeRequestHead(repository, remote, options.mergeRequest) : `${remote}/${branch}`;
+	if (options.mergeRequest === undefined) {
+		await fetchBranches(repository, remote, [branch]);
+	}
 	const existing = await checkoutOf(repository, local);
 	if (existing && await pathExists(existing)) {
 		const trusted = isInside(path.dirname(worktreesHome(repository, options.home)), existing);
@@ -48,13 +64,13 @@ export async function reviewWorktree(repository: string, remote: string, branch:
 		}
 		// A checkout from before reviews had a folder of their own moves there, unless it holds anything: then it is
 		// an agent's own work on a branch that only shares the name, and is neither removed nor reset.
-		const empty = trusted && await Promise.all([uncommittedCount(existing), git(existing, ['rev-list', '--count', `${remote}/${branch}..HEAD`])]).then(([changes, ahead]) => !changes && !Number(ahead.trim()), () => false);
+		const empty = trusted && await Promise.all([uncommittedCount(existing), git(existing, ['rev-list', '--count', `${source}..HEAD`])]).then(([changes, ahead]) => !changes && !Number(ahead.trim()), () => false);
 		const moved = trusted && empty && !options.inUse?.(existing) && await git(repository, ['worktree', 'remove', '--force', existing]).then(() => true, () => false);
 		if (trusted && !moved && !empty) {
 			throw new Error(`${local} is checked out in ${existing}, an agent's folder that holds work of its own. Remove that agent, or rename its branch, then try again.`);
 		}
 		if (!moved) {
-			await git(existing, ['reset', '--quiet', '--hard', `${remote}/${branch}`]);
+			await git(existing, ['reset', '--quiet', '--hard', source]);
 			return { folder: existing, cwd: path.join(existing, subfolder), branch: local, base: branch };
 		}
 	}
@@ -65,7 +81,7 @@ export async function reviewWorktree(repository: string, remote: string, branch:
 	const parent = reviewsHome(repository, options.home);
 	await fs.mkdir(parent, { recursive: true });
 	const folder = await freeFolder(parent, local);
-	await git(repository, ['worktree', 'add', '--quiet', '-B', local, folder, `${remote}/${branch}`]);
+	await git(repository, ['worktree', 'add', '--quiet', '-B', local, folder, source]);
 	return { folder, cwd: path.join(folder, subfolder), branch: local, base: branch };
 }
 

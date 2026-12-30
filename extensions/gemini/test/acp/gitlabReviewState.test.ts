@@ -86,3 +86,23 @@ describe('GitLabClient review states', () => {
 		});
 	});
 });
+
+describe('GitLabClient and merge requests from a fork', () => {
+	beforeEach(() => teamReachability.clear());
+
+	it('says when the source branch is in another project', async () => {
+		const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+		const raw = { project_id: 7, title: 'MR', web_url: 'https://gl/g/r/-/merge_requests/1', source_branch: 'main', target_branch: 'main' };
+		const fetcher = (async (input: string | URL | Request) => {
+			const url = new URL(String(input));
+			if (url.pathname === '/api/v4/user') {
+				return json({ id: 5, username: 'me', name: 'Me' });
+			}
+			return url.pathname === '/api/v4/merge_requests'
+				? json([{ ...raw, iid: 1, source_project_id: 7, target_project_id: 7 }, { ...raw, iid: 2, source_project_id: 90, target_project_id: 7 }, { ...raw, iid: 3 }])
+				: json([]);
+		}) as typeof fetch;
+		const client = new GitLabClient({ url: 'https://gl', token: 't' }, fetcher);
+		expect((await client.reviewRequests()).map(mr => [mr.iid, mr.fromFork])).toEqual([[1, undefined], [2, true], [3, undefined]]);
+	});
+});

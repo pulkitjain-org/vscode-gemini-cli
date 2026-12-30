@@ -38,6 +38,8 @@ export interface GitLabMrSummary {
 	readonly author: string;
 	readonly sourceBranch: string;
 	readonly targetBranch: string;
+	/** The source branch is in another project, a fork: the target project has no such branch, or one of the same name that is not this merge request. */
+	readonly fromFork?: boolean;
 	readonly draft: boolean;
 	readonly url: string;
 	readonly updatedAt: string;
@@ -406,7 +408,7 @@ export class GitLabClient {
 	async mergedMrForBranch(project: string | number, branch: string): Promise<(GitLabMrSummary & { readonly sha?: string }) | undefined> {
 		const id = await this.projectId(project);
 		const [raw] = await this.request<RawMr[]>(`/projects/${id}/merge_requests?state=merged&source_branch=${encodeURIComponent(branch)}&order_by=updated_at&sort=desc&per_page=1`);
-		return raw && { ...mrSummary(raw), ...raw.sha ? { sha: raw.sha } : {} };
+		return raw && { ...mrSummary(raw), ...isCommitId(raw.sha) ? { sha: raw.sha } : {} };
 	}
 
 	async mr(project: string | number, iid: number, withApprovals = true): Promise<GitLabMr> {
@@ -423,7 +425,7 @@ export class GitLabClient {
 			state: raw.state ?? 'opened',
 			...raw.head_pipeline ? { pipeline: { id: raw.head_pipeline.id, status: pipelineState(raw.head_pipeline.status), url: raw.head_pipeline.web_url } } : {},
 			...approvals ? { approvals: { given, required: approvals.approvals_required ?? given + (approvals.approvals_left ?? 0), approvedByMe: !!approvals.approved_by?.some(a => a.user?.id === me.id) } } : {},
-			...raw.diff_refs ? { diffRefs: { baseSha: raw.diff_refs.base_sha, headSha: raw.diff_refs.head_sha, startSha: raw.diff_refs.start_sha } } : {},
+			...raw.diff_refs && [raw.diff_refs.base_sha, raw.diff_refs.head_sha, raw.diff_refs.start_sha].every(isCommitId) ? { diffRefs: { baseSha: raw.diff_refs.base_sha, headSha: raw.diff_refs.head_sha, startSha: raw.diff_refs.start_sha } } : {},
 			...raw.changes_count ? { changes: String(raw.changes_count) } : {},
 		};
 	}
@@ -469,7 +471,7 @@ export class GitLabClient {
 						...path ? { path } : {},
 						...at?.new_line ? { line: at.new_line } : {},
 						...at?.old_line ? { oldLine: at.old_line } : {},
-						...at?.head_sha ? { headSha: at.head_sha } : {},
+						...isCommitId(at?.head_sha) ? { headSha: at.head_sha } : {},
 					};
 				}),
 			}];
@@ -771,6 +773,8 @@ export function mergeReadiness(mr: Pick<RawMr, 'state' | 'detailed_merge_status'
 interface RawMr {
 	readonly iid: number;
 	readonly project_id: number;
+	readonly source_project_id?: number;
+	readonly target_project_id?: number;
 	readonly title: string;
 	readonly description?: string;
 	readonly state?: string;
@@ -808,6 +812,14 @@ interface RawDiscussion {
 	}[];
 }
 
+/**
+ * Whether `value` is a commit or tree id as git prints one. Ids from the server, or from a saved review, are
+ * given to git as arguments: anything else (`--output=...`, a ref with a path) is never passed on.
+ */
+export function isCommitId(value: unknown): value is string {
+	return typeof value === 'string' && /^[0-9a-f]{7,64}$/i.test(value);
+}
+
 function mrSummary(raw: RawMr): GitLabMrSummary {
 	const project = raw.references?.full?.replace(/!\d+$/, '') ?? raw.web_url.replace(/^https?:\/\/[^/]+\//, '').replace(/\/-\/merge_requests\/.*$/, '');
 	return {
@@ -818,6 +830,7 @@ function mrSummary(raw: RawMr): GitLabMrSummary {
 		author: raw.author?.username ?? '',
 		sourceBranch: raw.source_branch,
 		targetBranch: raw.target_branch,
+		...typeof raw.source_project_id === 'number' && raw.source_project_id !== (raw.target_project_id ?? raw.project_id) ? { fromFork: true } : {},
 		draft: !!(raw.draft ?? raw.work_in_progress),
 		url: raw.web_url,
 		updatedAt: raw.updated_at ?? '',
