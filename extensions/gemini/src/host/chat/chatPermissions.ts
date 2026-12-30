@@ -92,7 +92,7 @@ export class ChatPermissions {
 			void vscode.window.showInformationMessage(vscode.l10n.t("No commands are allowed for this session. Choose \"Allow for this session\" on a shell command to stop being asked about commands that start with its prefix, such as npx vitest."));
 			return;
 		}
-		const forgetAll: vscode.QuickPickItem = { label: vscode.l10n.t("Forget All"), alwaysShow: true };
+		const forgetAll: vscode.QuickPickItem = { label: vscode.l10n.t("Remove All"), alwaysShow: true };
 		const picks = await vscode.window.showQuickPick<vscode.QuickPickItem>([
 			...approvals.approved.map(prefix => ({ label: prefix })),
 			...others.map(other => ({ label: other.label, description: vscode.l10n.t("not a shell command") })),
@@ -101,7 +101,7 @@ export class ChatPermissions {
 		], {
 			canPickMany: true,
 			title: vscode.l10n.t("Allowed for This Session"),
-			placeHolder: vscode.l10n.t("Pick what to forget; the agent asks again before it runs a command that starts with a prefix, or does what else is listed"),
+			placeHolder: vscode.l10n.t("Pick what to remove; the agent asks again before it runs a command that starts with a prefix, or does what else is listed"),
 		});
 		if (!picks?.length) {
 			return;

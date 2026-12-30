@@ -112,7 +112,7 @@ describe('Plan Review page', () => {
 			sentCard: query('.plan-rail .plan-cm-on')?.textContent,
 		}).toEqual({
 			revising: 'Comments sent. Gemini is revising the plan; the page updates when it\'s done.',
-			revised: 'Gemini revised the plan: 1 section changed.Show What ChangedClear Sent Comments',
+			revised: 'Gemini revised the plan: 1 section changed.Show What ChangedRemove Sent Comments',
 			changed: ['h:risks'],
 			sentCard: 'On “Risks” · sent',
 		});

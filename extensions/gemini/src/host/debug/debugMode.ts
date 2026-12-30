@@ -615,7 +615,7 @@ export class DebugMode implements DebugSessionView, BridgeClient, EditorSource, 
 	}
 
 	async requestLog(why: string): Promise<string> {
-		const choose = vscode.l10n.t("Choose file...");
+		const choose = vscode.l10n.t("Choose File...");
 		const picked = await vscode.window.showInformationMessage(vscode.l10n.t("Gemini asks to read a log file your program writes"), { modal: true, detail: vscode.l10n.t("{0}\n\nOnly lines written after you pick it are read, by Debug mode only, until Debug mode ends.", why) }, choose);
 		if (picked !== choose) {
 			return 'The user declined to share a log file.';
@@ -945,7 +945,7 @@ export class DebugMode implements DebugSessionView, BridgeClient, EditorSource, 
 				if (arg) {
 					const outcome = await this.removePoint(arg, false);
 					if (outcome === 'changed') {
-						const anyway = vscode.l10n.t("Remove anyway");
+						const anyway = vscode.l10n.t("Remove Anyway");
 						if (await vscode.window.showWarningMessage(vscode.l10n.t("The marked line {0} was edited after Debug mode added it. Remove it anyway?", arg), { modal: true }, anyway) === anyway) {
 							await this.removePoint(arg, true);
 						}

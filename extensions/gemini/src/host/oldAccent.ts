@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-// Run once as the extension starts, apart from the Make It Yours page
+// Run once as the extension starts, apart from the Appearance page
 // (appearance.ts), which loads only when opened.
 
 import * as vscode from 'vscode';

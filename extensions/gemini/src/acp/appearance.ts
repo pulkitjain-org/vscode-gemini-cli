@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-// The choices on the Make It Yours page. No editor API here, so it can be tested.
+// The choices on the Appearance page. No editor API here, so it can be tested.
 
 export const themeIds = ['GeminiCode Dark', 'GeminiCode Light'] as const;
 

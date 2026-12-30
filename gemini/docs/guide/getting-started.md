@@ -47,9 +47,9 @@ Read [Agents](agents.md) for the layout, and [Review and safety](review.md) for 
 
 ## Make it yours
 
-Run **Gemini: Make It Yours: Theme, Font and Icons** from the Command Palette. It opens a page where you pick:
+Run **Gemini: Appearance: Theme, Font and Icons** from the Command Palette. It opens a page where you pick:
 
-- **A theme.** GeminiCode's **Dark** or **Light**, or any other installed theme with **More themes...**.
+- **A theme.** GeminiCode's **Dark** or **Light**, or any other installed theme with **More Themes...**.
 - **A code font.** JetBrains Mono (the default) and Geist Mono ship with GeminiCode, and Menlo comes with macOS. SF Mono is offered when it is installed on your Mac.
 - **File icons.** GeminiCode's own (the default), Seti, or none.
 

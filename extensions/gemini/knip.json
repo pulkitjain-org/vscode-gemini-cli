@@ -39,6 +39,7 @@
 		"webview-src/debugCard.ts",
 		"webview-src/evidence.ts",
 		"webview-src/lessons.ts",
+		"webview-src/appearance.ts",
 		"scripts/*.mts",
 		"esbuild*.mts",
 		"test/**/*.ts"
