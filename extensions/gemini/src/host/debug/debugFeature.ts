@@ -17,7 +17,7 @@ import * as vscode from 'vscode';
 import type { McpTool, McpToolResult } from '../../acp/browserMcp';
 import { formatSnapshot, takeSnapshot } from '../../acp/debug/debugBridgeLogic';
 import { callDebugTool, debugTools } from '../../acp/debug/debugMcp';
-import { deleteDebugRecord, listDebugRecords, liveElsewhere } from '../../acp/debug/debugRecord';
+import { deleteDebugRecord, listDebugRecords, liveElsewhere, writeDebugRecord } from '../../acp/debug/debugRecord';
 import { externalDebug } from '../../acp/debug/evidenceFormat';
 import { IngestRoutes, type IngestServer, startIngest } from '../../acp/debug/ingest';
 import { LineOwnership } from '../../acp/debug/points';
@@ -367,13 +367,25 @@ export class DebugFeature implements DebugFeatureApi {
 					return;
 				}
 				const anyway = vscode.l10n.t("Remove anyway");
+				const left: typeof record.regions[number][] = [];
 				for (const region of record.regions) {
 					const outcome = await this.editor.remove(region);
-					if (outcome.state === 'changed' && await vscode.window.showWarningMessage(vscode.l10n.t("{0} was edited after Debug mode added it. Remove it anyway?", `${path.basename(region.file)}:${region.line}`), { modal: true, detail: outcome.diff }, anyway) === anyway) {
+					if (outcome.state !== 'changed') {
+						continue;
+					}
+					if (await vscode.window.showWarningMessage(vscode.l10n.t("{0} was edited after Debug mode added it. Remove it anyway?", `${path.basename(region.file)}:${region.line}`), { modal: true, detail: outcome.diff }, anyway) === anyway) {
 						await this.editor.remove(region, true);
+					} else {
+						left.push(region);
 					}
 				}
-				await deleteDebugRecord(file);
+				// The lines left in on purpose stay on record: the next start offers them again, where dropping the record forgot them for good.
+				if (left.length) {
+					const { logFile: _logFile, routePort: _routePort, ...rest } = record;
+					await writeDebugRecord(file, { ...rest, points: [], sessions: [], regions: left });
+				} else {
+					await deleteDebugRecord(file);
+				}
 			});
 		}
 	}

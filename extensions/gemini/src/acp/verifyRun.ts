@@ -27,6 +27,7 @@ import { maxReportBytes, parseJUnit, summarizeTests, type TestCase } from './tes
 import { allPassed, verifyStatus, type AcceptedTests, type CheckRun, type VerifyResult } from './verify';
 import { scratchPrefix } from './verifyScratch';
 import { changedFiles, snapshotTree } from './worktreeApply';
+import { hardenedGitEnv } from './worktrees';
 
 /** How long one command may run before it is stopped: a hung test run must not hold an agent's result forever. */
 export const checkTimeoutMs = 30 * 60_000;
@@ -96,7 +97,7 @@ export async function runChecks(commands: readonly string[], cwd: string, signal
 
 function git(cwd: string, args: readonly string[]): Promise<Buffer> {
 	return new Promise((resolve, reject) => {
-		execFile('git', [...args], { cwd, encoding: 'buffer', maxBuffer: 256 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } }, (err, stdout) => err ? reject(err) : resolve(stdout));
+		execFile('git', [...args], { cwd, encoding: 'buffer', maxBuffer: 256 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', ...hardenedGitEnv(cwd) } }, (err, stdout) => err ? reject(err) : resolve(stdout));
 	});
 }
 

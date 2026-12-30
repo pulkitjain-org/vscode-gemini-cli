@@ -42,10 +42,9 @@ on:
         required: false
         type: string
 
+# Each job asks for what it pushes and opens; nothing is granted to the workflow as a whole.
 permissions:
-  contents: write
-  pull-requests: write
-  actions: write # start Gemini CI on the pull request's branch
+  contents: read
 
 concurrency:
   group: gemini-upstream
@@ -56,6 +55,10 @@ jobs:
     name: Move the upstream tag and the CLI pin
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write # start Gemini CI on the pull request's branch
     env:
       HAS_UPSTREAM_TOKEN: ${{ secrets.GEMINI_UPSTREAM_TOKEN != '' }}
     outputs:
@@ -67,8 +70,8 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-          # Pushes go out with this token too.
-          token: ${{ secrets.GEMINI_UPSTREAM_TOKEN || github.token }}
+          # No token is left in the clone's settings while packages install: the push step brings its own.
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
@@ -217,7 +220,9 @@ jobs:
           BODY: ${{ runner.temp }}/pr-body.md
         run: |
           branch="$BRANCH"
-          git push -u origin "$branch"
+          # The token is given to git for the pushes only (the checkout keeps none), read from the environment as git asks.
+          push() { git -c credential.helper= -c 'credential.helper=!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' push "$@"; }
+          push -u origin "$branch"
           title=""
           [ -n "$TAG" ] && title="Upstream VS Code $TAG"
           [ "$CLI" != "$CLI_CURRENT" ] && title="${title:+$title + }Gemini CLI $CLI"
@@ -241,7 +246,7 @@ jobs:
           # This repository is a fork with a remote named upstream, and gh would open the pull request there: --repo names this one.
           # A branch left without its pull request would make every later run skip the move, so it goes when the pull request cannot be opened.
           if ! gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --title "$title" --body-file "$BODY"; then
-            git push origin --delete "$branch"
+            push origin --delete "$branch"
             exit 1
           fi
           if [ "$HAS_UPSTREAM_TOKEN" != "true" ]; then
@@ -266,11 +271,16 @@ jobs:
     if: always() && (needs.move.result != 'success' || needs.move.outputs.held == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write # start Gemini CI on the pull request's branch
     steps:
       - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
@@ -328,14 +338,16 @@ jobs:
           CLI: ${{ steps.pick.outputs.cli }}
           CLI_CURRENT: ${{ steps.pick.outputs.cli_current }}
         run: |
-          git push -u origin "$BRANCH"
+          # The token is given to git for the pushes only (the checkout keeps none), read from the environment as git asks.
+          push() { git -c credential.helper= -c 'credential.helper=!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' push "$@"; }
+          push -u origin "$BRANCH"
           # --repo, and the branch removed on a failure, for the reasons the other job gives.
           if ! gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" --title "Gemini CLI $CLI" --body "Opened by the Gemini Upstream workflow, apart from the upstream move, which is held up.
 
           - Gemini CLI: $CLI_CURRENT → $CLI, checksum from npm. Re-check the items in gemini/docs/FINDINGS.md that name a CLI version; Gemini CI runs the real-CLI tests against the bundled version.
 
           Merge once Gemini CI is green."; then
-            git push origin --delete "$BRANCH"
+            push origin --delete "$BRANCH"
             exit 1
           fi
           # A pull request opened with the workflow's own token starts no workflows; pushes a person makes to the branch do.

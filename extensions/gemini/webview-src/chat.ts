@@ -27,7 +27,7 @@
 import type { ItemUpdate } from '../src/acp/textDeltas';
 import { chatProtocolVersion, type ToWebview } from '../src/host/chatProtocol';
 import { format, HeldUpdates } from './chatLogic';
-import { addAttachments, setSharedPage } from './attachmentChips';
+import { addAttachments, restoreAttachments, setSharedPage } from './attachmentChips';
 import { attachToolRef, setToolRefContext, toolRefResolved, watchToolRefs } from './toolChips';
 import { setBusy, setFollow, setFollowed, setGit, setSendWith, setSettings, setStatus, setTriedEdits } from './composer';
 import { setQueue, setSteerWaiting } from './queueStrip';
@@ -36,7 +36,7 @@ import { applyTokenColors } from './codeHighlight';
 import { onEnhanced, onEnhanceFailed, onEnhanceProgress, replaceInput, toggleEnhance } from './enhance';
 import { openForkDialog } from './fork';
 import { setLabel } from './dom';
-import { restoreComposerHeight, updatePlaceholder, updateSendState } from './inputBox';
+import { restoreComposerHeight, restoreDraft, updatePlaceholder, updateSendState } from './inputBox';
 import { answerFromComposer, showFullOutput, showSavedSessions } from './items';
 import { setMenuFallbackFocus } from './menu';
 import { commitDone, setBranches, setCommitMessage } from './pickers';
@@ -263,6 +263,10 @@ window.addEventListener('message', (event: MessageEvent<ToWebview>) => {
 			break;
 		case 'draft':
 			replaceInput(message.text);
+			break;
+		case 'restoreComposer':
+			restoreDraft(message.text);
+			restoreAttachments(message.attachments);
 			break;
 		case 'enhanceFailed':
 			onEnhanceFailed(message.requestId, message.message);

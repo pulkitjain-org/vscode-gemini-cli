@@ -132,6 +132,9 @@ export function chatRouter(
 
 	const handlers = {
 		shown: () => service.open?.(),
+		// The message box's text and attachments: the controller keeps them before a message gets here (chatController.ts, `onMessage`).
+		composerText: () => undefined,
+		composerAttachments: () => undefined,
 		useTeamTools: () => {
 			if (options.teamTools) {
 				options.teamTools.enable();

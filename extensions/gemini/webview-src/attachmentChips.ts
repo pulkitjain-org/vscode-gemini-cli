@@ -19,6 +19,23 @@ import { state, strings, ui, vscode } from './view';
 
 const { attachmentList, form, input } = ui;
 
+let attachmentsSent: readonly Attachment[] = [];
+
+/** Tells the extension which attachments wait with the message, when they changed: it keeps them for when the page is loaded anew. */
+function saveAttachments(): void {
+	if (state.attachments.length !== attachmentsSent.length || state.attachments.some((attachment, i) => attachment !== attachmentsSent[i])) {
+		attachmentsSent = [...state.attachments];
+		vscode.postMessage({ type: 'composerAttachments', attachments: attachmentsSent });
+	}
+}
+
+/** Puts back the attachments that waited with the message, without telling the extension what it already has. */
+export function restoreAttachments(attachments: readonly Attachment[]): void {
+	state.attachments = [...attachments];
+	attachmentsSent = [...state.attachments];
+	renderAttachments();
+}
+
 export function addAttachments(added: readonly Attachment[]): void {
 	for (const attachment of added) {
 		if (!state.attachments.some(existing => sameAttachment(existing, attachment))) {
@@ -47,6 +64,7 @@ function sharedPageChip(page: SharedPageView): HTMLElement {
 }
 
 export function renderAttachments(): void {
+	saveAttachments();
 	attachmentList.replaceChildren(...state.sharedPage ? [sharedPageChip(state.sharedPage)] : [], ...state.attachments.map(attachment => {
 		const chip = el('span', 'chip attachment');
 		if (attachment.kind === 'image') {

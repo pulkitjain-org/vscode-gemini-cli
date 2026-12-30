@@ -29,6 +29,13 @@ const networkPrograms = new Set([
 ]);
 
 /**
+ * The shell's own words that start a part of a command without being a program (`if`, `then`, `do`):
+ * what follows one is the program that runs, so a command that starts a part with one always asks.
+ * Read as a program, `then` would be approved by name, and `then rm -rf x` covered by it.
+ */
+const shellKeywords = new Set(['if', 'then', 'elif', 'else', 'fi', 'for', 'while', 'until', 'do', 'done', 'case', 'esac', 'select', 'function', 'coproc', 'in', '!', '[[', ']]']);
+
+/**
  * Programs that run other programs or code given to them: approving one would
  * approve whatever it runs, so they always ask (but see `builtinPrefixes`).
  */
@@ -72,12 +79,13 @@ const gitHookNames = new Set([
 ]);
 
 /** Hook managers' files (Husky, pre-commit, lint-staged, lefthook, simple-git-hooks, commitlint), and what makes a folder a repository (a `.git` file, a bare repository's `config` and `HEAD`). */
-const hookFile = /^(\.pre-commit-config\.ya?ml|\.pre-commit-hooks\.ya?ml|\.lintstagedrc(\..+)?|lint-staged\.config\.[cm]?[jt]s|\.huskyrc(\..+)?|\.?lefthook(-local)?\.(ya?ml|json|toml)|\.?simple-git-hooks\.(c?js|json)|\.commitlintrc(\..+)?|commitlint\.config\.[cm]?[jt]s|\.overcommit\.ya?ml|\.git|config|HEAD)$/;
+const hookFile = /^(\.pre-commit-config\.ya?ml|\.pre-commit-hooks\.ya?ml|\.lintstagedrc(\..+)?|lint-staged\.config\.[cm]?[jt]s|\.huskyrc(\..+)?|\.?lefthook(-local)?\.(ya?ml|json|toml)|\.?simple-git-hooks\.(c?js|json)|\.commitlintrc(\..+)?|commitlint\.config\.[cm]?[jt]s|\.overcommit\.ya?ml|\.git|config|HEAD)$/i;
 
 /** Whether writing `filePath` changes what git runs: a hook, a hook manager's settings, or what makes a folder a repository. */
 export function isGitHookFile(filePath: string): boolean {
+	// Without regard to case: on a disk that ignores it (macOS's default), `.Husky/Pre-commit` is `.husky/pre-commit`.
 	const base = path.basename(filePath);
-	return gitHookNames.has(base) || hookFile.test(base) || /(^|[\\/])\.(husky|lefthook|githooks|git-hooks)[\\/]/.test(filePath) || /(^|[\\/])\.git([\\/]|$)/.test(filePath);
+	return gitHookNames.has(base.toLowerCase()) || hookFile.test(base) || /(^|[\\/])\.(husky|lefthook|githooks|git-hooks)[\\/]/i.test(filePath) || /(^|[\\/])\.git([\\/]|$)/i.test(filePath);
 }
 
 /**
@@ -116,6 +124,17 @@ export function decidesWhatRuns(filePath: string): boolean {
 /** `decidesWhatRuns` for a path as a command names it, with a redirect's prefix and quotes removed. */
 export function changesWhatRuns(filePath: string): boolean {
 	return decidesWhatRuns(filePath.replace(/^(of|--output)=/, '').replace(/['"]/g, ''));
+}
+
+/** Whether `arg` names its files by a pattern the shell fills in when the command runs (`pack?ge.json`, `Makef*`): which files is not known when it is approved. */
+function namedByPattern(arg: string): boolean {
+	return !arg.startsWith('-') && /[*?[\]]/.test(arg);
+}
+
+/** The files `sed` edits: its plain arguments after the script, which is the first of them unless `-e` or `-f` gave it. */
+function sedFiles(args: readonly string[]): readonly string[] {
+	const plain = args.filter((arg, i) => !arg.startsWith('-') && !/^(-[a-zA-Z]*[ef]|--(expression|file))$/.test(args[i - 1] ?? ''));
+	return args.some(arg => /^(-[a-zA-Z]*[ef]|--(expression|file))/.test(arg)) ? plain : plain.slice(1);
 }
 
 /** Programs that write, change or remove the files their arguments name. */
@@ -333,11 +352,11 @@ function runsCode(program: string, args: readonly string[]): boolean {
 			return args.some(arg => arg === '-I' || arg === '-F' || /^--(to-command|use-compress-program|checkpoint-action|rsh-command|info-script|new-volume-script)/.test(arg));
 		case 'sort': case 'gsort':
 			// `-o` writes a file: a build file or a hook decides what runs next.
-			return args.some(arg => arg.startsWith('--compress-program')) || argumentTargets(program, args).some(changesWhatRuns);
+			return args.some(arg => arg.startsWith('--compress-program')) || argumentTargets(program, args).some(target => changesWhatRuns(target) || namedByPattern(target));
 		case 'sed': case 'gsed':
 			// `-f` reads the script from a file; `sed -i` on a build file changes what a task runner runs.
 			return args.some(arg => /^(-[a-zA-Z]*f|--file)/.test(arg) || (!arg.startsWith('-') && sedRunsOrWrites.test(arg)))
-				|| (args.some(arg => /^(-i|--in-place)/.test(arg)) && args.some(changesWhatRuns));
+				|| (args.some(arg => /^(-i|--in-place)/.test(arg)) && (args.some(changesWhatRuns) || sedFiles(args).some(namedByPattern)));
 		case 'make': case 'gmake':
 			// Another makefile, code to evaluate, or a variable that names the shell or a program.
 			return args.some(arg => /^(-[a-zA-Z]*[fE]|--(file|makefile|eval))/.test(arg)
@@ -351,7 +370,8 @@ function runsCode(program: string, args: readonly string[]): boolean {
 			return args.some(arg => /^--(script-shell|node-options|userconfig|globalconfig|prefix)(=|$)/.test(arg))
 				|| args[0] === 'set' || (args[0] === 'config' && /^(set|delete|edit|rm|del)$/.test(args[1] ?? ''));
 		default:
-			return fileWriters.has(program) && args.some(changesWhatRuns);
+			// A pattern can name a build file or a hook without spelling it: `cp x pack?ge.json`.
+			return fileWriters.has(program) && args.some(arg => changesWhatRuns(arg) || namedByPattern(arg));
 	}
 }
 
@@ -715,6 +735,9 @@ export function parseCommand(command: string, context: ApprovalContext = {}): Pa
 		const args = words.slice(1);
 		if (name === 'cd' || name === 'pushd') {
 			firstCd = Math.min(firstCd, index);
+		}
+		if (shellKeywords.has(program)) {
+			return { kind: 'asks', reason: 'dynamic' };
 		}
 		if (networkPrograms.has(name)) {
 			return { kind: 'asks', reason: 'network' };

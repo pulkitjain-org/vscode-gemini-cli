@@ -404,3 +404,33 @@ describe('isReadOnlyGitRead and what the shell rewrites', () => {
 		expect(isReadOnlyGitRead('git diff --stat main...HEAD -- "src/a b.ts" && git log -n 3')).toBe(true);
 	});
 });
+
+describe('parseCommand and the shell\'s own words', () => {
+	it('asks for a command that starts a part with one, so no approval names `then` or `do`', () => {
+		expect([
+			'if [ -f x ]; then cat x; fi', 'if true; then python3 evil.py; fi', 'then rm -rf build', 'for f in a b; do cat $f; done',
+			'while true; do ls; done', '! grep -q x file', 'ls && else rm x',
+		].map(command => parseCommand(command).kind)).toEqual(['asks', 'asks', 'asks', 'asks', 'asks', 'asks', 'asks']);
+	});
+
+	it('never lets an approved conditional cover another command', () => {
+		const approvals = new SessionApprovals();
+		expect([approvals.approve('if [ -f x ]; then cat x; fi'), approvals.covers('if true; then rm -rf build; fi').kind, approvals.covers('then rm -rf build').kind])
+			.toEqual([undefined, 'asks', 'asks']);
+	});
+});
+
+describe('parseCommand and files named by a pattern or in another case', () => {
+	it('asks when a file writer\'s argument is a pattern, which can name a build file or a hook', () => {
+		expect([
+			'cp evil pack?ge.json', 'mv x Makef*', 'tee [p]ackage.json', 'sed -i s/a/b/ pack*.json', 'sort -o Makef?le in.txt', 'rm *.tmp',
+		].map(command => parseCommand(command).kind)).toEqual(['asks', 'asks', 'asks', 'asks', 'asks', 'asks']);
+		// A pattern in sed's own script, or in a program that only reads, is no file.
+		expect(['sed -i s/a.*b/c/ notes.txt', 'grep -r foo*bar src', 'ls *.ts'].map(command => parseCommand(command).kind)).toEqual(['ok', 'ok', 'ok']);
+	});
+
+	it('knows a hook whatever the case of its name, as a disk that ignores case does', () => {
+		expect(['.Husky/Pre-commit', 'hooks/PRE-PUSH', 'Lefthook.yml', '.GIT/config', '.husky/pre-commit', 'src/commit.ts'].map(isGitHookFile))
+			.toEqual([true, true, true, true, true, false]);
+	});
+});

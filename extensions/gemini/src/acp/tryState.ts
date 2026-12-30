@@ -25,10 +25,19 @@ export function takeBackTree(repo: TriedRepo): string {
 	return repo.back ?? repo.kept ?? repo.base;
 }
 
-/** A repository's try as kept: its tree is the user's now, and nothing waits on an update. */
+/**
+ * A repository's try as kept: its tree is the user's now, and nothing waits on an update. The files
+ * that could not be applied (`unmerged`) stay on the record: the checkout does not hold them, so the
+ * agent's copy is the only place they are, and it is not removed as taken while any is left.
+ */
 export function keptRepo(repo: TriedRepo): TriedRepo {
-	const { kept: _kept, applied: _applied, back: _back, conflicts: _conflicts, unmerged: _unmerged, deferred: _deferred, mixed: _mixed, ...rest } = repo;
+	const { kept: _kept, applied: _applied, back: _back, conflicts: _conflicts, deferred: _deferred, mixed: _mixed, ...rest } = repo;
 	return rest;
+}
+
+/** The files of a kept try that the checkout never got, each once, for the user to be told. */
+export function notTaken(tried: AgentTried): string[] {
+	return [...new Set(tried.repos.flatMap(repo => repo.unmerged ?? []))];
 }
 
 /**

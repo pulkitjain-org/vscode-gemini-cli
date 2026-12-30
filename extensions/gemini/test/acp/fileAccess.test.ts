@@ -158,6 +158,16 @@ describe('createFileHandlers', () => {
 		expect(fs.files[inRoot('b.ts')]).toBe('new');
 	});
 
+	it('says whether its last write made a file, which the CLI\'s diff cannot: there a new file and an empty one look alike', async () => {
+		const handlers = createFileHandlers(memoryFileSystem({ [inRoot('empty.ts')]: '' }), () => ({ roots: [root] }));
+		await handlers.writeTextFile({ sessionId: 's', path: inRoot('empty.ts'), content: 'x' });
+		await handlers.writeTextFile({ sessionId: 's', path: inRoot('new.ts'), content: 'x' });
+		const first = [handlers.wasCreated(inRoot('empty.ts')), handlers.wasCreated(inRoot('new.ts')), handlers.wasCreated(inRoot('never.ts'))];
+		// Written again: it was there this time.
+		await handlers.writeTextFile({ sessionId: 's', path: inRoot('new.ts'), content: 'y' });
+		expect([first, handlers.wasCreated(inRoot('new.ts'))]).toEqual([[false, true, false], false]);
+	});
+
 	it('reads a missing file as empty, so the CLI can create it (see the note in fileAccess.ts)', async () => {
 		const handlers = createFileHandlers(memoryFileSystem({}), () => ({ roots: [root] }));
 		expect(await handlers.readTextFile({ sessionId: 's', path: inRoot('missing.ts') })).toEqual({ content: '' });

@@ -302,8 +302,11 @@ export class ChangesPanel implements vscode.WebviewViewProvider, vscode.Disposab
 		const created = files.filter(file => file.created).length;
 		// Edits made after the agent's go too: say so, naming the files.
 		const foreign = files.filter((file, i) => !file.created && reviewBase(file, texts[i] ?? '')?.foreign).map(file => path.basename(file.path));
+		// The same for the files the agent made: one that no longer holds what the agent wrote holds someone else's edits.
+		const createdEdited = files.filter((file, i) => file.created && file.agentText !== undefined && texts[i] !== undefined && texts[i] !== file.agentText).map(file => path.basename(file.path));
 		const detail = [
 			created ? vscode.l10n.t("Files the agent created are deleted ({0}).", created) : undefined,
+			createdEdited.length ? vscode.l10n.t("Of those, {0} changed after {1} wrote them, and those edits are deleted with the files.", createdEdited.join(', '), source.title) : undefined,
 			foreign.length === 1 ? undoForeignMessage(foreign[0], source.title)
 				: foreign.length ? vscode.l10n.t("{0} have edits that aren't from {1}. Undo All restores them as they were before {1}, losing those edits too.", foreign.join(', '), source.title) : undefined,
 		].filter(Boolean).join('\n') || undefined;

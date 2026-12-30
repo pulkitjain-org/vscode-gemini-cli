@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { promises as fs } from 'node:fs';
+import * as path from 'node:path';
 import type * as acp from '@agentclientprotocol/sdk';
 import type { AgentConnection } from './agentConnection';
 import { compareVersions } from './cliResolution';
@@ -106,6 +107,8 @@ export interface AgentClientOptions {
 	readonly fileSystem?: FileSystemHandlers;
 	/** Why GeminiCode last refused a file request of session `sessionId`, to show for a tool failure the CLI wrote as "[object Object]". */
 	readonly explainFileError?: (sessionId: string) => string | undefined;
+	/** Whether the last write to `filePath` made the file (`createFileHandlers`' `wasCreated`): the CLI's diffs cannot say. */
+	readonly createdByWrite?: (filePath: string) => boolean;
 	/** A session from an earlier run to reopen first, when the agent supports `session/load`. */
 	readonly resumeSessionId?: string;
 	/**
@@ -931,6 +934,15 @@ export class AgentClient {
 	}
 
 	/** Frees a session the agent keeps in memory, when it can close sessions (gemini-cli 0.73.0 and later); never throws. */
+	/**
+	 * Whether the agent's last write to `filePath` made the file, when that is known. A diff's empty
+	 * old text does not say: the CLI reads a missing file as empty, so a new file and one that was
+	 * there and empty look alike in it.
+	 */
+	madeFile(filePath: string): boolean | undefined {
+		return this.options.createdByWrite?.(path.resolve(this.cwd, filePath));
+	}
+
 	private newAdapter(): SessionUpdateAdapter {
 		return new SessionUpdateAdapter(() => this.state.kind === 'ready' ? this.options.explainFileError?.(this.state.savedSessionId) : undefined);
 	}

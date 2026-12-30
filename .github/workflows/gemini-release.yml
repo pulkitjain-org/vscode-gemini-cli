@@ -10,7 +10,9 @@
 # added to it and its title and notes are kept. Every run also keeps the
 # .dmg and its checksum as unzipped workflow artifacts. Running the workflow
 # by hand builds a dev .dmg and publishes nothing, unless a tag is given:
-# then it builds that tag and publishes it, as a tag push would.
+# then it builds that tag and publishes it, as a tag push would. A dev build
+# is never signed with the Developer ID, whatever branch it is run on: only a
+# tag whose commit is on main and passed Gemini CI is.
 #
 # Three jobs, so that the job which installs packages and builds never holds
 # what a release must not leak:
@@ -130,7 +132,12 @@ jobs:
           for NAME in MACOS_CERTIFICATE MACOS_CERTIFICATE_PASSWORD APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER_ID APPLE_TEAM_ID; do
             if [[ -n "${!NAME}" ]]; then SET=$((SET + 1)); else MISSING="${MISSING:-} $NAME"; fi
           done
-          if [[ $SET -eq 6 ]]; then
+          if [[ $SET -eq 6 && "$PUBLISH" != "true" ]]; then
+            # A dev build is of whatever branch the run was started on: the Developer ID signs and notarizes
+            # only a tag, whose commit the step above found on main with Gemini CI passed.
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "A dev build: ad-hoc signed, not with the Developer ID."
+          elif [[ $SET -eq 6 ]]; then
             echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "Signing and notarizing with the Developer ID."
           elif [[ $SET -eq 0 && "$PUBLISH" == "true" && "$VERSION" != *-* ]]; then

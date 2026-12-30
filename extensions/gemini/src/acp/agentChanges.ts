@@ -108,7 +108,8 @@ export class AgentChanges {
 			}
 			counted = true;
 			const first = this.byPath.get(filePath);
-			const created = first ? first.created : !edit.oldText;
+			// No old text at all means the edit made the file; an empty one, that the file was there and empty.
+			const created = first ? first.created : edit.oldText === null || edit.oldText === undefined;
 			let original = first ? first.original : edit.oldText ?? '';
 			if (original !== undefined && first?.agentText !== undefined && typeof edit.oldText === 'string' && edit.oldText !== first.agentText) {
 				// The file changed since the agent last wrote it: those edits are not the agent's.

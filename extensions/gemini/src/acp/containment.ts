@@ -149,6 +149,26 @@ export function setToolSandboxing(settings: Record<string, unknown>, on: boolean
 	}
 }
 
+/**
+ * `settings` with the folder's own `.env` left unread by the CLI, or read again. In a folder it
+ * trusts the CLI loads the first `.env` it finds from the session's folder upwards into its own
+ * process, which the sandbox is not around: every MCP server and hook it starts afterwards has
+ * those variables. A contained agent's shell can write that file, as any in its copy.
+ */
+export function setLocalEnvIgnored(settings: Record<string, unknown>, on: boolean): void {
+	const advanced = isRecord(settings.advanced) ? { ...settings.advanced } : {};
+	if (on) {
+		advanced.ignoreLocalEnv = true;
+	} else {
+		delete advanced.ignoreLocalEnv;
+	}
+	if (Object.keys(advanced).length) {
+		settings.advanced = advanced;
+	} else {
+		delete settings.advanced;
+	}
+}
+
 /** `settings` with the Sandboxed policy `file` among the policy files they name, or not, and no other entry touched. */
 export function setSandboxedPolicy(settings: Record<string, unknown>, file: string, on: boolean): void {
 	const others = Array.isArray(settings.policyPaths) ? settings.policyPaths.filter(each => each !== file) : [];
@@ -200,15 +220,17 @@ export type ContainmentRefusal = 'linked' | 'invalid';
  * commits: a file git tracks is marked skip-worktree in the copy's own
  * index, and one it does not is named in the repository's info/exclude.
  * Refuses, changing nothing, when `.gemini` there is a link (a project
- * thread's is the user's own folder) or the file is not one the CLI could
- * read. With `policy`, the settings also name the Sandboxed policy file, or
- * no longer do. Safe to repeat: every session's open does.
+ * thread's is the user's own folder), when its `policies` folder is one, or
+ * when the file is not one the CLI could read. With `policy`, the settings also name the Sandboxed policy file, or
+ * no longer do. The copy's own `.env` is left unread while it is on (`setLocalEnvIgnored`). Safe to repeat: every session's open does.
  */
 export async function applyContainment(cwd: string, on: boolean, policy?: SandboxedPolicy): Promise<ContainmentRefusal | undefined> {
 	const folder = path.join(cwd, '.gemini');
 	const file = containedSettingsFile(cwd);
 	const link = async (target: string) => (await fs.lstat(target).catch(() => undefined))?.isSymbolicLink() ?? false;
-	if (await link(folder) || await link(file)) {
+	// A linked policies folder too: the restore before a session leaves another folder's files alone, so it
+	// would put nothing back, and the agent's own shell can make that link.
+	if (await link(folder) || await link(file) || (on && await link(path.join(folder, 'policies')))) {
 		return 'linked';
 	}
 	const exists = await fs.stat(file).then(() => true, () => false);
@@ -216,8 +238,15 @@ export async function applyContainment(cwd: string, on: boolean, policy?: Sandbo
 		return undefined;
 	}
 	await fs.mkdir(folder, { recursive: true });
+	const showPrefix = async () => (await git(cwd, ['rev-parse', '--show-prefix'])).trim();
+	// Off: a repository whose own settings leave `.env` unread keeps that.
+	const theirs = on ? false : await git(cwd, ['show', `HEAD:${await showPrefix()}.gemini/settings.json`]).then(text => {
+		const value: unknown = JSON.parse(stripJsonComments(text) || '{}');
+		return isRecord(value) && isRecord(value.advanced) && value.advanced.ignoreLocalEnv === true;
+	}, () => false);
 	const change = (settings: Record<string, unknown>) => {
 		setToolSandboxing(settings, on);
+		setLocalEnvIgnored(settings, on || theirs);
 		if (policy) {
 			setSandboxedPolicy(settings, policy.file, on && policy.on);
 		}
@@ -272,6 +301,7 @@ export async function applyContainment(cwd: string, on: boolean, policy?: Sandbo
 export async function containmentInEffect(cwd: string, policyFile?: string): Promise<boolean> {
 	const settings = await readSettingsFile(containedSettingsFile(cwd));
 	return isRecord(settings.security) && settings.security.toolSandboxing === true
+		&& isRecord(settings.advanced) && settings.advanced.ignoreLocalEnv === true
 		&& (!policyFile || (Array.isArray(settings.policyPaths) && settings.policyPaths.includes(policyFile)));
 }
 
@@ -281,6 +311,8 @@ export interface RestoredSettings {
 	readonly settings: boolean;
 	/** The files under `.gemini/policies` that were added, changed or removed. */
 	readonly policies: readonly string[];
+	/** The `.gemini/.env` files, in the session's folder and those above it in the copy, that were added, changed or removed. */
+	readonly env: readonly string[];
 }
 
 /**
@@ -290,14 +322,16 @@ export interface RestoredSettings {
  * rules that allow without asking) outside the sandbox, and the sandbox lets the agent's shell
  * commands write them, as it does any file in the copy. So before each session of a contained
  * agent opens, they are what they were, plus the Sandboxed policy file (`policyFile`) for an agent
- * in that mode. Returns what it had to put back, for the user to be told.
+ * in that mode. So is `.gemini/.env`, there and in the copy's folders above: the CLI loads the
+ * first one it finds into its own process, and no setting turns that off as one does for a plain
+ * `.env`. Returns what it had to put back, for the user to be told.
  */
 export async function restoreContainedSettings(cwd: string, base: string, policyFile?: string): Promise<RestoredSettings> {
 	const file = containedSettingsFile(cwd);
 	const isLink = async (target: string) => (await fs.lstat(target).catch(() => undefined))?.isSymbolicLink() ?? false;
 	if (await isLink(path.dirname(file)) || await isLink(file) || await isLink(path.join(cwd, '.gemini', 'policies'))) {
 		// Another folder's files: not ours to write. `applyContainment` refuses such a copy.
-		return { settings: false, policies: [] };
+		return { settings: false, policies: [], env: [] };
 	}
 	const prefix = (await git(cwd, ['rev-parse', '--show-prefix'])).trim();
 	const committed = await git(cwd, ['show', `${base}:${prefix}.gemini/settings.json`]).catch(() => undefined);
@@ -311,6 +345,7 @@ export async function restoreContainedSettings(cwd: string, base: string, policy
 	};
 	const ours = (settings: Record<string, unknown>) => {
 		setToolSandboxing(settings, true);
+		setLocalEnvIgnored(settings, true);
 		if (policyFile) {
 			setSandboxedPolicy(settings, policyFile, true);
 		}
@@ -352,5 +387,34 @@ export async function restoreContainedSettings(cwd: string, base: string, policy
 		}
 		policies.push(each);
 	}
-	return { settings, policies };
+	// `.gemini/.env`, from the session's folder up to the top of the copy.
+	const env: string[] = [];
+	const above = prefix.split('/').filter(Boolean);
+	for (let up = 0; up <= above.length; up++) {
+		const dir = path.resolve(cwd, ...Array<string>(up).fill('..'));
+		const inRepository = [...above.slice(0, above.length - up), '.gemini'].join('/');
+		const name = `${'../'.repeat(up)}.gemini/.env`;
+		const folder = path.join(dir, '.gemini');
+		if (await isLink(folder)) {
+			// The session's own folder was looked at above. A link further up that the repository does not have is the agent's: it goes.
+			if (up && !(await git(cwd, ['ls-tree', base, '--', `:/${inRepository}`]).catch(() => '')).trim()) {
+				await fs.rm(folder, { force: true });
+				env.push(name);
+			}
+			continue;
+		}
+		const target = path.join(folder, '.env');
+		const original = await git(cwd, ['show', `${base}:${inRepository}/.env`]).catch(() => undefined);
+		const stat = await fs.lstat(target).catch(() => undefined);
+		const now = stat?.isFile() ? await fs.readFile(target, 'utf8') : undefined;
+		if (now === original && (original !== undefined || !stat)) {
+			continue;
+		}
+		await fs.rm(target, { recursive: true, force: true });
+		if (original !== undefined) {
+			await fs.writeFile(target, original);
+		}
+		env.push(name);
+	}
+	return { settings, policies, env };
 }

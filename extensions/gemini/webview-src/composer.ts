@@ -13,7 +13,7 @@ import { renderAttachments } from './attachmentChips';
 import { enterAction, format } from './chatLogic';
 import { button, el, icon, setLabel, setTip } from './dom';
 import { applyTextEdit } from './panelDom';
-import { autoGrow, updatePlaceholder, updateSendState } from './inputBox';
+import { autoGrow, saveDraft, updatePlaceholder, updateSendState } from './inputBox';
 import { editLastQueued, renderQueue } from './queueStrip';
 import { onEnhanceKey } from './enhance';
 import { continueList, formatShortcut, toggleWrap, type TextEdit } from './markdownEdit';
@@ -239,6 +239,7 @@ function submit(when: 'now' | 'queue' = 'now'): void {
 	renderAttachments();
 	closePicker();
 	input.value = '';
+	saveDraft(true);
 	autoGrow();
 	updateSendState();
 	previewTabs.close();
@@ -327,7 +328,10 @@ input.addEventListener('input', () => {
 	autoGrow();
 	updateSendState();
 	updatePicker();
+	saveDraft();
 });
+// Typed just before the tab shows another chat: the wait above would be too long.
+input.addEventListener('blur', () => saveDraft(true));
 
 input.addEventListener('click', updatePicker);
 input.addEventListener('blur', () => setTimeout(() => {

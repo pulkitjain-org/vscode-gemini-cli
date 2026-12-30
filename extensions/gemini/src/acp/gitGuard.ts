@@ -120,13 +120,26 @@ const sameValues = (a: readonly string[] | undefined, b: readonly string[] | und
  * and returns what it undid, in words for the user: `core.fsmonitor`, `hooks/pre-commit`.
  * Empty when nothing changed. Never throws for a file it cannot put back; that one is named with "(could not be put back)".
  */
-export async function restoreGitGuard(snapshot: GitGuardSnapshot): Promise<string[]> {
+export function restoreGitGuard(snapshot: GitGuardSnapshot): Promise<string[]> {
+	return compareGitGuard(snapshot, true);
+}
+
+/** What is not as `snapshot` has it, in the same words, changing nothing: for a change found between two turns, which may be the user's own. */
+export function changedGitGuard(snapshot: GitGuardSnapshot): Promise<string[]> {
+	return compareGitGuard(snapshot, false);
+}
+
+async function compareGitGuard(snapshot: GitGuardSnapshot, restore: boolean): Promise<string[]> {
 	const undone: string[] = [];
 	for (const [file, before] of snapshot.config) {
 		const now = new Map([...await readConfig(file)].filter(([key]) => isWatchedKey(key)));
 		for (const key of new Set([...before.keys(), ...now.keys()])) {
 			const was = before.get(key);
 			if (sameValues(was, now.get(key))) {
+				continue;
+			}
+			if (!restore) {
+				undone.push(key);
 				continue;
 			}
 			let failed = false;
@@ -148,6 +161,10 @@ export async function restoreGitGuard(snapshot: GitGuardSnapshot): Promise<strin
 			continue;
 		}
 		const file = path.join(folder, name);
+		if (!restore) {
+			undone.push(`hooks/${name}`);
+			continue;
+		}
 		try {
 			await fs.rm(file, { recursive: true, force: true });
 			if (was && was.mode >= 0) {
@@ -166,7 +183,9 @@ export async function restoreGitGuard(snapshot: GitGuardSnapshot): Promise<strin
 	}
 	const attributes = path.join(snapshot.commonDir, 'info', 'attributes');
 	const now = await fs.readFile(attributes, 'utf8').catch(() => undefined);
-	if (now !== snapshot.attributes) {
+	if (now !== snapshot.attributes && !restore) {
+		undone.push('info/attributes');
+	} else if (now !== snapshot.attributes) {
 		try {
 			if (snapshot.attributes === undefined) {
 				await fs.rm(attributes, { force: true });

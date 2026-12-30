@@ -25,9 +25,9 @@ import type { DebugAction, DebugBarView } from './debug/debugProtocol';
  * Bumped when the messages change, so the host can tell when the webview
  * bundle in media/ is older than the extension (a stale development build).
  */
-export const chatProtocolVersion = 63;
+export const chatProtocolVersion = 64;
 /** The hash of the messages below (sourceHash.ts); test/acp/chatProtocolHash.test.ts fails when they change without a bump, and names the new value. */
-export const chatProtocolHash = '92e7bdaccdd9';
+export const chatProtocolHash = 'b351e1ac1719';
 
 /** Commands the status line may offer; the host runs only these. */
 export const statusCommands = ['gemini.restartAgent', 'gemini.signIn', 'gemini.completeSetupInTerminal', 'gemini.setProjectId', 'gemini.showLog', 'gemini.agents.openTerminal', 'gemini.designSystem.sync'] as const;
@@ -383,6 +383,12 @@ export type FromWebview =
 	| { readonly type: 'restoreSession'; readonly id: string }
 	/** Pick from every saved session for the folder. */
 	| { readonly type: 'pickSession' }
+	/**
+	 * What the message box holds, as it changes, and the attachments waiting with it: the extension keeps both, since
+	 * the page is loaded anew whenever its tab shows another agent's chat, and gives them back with `restoreComposer`.
+	 */
+	| { readonly type: 'composerText'; readonly text: string }
+	| { readonly type: 'composerAttachments'; readonly attachments: readonly Attachment[] }
 	/** The attach button: pick files from anywhere to attach. */
 	| { readonly type: 'pickFiles' }
 	/** Files dropped with paths (file: URIs), such as from the Explorer. */
@@ -544,6 +550,8 @@ export type ToWebview =
 	| { readonly type: 'enhanced'; readonly requestId: number; readonly text: string }
 	/** Puts `text` in the message box, such as a prompt the chat was rewound to. */
 	| { readonly type: 'draft'; readonly text: string }
+	/** What the message box held, and the attachments with it, when the page last showed this chat; the focus stays where it is. */
+	| { readonly type: 'restoreComposer'; readonly text: string; readonly attachments: readonly Attachment[] }
 	| { readonly type: 'enhanceFailed'; readonly requestId: number; readonly message: string }
 	/** The newest saved sessions the empty chat offers to reopen, of `total`. */
 	/** `retention` says how long the CLI keeps saved chats. */

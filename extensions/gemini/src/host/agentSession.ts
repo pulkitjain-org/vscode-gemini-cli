@@ -67,6 +67,7 @@ export class AgentSession implements ChatHost, vscode.Disposable {
 			// A folder outside this window's workspace is the agent's only root.
 			fileSystem: ownFiles,
 			explainFileError: sessionId => (ownFiles ?? service.files).lastDenial(sessionId),
+			createdByWrite: filePath => (ownFiles ?? service.files).wasCreated(filePath),
 		});
 		// Redirects into the agent's folders may be approved for the session; others always ask.
 		this.permissions.roots = () => agentFileAccessPolicy(folder).roots;

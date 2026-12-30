@@ -12,7 +12,7 @@
 
 import { acceptsEnhanceReply, enhanceButtonPlacement, EnhancePhase, enhanceOriginal, enhancePhaseAfterInput, enhanceShortcutLabel, enhanceText, format, isEnhanceShortcut } from './chatLogic';
 import { setLabel } from './dom';
-import { autoGrow, onComposerChange, updateSendButton, updateSendState } from './inputBox';
+import { autoGrow, onComposerChange, saveDraft, updateSendButton, updateSendState } from './inputBox';
 import { state, strings, ui, vscode } from './view';
 
 const { form, input, inputWrap, enhanceRow, enhanceFloat, enhanceButton, enhanceLabel, revertButton, revertLabel, enhanceNote } = ui;
@@ -136,6 +136,7 @@ export function replaceInput(text: string): void {
 	}
 	autoGrow();
 	updateSendState();
+	saveDraft();
 }
 
 /** Starts rewriting the draft, or cancels the rewrite running. */

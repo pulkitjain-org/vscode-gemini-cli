@@ -332,6 +332,21 @@ describe('AgentRuntime', () => {
 			folder.endProcess((folder.state as Extract<SidecarState, { kind: 'running' }>).process);
 		}
 
+		it('opens a new session, not the stored one on the shared process, when a folder that requires its own cannot start it', async () => {
+			const opened = async (required: boolean) => {
+				start({ storedSessions: ['b1'], turns: [says('shared')] }, {
+					folderProcess: {
+						needed: async cwd => cwd === '/work/b',
+						required: async () => required,
+						sidecar: () => new AgentSidecar({ command: () => ({ command: path.join(tmpdir(), 'no-such-agent'), args: [], env: {}, shell: false }), cwd: undefined, restartDelaysMs: [] }),
+					},
+				});
+				const b1 = await session('/work/b', { resumeSessionId: 'b1' });
+				return b1.client.state.kind === 'ready' && b1.client.state.sessionId;
+			};
+			expect({ required: await opened(true), not: await opened(false) }).toEqual({ required: 'fake-session-1', not: 'b1' });
+		});
+
 		it('reopens the session on the folder\'s process once it has restarted', async () => {
 			const folders = startWithFolder([10]);
 			const b1 = await folderSession();

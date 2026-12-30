@@ -110,6 +110,8 @@ export class ChatController implements vscode.Disposable {
 	private restoring: Promise<void> | undefined;
 	/** Whether the view's script has said it is ready since the view was attached. */
 	private viewReady = false;
+	/** What the view's message box holds and the attachments waiting with it, kept here for the next time the page loads. */
+	private composer: { text: string; attachments: readonly Attachment[] } = { text: '', attachments: [] };
 	/** The message the search popup opened the chat at, until the view has been told. */
 	private pendingReveal: Extract<ToWebview, { readonly type: 'reveal' }> | undefined;
 	/** Whether the attached view has a fork card's strings (`postCardStrings`). */
@@ -791,6 +793,14 @@ export class ChatController implements vscode.Disposable {
 	}
 
 	private onMessage(message: FromWebview): void {
+		if (message.type === 'composerText') {
+			this.composer.text = typeof message.text === 'string' ? message.text : '';
+			return;
+		}
+		if (message.type === 'composerAttachments') {
+			this.composer.attachments = Array.isArray(message.attachments) ? message.attachments.filter(isValidAttachment) : [];
+			return;
+		}
 		if (message.type !== 'ready' && message.type !== 'shown') {
 			// The user is using the chat: a session waiting for it to show opens now, and the
 			// @-mention file list starts building, well before an @ is typed.
@@ -818,6 +828,9 @@ export class ChatController implements vscode.Disposable {
 		this.post({ type: 'composerHeight', height: preferredComposerHeight() });
 		this.follow.postFollowing();
 		this.follow.postFollowed();
+		if (this.composer.text || this.composer.attachments.length) {
+			this.post({ type: 'restoreComposer', ...this.composer });
+		}
 		this.attachments.postPending();
 		this.queue.postQueue();
 		this.reactions.postReactions();

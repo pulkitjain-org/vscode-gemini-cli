@@ -23,6 +23,11 @@ export interface UndoPlan {
 	readonly restores: readonly FileRestore[];
 	/** How many turns after the one being undone also changed files; their changes go too. */
 	readonly laterTurns: number;
+	/**
+	 * Files a later turn found changed since the agent last wrote them: someone edited them between
+	 * two turns, and putting the file back to before the earlier turn takes those edits with it.
+	 */
+	readonly editedBetween: readonly string[];
 }
 
 interface Turn {
@@ -32,6 +37,8 @@ interface Turn {
 	bytes: number;
 	/** False when the turn's files were too large to keep. */
 	undoable: boolean;
+	/** The files that were not as the agent had last left them when this turn first edited them. */
+	readonly editedBefore: Set<string>;
 }
 
 export interface CheckpointLimits {
@@ -52,6 +59,8 @@ export interface StoredCheckpoints {
 		/** Path and its text before the turn; null when the turn created it. */
 		readonly before: readonly (readonly [string, string | null])[];
 		readonly undoable: boolean;
+		/** The files someone else changed between the turn before and this one (`Turn.editedBefore`). */
+		readonly editedBefore?: readonly string[];
 	}[];
 	readonly agentText: readonly (readonly [string, string])[];
 }
@@ -72,7 +81,7 @@ export class Checkpoints {
 
 	/** Starts keeping the files the next edits change. */
 	beginTurn(): void {
-		this.current = { id: '', before: new Map(), bytes: 0, undoable: true };
+		this.current = { id: '', before: new Map(), bytes: 0, undoable: true, editedBefore: new Set() };
 	}
 
 	/** Adds a completed tool call's edits to the turn that is running. */
@@ -84,8 +93,12 @@ export class Checkpoints {
 		for (const edit of edits) {
 			const filePath = path.resolve(this.cwd, edit.path);
 			if (!turn.before.has(filePath)) {
-				// As in AgentChanges, no old text means the edit made the file.
-				const before = edit.oldText ? edit.oldText : undefined;
+				// As in AgentChanges, no old text means the edit made the file; an empty one is a file that was there and empty.
+				const before = edit.oldText ?? undefined;
+				const left = this.agentText.get(filePath);
+				if (left !== undefined && left !== (edit.oldText ?? '')) {
+					turn.editedBefore.add(filePath);
+				}
 				// A turn that can't be undone keeps only which files it changed, not their text.
 				turn.before.set(filePath, turn.undoable ? before : undefined);
 				turn.bytes += before?.length ?? 0;
@@ -147,32 +160,52 @@ export class Checkpoints {
 			return undefined;
 		}
 		const restores = new Map<string, FileRestore>();
+		const editedBetween = new Set<string>();
 		for (const turn of this.turns.slice(index)) {
 			for (const [filePath, text] of turn.before) {
 				if (!restores.has(filePath)) {
 					restores.set(filePath, { path: filePath, text, agentText: this.agentText.get(filePath) ?? '' });
+				} else if (turn.editedBefore.has(filePath)) {
+					// An earlier turn of these put the file back further than the edit made before this one.
+					editedBetween.add(filePath);
 				}
 			}
 		}
-		return { restores: [...restores.values()], laterTurns: this.turns.length - index - 1 };
+		return { restores: [...restores.values()], laterTurns: this.turns.length - index - 1, editedBetween: [...editedBetween] };
 	}
 
-	/** Forgets turn `id` and the turns after it, once they were undone; returns their ids. */
-	undone(id: string): string[] {
+	/**
+	 * Forgets turn `id` and the turns after it, once they were undone; returns the ids of the turns
+	 * forgotten. The files in `failed` could not be put back: what they held before stays, on turn
+	 * `id`, which is then not among the ids returned and can be undone again.
+	 */
+	undone(id: string, failed: readonly string[] = []): string[] {
 		const index = this.turns.findIndex(t => t.id === id);
 		if (index === -1) {
 			return [];
 		}
 		const removed = this.turns.splice(index);
 		const restored = new Set<string>();
+		const kept: Turn = { id, before: new Map(), bytes: 0, undoable: true, editedBefore: new Set() };
 		for (const turn of removed) {
 			for (const [filePath, text] of turn.before) {
-				if (!restored.has(filePath)) {
+				if (restored.has(filePath)) {
+					continue;
+				}
+				restored.add(filePath);
+				if (failed.includes(filePath)) {
+					kept.before.set(filePath, text);
+					kept.bytes += text?.length ?? 0;
+				} else {
 					// The file is back to what an earlier turn left, if one did.
-					restored.add(filePath);
 					this.agentText.set(filePath, text ?? '');
 				}
 			}
+		}
+		if (kept.before.size) {
+			this.turns.push(kept);
+			this.forgetUnusedFiles();
+			return removed.slice(1).map(t => t.id);
 		}
 		this.forgetUnusedFiles();
 		return removed.map(t => t.id);
@@ -195,7 +228,7 @@ export class Checkpoints {
 	/** The kept turns, to save with the agent. */
 	toStored(): StoredCheckpoints {
 		return {
-			turns: this.turns.map(t => ({ id: t.id, before: [...t.before].map(([file, text]) => [file, text ?? null] as const), undoable: t.undoable })),
+			turns: this.turns.map(t => ({ id: t.id, before: [...t.before].map(([file, text]) => [file, text ?? null] as const), undoable: t.undoable, ...t.editedBefore.size ? { editedBefore: [...t.editedBefore] } : {} })),
 			agentText: [...this.agentText],
 		};
 	}
@@ -218,7 +251,7 @@ export class Checkpoints {
 					bytes += entry[1]?.length ?? 0;
 				}
 			}
-			this.turns.push({ id: turn.id, before, bytes, undoable: turn.undoable === true });
+			this.turns.push({ id: turn.id, before, bytes, undoable: turn.undoable === true, editedBefore: new Set(Array.isArray(turn.editedBefore) ? turn.editedBefore.filter((file: unknown): file is string => typeof file === 'string' && before.has(file)) : []) });
 		}
 		for (const entry of stored.agentText) {
 			if (Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1] === 'string') {

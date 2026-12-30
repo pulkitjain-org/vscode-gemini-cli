@@ -11,10 +11,11 @@
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { rememberSetup } from '../../acp/setupLeftovers';
+import { forgetSetup, rememberSetup } from '../../acp/setupLeftovers';
 import { AgentRecord, AgentsModel } from '../../acp/agents';
 import { isAgentBranchName, isValidBranchName } from '../../acp/branchNames';
 import { errorMessage } from '../../acp/errors';
+import { samePath } from '../../acp/fsUtil';
 import { rememberSetupScript, scriptPreview, setupScriptConsent } from '../../acp/setupConsent';
 import { AgentWorktree, branchExists, createWorktree, createWorktreeFrom, currentBranch, folderInRepository, freeBranchName, inRepository, mainRepository, pathExists, rebuildWorktree, repositoryRoot, restoreWorktree, runWorktreeSetup, setupScriptFile, TurnQueue, worktreeSetup } from '../../acp/worktrees';
 import { configSection } from '../configuration';
@@ -93,8 +94,11 @@ export class AgentWorktrees implements vscode.Disposable {
 	/** Output of worktree setup scripts, made the first time one runs. */
 	private setupOutput: vscode.OutputChannel | undefined;
 
-	/** `state` keeps the setup scripts the user allowed (`setupCommandFor`). */
-	constructor(private readonly model: AgentsModel, private readonly state?: vscode.Memento) { }
+	/** What waits for a copy's agent to be recorded, to take the copy off the list of ones being set up. */
+	private readonly awaitingRecord = new Set<vscode.Disposable>();
+
+	/** `state` keeps the setup scripts the user allowed (`setupCommandFor`); `dataFolder` is where this app records its agents. */
+	constructor(private readonly model: AgentsModel, private readonly state: vscode.Memento | undefined, private readonly dataFolder: string) { }
 
 	/** Asks for a branch name and makes the agent's worktree; undefined when dismissed or failed (the failure is shown). */
 	async ask(repository: string, folder: string): Promise<AgentWorktree | undefined> {
@@ -182,10 +186,35 @@ export class AgentWorktrees implements vscode.Disposable {
 		const command = await this.setupCommand(repository);
 		if (command && !token.isCancellationRequested) {
 			// Listed while the script runs: a window that ends before the agent is recorded leaves a copy the next start removes.
-			await rememberSetup(worktree.folder, repository, worktree.branch).catch(() => undefined);
+			await rememberSetup(worktree.folder, repository, worktree.branch, this.dataFolder).catch(() => undefined);
 			progress.report({ message: vscode.l10n.t("Running the setup script...") });
 			await this.runSetup(command, worktree, repository, worktree.branch, token);
+			this.forgetOnceRecorded(worktree.folder);
 		}
+	}
+
+	/**
+	 * Takes `folder` off the list of copies being set up as soon as an agent has it. Left listed, it would
+	 * look like a leftover to any start that does not know the agent. A copy no agent takes within a
+	 * minute stays listed, for the next start to remove.
+	 */
+	private forgetOnceRecorded(folder: string): void {
+		const recorded = () => this.model.agents.some(record => [record.worktree?.folder, ...(record.repos ?? []).map(repo => repo.folder)].some(each => !!each && samePath(each, folder)));
+		const waiting = new vscode.Disposable(() => {
+			listener.dispose();
+			clearTimeout(timer);
+			this.awaitingRecord.delete(waiting);
+		});
+		const check = () => {
+			if (recorded()) {
+				waiting.dispose();
+				void forgetSetup(folder).catch(() => undefined);
+			}
+		};
+		const listener = this.model.onDidChange(check);
+		const timer = setTimeout(() => waiting.dispose(), 60_000);
+		this.awaitingRecord.add(waiting);
+		check();
 	}
 
 	/** The repository's setup command for a new worktree, asking first for a repository's own script; none in an untrusted workspace. */
@@ -328,6 +357,9 @@ export class AgentWorktrees implements vscode.Disposable {
 
 	dispose(): void {
 		this.setupOutput?.dispose();
+		for (const waiting of [...this.awaitingRecord]) {
+			waiting.dispose();
+		}
 	}
 
 	/** Runs `command` in a new worktree, with its output in an output channel; a failure is reported, never thrown. */

@@ -53,6 +53,19 @@ function isLoopback(parsed: URL): boolean | undefined {
 	return host === 'localhost' || host.endsWith('.localhost') || host === '::1' || host === '0.0.0.0' || /^127(\.\d{1,3}){3}$/.test(host);
 }
 
+/**
+ * Whether the http(s) URL `parsed` is on the local network: a private or link-local address, or an
+ * mDNS name. A server the agent started on this machine answers at these too (its LAN address, its
+ * `.local` name), so a page from one may be the agent's own work as much as one from localhost.
+ */
+function isNearby(parsed: URL): boolean {
+	const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+	if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
+		return /^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
+	}
+	return host.endsWith('.local') || /^f[cd][0-9a-f]{2}:/.test(host) || /^fe[89ab][0-9a-f]:/.test(host);
+}
+
 function parse(url: string): URL | undefined {
 	try {
 		return new URL(url);
@@ -72,12 +85,18 @@ function isLocalPage(url: string): boolean {
 
 /**
  * Whether the page at `url` is a site's own: one that loaded over http(s) from
- * another machine, or a `blob:` page such a site made. Anything else (no
+ * a machine beyond the local network, or a `blob:` page such a site made. Anything else (no
  * address yet, `about:`, a `blob:` or `data:` page of a local page) is not.
  */
 function isSitePage(url: string): boolean {
 	const parsed = parse(url.startsWith('blob:') ? url.slice('blob:'.length) : url);
-	return parsed !== undefined && /^https?:$/.test(parsed.protocol) && isLoopback(parsed) === false;
+	return parsed !== undefined && /^https?:$/.test(parsed.protocol) && isLoopback(parsed) === false && !isNearby(parsed);
+}
+
+/** Whether the document at `url` may be the agent's own work: a local page, or one from the local network. Reaching the latter is still asked about. */
+function mayBeAgentsOwn(url: string): boolean {
+	const parsed = parse(url);
+	return isLocalPage(url) || (parsed !== undefined && /^https?:$/.test(parsed.protocol) && isNearby(parsed));
 }
 
 /**
@@ -244,7 +263,7 @@ export class GeminiAgentFiles {
 
 	private headers(details: Electron.OnHeadersReceivedListenerDetails): Electron.HeadersReceivedResponse {
 		const view = details.webContentsId !== undefined ? this.views.get(details.webContentsId) : undefined;
-		if (!view || geminiAgentOf(view.owner) === undefined || !isLocalPage(details.url)) {
+		if (!view || geminiAgentOf(view.owner) === undefined || !mayBeAgentsOwn(details.url)) {
 			// A page on a site the user allowed keeps its workers, as in any browser.
 			return {};
 		}

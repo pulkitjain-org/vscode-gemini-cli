@@ -77,10 +77,13 @@ export class ChatQueue {
 	 * A message sent while a turn runs: a coordinator's note waits for the
 	 * turn to end; the user's own message steers when sent now, except one
 	 * with the user's edits, which can only go once the agent's turn is over.
-	 * Without `when` or `from` the message is dropped, as before.
+	 * A message with neither `when` nor `from` was sent in the moment the turn
+	 * began, before the view knew: its box is cleared already, so it waits
+	 * for the turn to end rather than being lost. Only a sender that asked to
+	 * be told (`settle`) is told no instead, and keeps its message.
 	 */
 	holdOrSteer(text: string, attachments: readonly Attachment[], from: 'coordinator' | undefined, when: 'now' | 'queue' | undefined, extras: PromptExtras): void {
-		if (when || from) {
+		if (when || from || !extras.settle) {
 			this.queue.add(text, attachments, when === 'now' && !extras.includeEdits, from, extras);
 			this.postQueue();
 			this.trySteer();

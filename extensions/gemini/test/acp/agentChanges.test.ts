@@ -25,6 +25,12 @@ describe('AgentChanges', () => {
 		expect(fired).toBe(2);
 	});
 
+	it('does not take a file that was there and empty for one the agent made', () => {
+		const changes = new AgentChanges(root);
+		changes.record([{ path: '__init__.py', oldText: '', newText: 'import a\n' }, { path: 'new.py', oldText: null, newText: 'x' }, { path: 'unsaid.py', newText: 'x' }]);
+		expect(changes.files.map(f => [path.basename(f.path), f.created, f.original])).toEqual([['__init__.py', false, ''], ['new.py', true, ''], ['unsaid.py', true, '']]);
+	});
+
 	it('marks new files and resolves relative paths against the folder', () => {
 		const changes = new AgentChanges(root);
 		changes.record([{ path: 'src/new.ts', oldText: null, newText: 'a\nb' }, { path: file('b.ts'), oldText: 'x', newText: 'y' }]);

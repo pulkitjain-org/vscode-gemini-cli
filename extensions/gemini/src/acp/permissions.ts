@@ -97,7 +97,10 @@ export class PermissionBroker {
 			return this.ask(confirmOptions(request), true);
 		}
 		const instant = this.answerAtOnce?.(request);
-		if (instant && request.options.some(option => option.optionId === instant.optionId)) {
+		const chosen = instant && request.options.find(option => option.optionId === instant.optionId);
+		// A quick answer that allows never goes ahead of the always-ask rule: a contained agent's request to run
+		// outside its sandbox can look like a read a quick answer covers. One that rejects still goes at once.
+		if (instant && chosen && !(chosen.kind.startsWith('allow') && this.alwaysAsks?.(request))) {
 			const outcome: acp.RequestPermissionOutcome = { outcome: 'selected', optionId: instant.optionId };
 			if (!instant.quiet) {
 				this.onDidChangeEmitter.fire({ kind: 'allowed', permission: { id: newPermissionId(), request }, outcome, label: instant.label });

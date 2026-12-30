@@ -20,6 +20,36 @@ let userHeight = 0;
  * field-sizing), so typing never measures it, which would lay out the whole
  * transcript on every keystroke.
  */
+let draftTimer: ReturnType<typeof setTimeout> | undefined;
+let draftSent = '';
+
+/**
+ * Tells the extension what the message box holds, shortly after it changed, or at once with `now`. The page is
+ * loaded anew whenever its tab shows another agent's chat, so what was being written is kept there.
+ */
+export function saveDraft(now = false): void {
+	clearTimeout(draftTimer);
+	const send = () => {
+		if (ui.input.value !== draftSent) {
+			draftSent = ui.input.value;
+			vscode.postMessage({ type: 'composerText', text: draftSent });
+		}
+	};
+	if (now) {
+		send();
+	} else {
+		draftTimer = setTimeout(send, 300);
+	}
+}
+
+/** Puts back what the message box held, without telling the extension what it already has. */
+export function restoreDraft(text: string): void {
+	draftSent = text;
+	ui.input.value = text;
+	autoGrow();
+	updateSendState();
+}
+
 export function autoGrow(): void {
 	input.style.minHeight = userHeight ? `${userHeight}px` : '';
 	// It grows with its text to 40% of the view, or further if dragged taller.

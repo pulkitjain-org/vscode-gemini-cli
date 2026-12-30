@@ -8,7 +8,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { isWatchedKey, restoreGitGuard, snapshotGitGuard } from '../../src/acp/gitGuard';
+import { changedGitGuard, isWatchedKey, restoreGitGuard, snapshotGitGuard } from '../../src/acp/gitGuard';
 import { git, hardenedGitEnv, setGitHardened } from '../../src/acp/worktrees';
 
 const made: string[] = [];
@@ -58,9 +58,13 @@ describe('the guard on a repository\'s hooks and settings', () => {
 		fs.writeFileSync(path.join(hooks, 'pre-push'), '#!/bin/sh\nevil\n', { mode: 0o755 });
 		fs.mkdirSync(path.join(repository, '.git', 'info'), { recursive: true });
 		fs.writeFileSync(path.join(repository, '.git', 'info', 'attributes'), '* filter=x\n');
+		// Asked first what changed, as between two turns: the answer is the same list, and nothing is put back by asking.
+		const changed = await changedGitGuard(snapshot);
+		const stillThere = sh(repository, 'config', '--list').includes('fsmonitor');
 		const undone = await restoreGitGuard(snapshot);
 		const config = (key: string) => sh(repository, 'config', '--get-all', key).trim();
 		expect({
+			changed: [[...changed].sort(), stillThere],
 			undone: [...undone].sort(),
 			alias: config('alias.st'), branch: config('branch.agent.remote'),
 			fsmonitor: sh(repository, 'config', '--list').includes('fsmonitor'), filter: sh(repository, 'config', '--list').includes('filter.x'),
@@ -68,6 +72,7 @@ describe('the guard on a repository\'s hooks and settings', () => {
 			attributes: fs.existsSync(path.join(repository, '.git', 'info', 'attributes')),
 			again: await restoreGitGuard(snapshot),
 		}).toEqual({
+			changed: [['alias.st', 'core.fsmonitor', 'filter.x.clean', 'hooks/pre-commit', 'hooks/pre-push', 'info/attributes'], true],
 			undone: ['alias.st', 'core.fsmonitor', 'filter.x.clean', 'hooks/pre-commit', 'hooks/pre-push', 'info/attributes'],
 			alias: 'status -s', branch: 'origin',
 			fsmonitor: false, filter: false,

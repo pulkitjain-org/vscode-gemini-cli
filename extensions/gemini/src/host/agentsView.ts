@@ -17,7 +17,7 @@ import type { LessonAbout, LessonSignal } from '../acp/lessonStore';
 import type { LessonsData } from './lessonsData';
 import type { UniversalSearch } from './universalSearch';
 import type { ReviewDraft } from '../acp/reviewDraft';
-import { takenIn } from '../acp/take';
+import { takenIn, mergedCopyUntouched } from '../acp/take';
 import { forkCard } from '../acp/workCard';
 import { AgentsStore } from '../acp/agentsStore';
 import type { Attachment } from '../acp/attachments';
@@ -305,7 +305,7 @@ export class AgentsView implements vscode.Disposable {
 		});
 		this.tree = new AgentTree(this.model, this.live);
 		this.changesView = new ChangesView(id => this.live.get(id)?.changes);
-		this.worktrees = new AgentWorktrees(this.model, context.globalState);
+		this.worktrees = new AgentWorktrees(this.model, context.globalState, context.globalStorageUri.fsPath);
 		this.tryChoices = new TryChoices(context.globalState);
 		this.projects = new Projects({
 			record: id => this.model.agent(id),
@@ -486,7 +486,7 @@ export class AgentsView implements vscode.Disposable {
 			this.model.agents.flatMap(record => [record.worktree?.folder, ...(record.repos ?? []).map(repo => repo.folder)].filter((folder): folder is string => !!folder))), () => undefined).catch(() => undefined), 30_000);
 		// So are copies a window made and never gave an agent: it ended while their setup script ran.
 		const sweep = setTimeout(() => void fsPromises.access(setupsFile()).then(() => sweepSetups(
-			this.model.agents.flatMap(record => [record.worktree?.folder, ...(record.repos ?? []).map(repo => repo.folder)].filter((folder): folder is string => !!folder))), () => undefined).catch(() => undefined), 30_000);
+			this.model.agents.flatMap(record => [record.worktree?.folder, ...(record.repos ?? []).map(repo => repo.folder)].filter((folder): folder is string => !!folder)), context.globalStorageUri.fsPath), () => undefined).catch(() => undefined), 30_000);
 		// And the copies of a checkout the checks ran in when a window ended or reloaded mid-run.
 		const scratch = setTimeout(() => void sweepVerifyScratch().catch(() => undefined), 45_000);
 		this.disposables.push(new vscode.Disposable(() => clearTimeout(retry)), new vscode.Disposable(() => clearTimeout(sweep)), new vscode.Disposable(() => clearTimeout(scratch)));
@@ -721,6 +721,11 @@ export class AgentsView implements vscode.Disposable {
 			const now = this.model.agent(id);
 			// A turn since the notice may have changed its copy: then it is left as it is.
 			if (choice !== remove || !now?.worktree || now.resolved?.kind !== 'merged' || this.live.get(id)?.activity.busy) {
+				return;
+			}
+			// Looked at again: an edit or a commit made there since the notice showed would go with the copy.
+			if (!await mergedCopyUntouched(now.worktree.folder, mr.sha)) {
+				void vscode.window.showWarningMessage(vscode.l10n.t("The copy of \"{0}\" changed since !{1} was merged, so it was left as it is. Remove the agent from its menu to see what its copy holds first.", now.title, mr.iid));
 				return;
 			}
 			await this.removal.finishAgent(id);

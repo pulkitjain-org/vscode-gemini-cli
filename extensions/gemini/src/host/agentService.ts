@@ -134,6 +134,12 @@ export class AgentService implements vscode.Disposable {
 			connectionModule: async () => extensionChunk<typeof import('../acp/agentConnection')>('connection')(),
 			folderProcess: {
 				needed: cwd => this.needsOwnProcess(cwd),
+				// A contained agent's copy: on the shared process its reopened session would run with no sandbox.
+				required: async cwd => {
+					const settings = await readSettingsFile(path.join(cwd, '.gemini', 'settings.json'));
+					const security = settings.security;
+					return typeof security === 'object' && security !== null && (security as { toolSandboxing?: unknown }).toolSandboxing === true;
+				},
 				sidecar: cwd => {
 					// No restart of its own: a process that stops is ended by the runtime, and its chats reopen their sessions on a fresh one with the next prompt.
 					const sidecar = new AgentSidecar({ command: async () => getAgentCommand({ cli: this._cli ?? await this.resolveCli() }), cwd, restartDelaysMs: [] });
@@ -158,6 +164,7 @@ export class AgentService implements vscode.Disposable {
 			alwaysAsks: isTeamWriteToolCall,
 			onDidWriteFile: filePath => this.permissions.approvals.noteWrite(filePath),
 			explainFileError: sessionId => this.files.lastDenial(sessionId),
+			createdByWrite: filePath => this.files.wasCreated(filePath),
 		});
 
 		// Redirects into the agent's folders may be approved for the session; others always ask.

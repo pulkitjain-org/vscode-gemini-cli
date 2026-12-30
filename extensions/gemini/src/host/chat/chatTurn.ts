@@ -232,9 +232,12 @@ export class ChatTurn {
 				if (event.call.status === 'completed' && diffs.length && !this.completedToolCalls.has(event.call.id)) {
 					this.completedToolCalls.add(event.call.id);
 					dropOldest(this.completedToolCalls);
-					checkpoints.record(diffs);
-					this.host.editedFiles(diffs);
-					edited = diffs;
+					// An empty old text is a new file's and an existing empty file's alike; the write itself knows which (agentClient.ts, `madeFile`).
+					// Not known (no write was seen for it): a new file, as an empty old text always read.
+					const made = diffs.map(diff => diff.oldText ? diff : { ...diff, oldText: this.service.client.madeFile(diff.path) === false ? '' : null });
+					checkpoints.record(made);
+					this.host.editedFiles(made);
+					edited = made;
 					// The plan a Plan mode turn writes, for its Review Plan.
 					plan.noteEdits(diffs);
 					// A Markdown file the agent created shows rendered beside the chat, in place of its proposed diff.

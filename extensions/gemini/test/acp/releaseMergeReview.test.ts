@@ -10,7 +10,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { reviewWorktree } from '../../src/acp/releaseMerge';
-import { commitAll, currentBranch, git, reviewsHome, worktreesHome } from '../../src/acp/worktrees';
+import { commitAll, currentBranch, git, pathExists, reviewsHome, worktreesHome } from '../../src/acp/worktrees';
 
 // A clone of a bare "GitLab" with a merge request's branch on it, as Fix and a review see them.
 let root: string;
@@ -57,6 +57,20 @@ describe('a merge request\'s review', () => {
 		expect(second.folder).toBe(first.folder);
 		expect(await head(second.folder)).toBe(await head(author));
 		expect((await git(clone, ['worktree', 'list', '--porcelain'])).match(/^worktree /gm)).toHaveLength(2);
+	});
+
+	it('reads a merge request from a fork through its own head, never a branch of the same name in the project', async () => {
+		// The fork's work, kept by the project only as the merge request's head; the project has its own feature/gift.
+		const fork = path.join(root, 'fork');
+		await git(root, ['clone', '--quiet', remote, fork]);
+		await git(fork, ['checkout', '--quiet', '-b', 'feature/gift', 'origin/main']);
+		await fs.writeFile(path.join(fork, 'fork.ts'), 'export const fromFork = true;\n');
+		await commitAll(fork, 'From the fork');
+		await git(fork, ['push', '--quiet', 'origin', 'HEAD:refs/merge-requests/31/head']);
+
+		const review = await reviewWorktree(clone, 'origin', 'feature/gift', 'review/31-feature-gift', { home, mergeRequest: 31 });
+		expect([await head(review.folder), await pathExists(path.join(review.folder, 'fork.ts')), await pathExists(path.join(review.folder, 'gift.ts'))])
+			.toEqual([await head(fork), true, false]);
 	});
 
 	it('checks out in the reviews folder, which the Gemini CLI never trusts', async () => {
