@@ -344,6 +344,7 @@ export class ReviewController implements vscode.CodeLensProvider, vscode.HoverPr
 				await replaceFileText(review.file.path, next, review.source.saves !== false);
 			}
 			review.source.changes.keep(review.file.path, base, next ?? '');
+			review.source.changes.undone([review.file.path]);
 		} catch (err) {
 			void showError(vscode.l10n.t("Could not undo the change: {0}", errorMessage(err)));
 		}

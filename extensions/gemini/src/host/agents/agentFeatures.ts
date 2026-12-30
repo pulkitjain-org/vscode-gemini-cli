@@ -50,7 +50,7 @@ export interface AgentFeaturesHost {
 	readonly projects: Pick<Projects, 'refreshThread' | 'setThreadKept' | 'threadChecked'>;
 	readonly diffPreview: Pick<DiffPreview, 'show'>;
 	/** The pane's own surface the features call back into. */
-	readonly view: Pick<AgentsView, 'open' | 'direct' | 'focusedSource' | 'index' | 'teamTools' | 'readFor' | 'endReadingFor' | 'readChanges' | 'openChanges'>;
+	readonly view: Pick<AgentsView, 'open' | 'direct' | 'focusedSource' | 'index' | 'teamTools' | 'readFor' | 'endReadingFor' | 'readChanges' | 'openChanges' | 'noteLessons'>;
 	/** The pane's disposables, which a loaded feature joins. */
 	readonly disposables: vscode.Disposable[];
 	/** An agent started or ended a turn, for Plan Review. */
@@ -307,6 +307,7 @@ export class AgentFeatures {
 				},
 				risky: (command, folder) => !!runRisk(command, folder, os.homedir()),
 				maxRounds: () => vscode.workspace.getConfiguration(configSection).get<number>('verify.maxRounds', 2),
+				lesson: (id, make) => host.view.noteLessons(id, undefined, make),
 				changed: id => host.tryChanged(id),
 				settled: (id, result) => {
 					if (runActive(host.model.agent(id)?.run)) {

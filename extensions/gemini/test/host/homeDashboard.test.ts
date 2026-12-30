@@ -96,3 +96,18 @@ describe('Home\'s own merge requests', () => {
 		]);
 	});
 });
+
+describe('Home\'s Lessons card', () => {
+	const base = {
+		now: new Date(2026, 10, 25, 15), connected: new Set<never>(), state: () => ({ kind: 'off' as const }), data: {}, agents: [],
+		versions: { app: '2.0.0', cli: '0.74.1' }, signedIn: true, projectsOn: false, refreshing: false, hideUnconnected: false,
+	};
+
+	it('lists what recurred, five rows at most, and is absent while nothing has', () => {
+		const rows = Array.from({ length: 6 }, (_, i) => ({ title: `Lesson ${i}`, detail: 'Failed in Verify 3 times' }));
+		const card = buildDashboard({ ...base, lessons: rows }).cards.find(each => each.id === 'lessons');
+		expect([card?.title, card?.rows.map(row => row.title), card?.total, buildDashboard(base).cards.some(each => each.id === 'lessons'), buildDashboard({ ...base, lessons: [] }).cards.some(each => each.id === 'lessons')]).toEqual([
+			'Lessons', ['Lesson 0', 'Lesson 1', 'Lesson 2', 'Lesson 3', 'Lesson 4'], 6, false, false,
+		]);
+	});
+});

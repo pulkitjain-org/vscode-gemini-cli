@@ -97,7 +97,7 @@ export interface AgentStartHost {
 	readonly diffPreview: DiffPreview;
 	readonly enhancer: ChatEnhancer;
 	/** The pane's own surface the chat reaches: what activate sets on it (the browser, the team tools, the index, usage), reviews, the spare session and its tabs. */
-	readonly view: Pick<AgentsView, 'browser' | 'teamTools' | 'index' | 'debug' | 'usage' | 'contextCost' | 'reviewChip' | 'openReview' | 'direct' | 'review' | 'cliDefaultMode' | 'prepareStart' | 'open' | 'openChanges' | 'verifyGoal'>;
+	readonly view: Pick<AgentsView, 'browser' | 'teamTools' | 'index' | 'debug' | 'usage' | 'contextCost' | 'reviewChip' | 'openReview' | 'direct' | 'review' | 'cliDefaultMode' | 'prepareStart' | 'open' | 'openChanges' | 'verifyGoal' | 'noteUndone'>;
 	/** Try in Workspace, Plan Review and the design-system note, loaded once first needed. */
 	readonly features: Pick<AgentFeatures, 'tries' | 'planReviews' | 'onDemand' | 'openMarkdown' | 'verifyTurn' | 'verifyEdited' | 'waitingChanged' | 'planApproved'>;
 	readonly tabs: Pick<AgentTabs, 'reveal'>;
@@ -346,6 +346,7 @@ export class AgentStarter {
 					inUse: () => new Set(host.model.snapshot().agents.flatMap(a => a.id !== record.id && a.sessionId ? [a.sessionId] : [])),
 				},
 				saveCheckpoints: stored => void host.persistence.checkpointFiles.save(record.id, stored),
+				undone: files => changes.undone(files),
 				sharedPage: {
 					current: () => host.view.browser?.sharedPage(record.id) ?? Promise.resolve(undefined),
 					stop: () => host.view.browser?.stopSharing(record.id) ?? Promise.resolve(),
@@ -445,6 +446,8 @@ export class AgentStarter {
 				}
 				host.view.index?.agentEdited(folder, diffs.map(diff => diff.path));
 			}),
+			// Lessons: the user undid this agent's edits, by the files' paths in the repository.
+			changes.onDidUndo(files => host.view.noteUndone(record.id, files.map(file => path.relative(folder, file).split(path.sep).join('/')))),
 			changes.onDidChange(() => {
 				host.view.review.refreshSoon();
 				host.settler.update();

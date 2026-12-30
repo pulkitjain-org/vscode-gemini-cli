@@ -145,7 +145,7 @@ export interface HomeView {
 }
 
 export type HomeToolId = 'jira' | 'confluence' | 'gitlab' | 'sonar' | 'snyk' | 'figma';
-export type HomeCardId = 'unfinished' | 'startup' | 'agents' | 'tickets' | 'mergeRequests' | 'quality' | 'gemini';
+export type HomeCardId = 'unfinished' | 'startup' | 'lessons' | 'agents' | 'tickets' | 'mergeRequests' | 'quality' | 'gemini';
 
 /** What a button on the dashboard does. */
 export type HomeAction =

@@ -50,6 +50,8 @@ Until you connect GitLab and Jira, their cards offer to connect. See [Team tools
 
 If GeminiCode quit while a Jira or GitLab change was running, **Unfinished when GeminiCode last quit** comes first, listing the flows to reopen, any write whose result never came back, and any [Run](#runs) cut off at its checks or its reader, to **Resume**. In the chat, a turn that was cut off shows a card with **Retry the Turn**.
 
+When the same thing has happened three times in a repository, a **Lessons** card lists it. See [Lessons](#lessons).
+
 To get back to Home, click the house at the start of the title bar, press <kbd>⇧⌘H</kbd> (outside the editor, where it is Replace in Files), or run **Gemini: Home**. To stop it opening at start-up, turn off `gemini.home.openOnStartup`.
 
 In the Agents layout the agent list highlights the agent, project or thread whose tab is in front. The status bar leaves out the window's repository, branch and problem counts, because each agent's own folder and branch show under its composer. The Editor layout keeps them.
@@ -413,3 +415,22 @@ When an agent finishes, or needs your permission, while GeminiCode is in the bac
 
 While any agent works, GeminiCode keeps the Mac from going to sleep, so a long task carries on when you step away. The display can still sleep. Turn this off with `gemini.keepAwake`.
 
+## Lessons
+
+GeminiCode notices three things you do again and again, and offers to turn each into a rule your agents read:
+
+- **A finding you turn down.** In [Review My Changes](review.md) or a review of an agent's changes, a finding of Gemini's that you untick before **Send to Agent**, or leave ticked when you **Dismiss** the review.
+- **A check that fails.** A command or a test that fails in [Verify](#verify-an-agents-work).
+- **An edit you undo.** A file whose changes by an agent you undo, from the chat, the Changes panel or the editor.
+
+Each is kept on this Mac, for the repository it happened in, for 120 days. Nothing is sent anywhere, and no model reads it until you ask.
+
+When the same thing has happened three times, Home's **Lessons** card lists it: what it was and how often. Findings count as the same when they are of one kind and most of the words of their titles match; a check matches by its command and test, an undo by its file.
+
+- **Draft Lesson** asks Gemini, once, for one short rule from the evidence, and opens it as a page: the rule, the change it would make to a file, and the evidence under it.
+- **Save to** chooses the file: the repository's rules (`GEMINI.md`, or the name in `context.fileName`), your own `~/.gemini/GEMINI.md`, or a new skill in `.gemini/skills/`. The change shown follows the choice. **Edit Before Saving** lets you reword the rule.
+- **Approve** writes the file, and only then. The lesson leaves the card and its count starts again. New agents read the rule; **Restart Agent** on the notice makes the open chats read it too.
+- **Not Now** closes the page and keeps the lesson on the card. **Never** removes it and stops counting its like.
+- The row's menu has **Show Evidence**, which opens the page without asking Gemini anything, and **Never**.
+
+The repository's rules are changed in its main folder. An agent on a branch of its own reads a tracked rules file from its branch, so it sees the change once the change is merged there.

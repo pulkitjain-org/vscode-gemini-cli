@@ -1039,6 +1039,7 @@ Everything GeminiCode keeps, for an uninstall or a full disk (`storageAreas` in 
 | `<globalStorage>/records/agents/`, `records/workspaces/` | the agent list, one file per record |
 | `<globalStorage>/agents/`, `checkpoints/` | each agent's chat as shown, and its Undo checkpoints |
 | `<globalStorage>/reviews/`, `flows/` | merge request review drafts, open team flows |
+| `<globalStorage>/lessons/` | Lessons: what recurred, a file per repository |
 | `<globalStorage>/audit/` | the audit log, a file per day |
 | `<globalStorage>/traces/`, `cli-logs/` | performance traces; the CLI's debug log, one per window's process |
 | `<globalStorage>/gemini-cli/`, `policy/`, `enhance/` | installed CLI copies, the tool policy file, Enhance prompt's empty folder |
@@ -1107,6 +1108,24 @@ The usage meter (`usageMeter.ts`) makes the same `retrieveUserQuota` request the
 - `send` hands the ticked findings (`findingsForAgent`, in an `<external>` frame) to the agent that wrote the changes, or to a new agent for the user's own; `dismiss` drops the review. Both remove the saved review and the reader and close the page, so none piles up. Local reviews are left out of `Reviews.inProgress` (Home's list is of merge requests) but found by `forAgent`, so a reader's team tools are read-only and its chat has the chip that reopens its review.
 
 **Approve Plan** appears on the latest turn end when the session's mode is `plan` and the agent offers `default`. It sets the mode with `session/set_mode` and sends a short prompt. Its chevron is the CLI's own approval dialog in the CLI's words: "Yes, automatically accept edits" (Auto Edit), "Yes, manually accept edits" (Default), "Edit or comment the plan first" (Plan Review, when the turn wrote a plan file) and "Not yet"; a mode the approval settings turn off is left out. When the CLI itself asks through `exit_plan_mode`, its request's own options show on the permission card as they arrive. A thread card's Approve Plan and the thumbs-up reaction call the same handler. `/plan [goal]` switches to Plan mode and sends the goal, `/plan copy` copies the latest plan file to the clipboard.
+
+### Lessons
+
+Lessons (guide: [Lessons](guide/agents.md#lessons)) turns what recurs in a repository into a rule the user approves. Three signals are recorded, each a `LessonSignal` (`lessonStore.ts`) with a `source` that says which occasion it belongs to, so one occasion counts once:
+
+| Signal | Where it is recorded | One occasion |
+| --- | --- | --- |
+| A finding turned down | `ReviewSession.send` and `dismiss` (`rejectedFindings` in `lessonSignals.ts`): Gemini's findings that came ticked and were unticked before Send, or still ticked at Dismiss. Local reviews only | the review |
+| A check that failed | `AgentVerify.run`, when the result is `failed` (`failedChecks`): one signal per failing test name, up to ten, else the command | the agent and the tree checked |
+| An edit undone | `AgentChanges.undone`, called by the chat's Undo, the Changes panel's Undo All and the editor's undo of a hunk (`reviewController.ts`); Rewind is not counted | the agent, within an hour |
+
+- **Store.** `<globalStorage>/lessons/<sha1 of the repository's folder>.json`, version 1 (`parseLessonFile`; a file of a newer version is left alone, a broken one is replaced): the signals of the last 120 days, 400 at most, and the patterns the user answered Never to. An agent's signals go to its workspace's folder, so worktrees count for their repository. Writes are queued per repository and never throw.
+- **Counting.** `lessonGroups` (`lessonGroups.ts`) groups signals of one kind: findings by kind and title words (`similarTitles`: two shared words and 60% of the shorter title), checks and undos exactly. A group shows once it has `lessonThreshold` (3) distinct sources and matches no Never pattern.
+- **Loading.** The store, the counting, Home's rows (`lessonsData.ts`) and the page (`lessonsPage.ts`) are in `dist/pages.js`. `AgentsView.lessons` loads them with the first signal recorded; `lessonRows` reads the folder first and loads nothing while it is empty, so a profile with no signals pays one `readdir` per Home refresh. The store is one object made there and handed to the page, since a chunk has its own copy of a module's state.
+- **Draft.** Only on the user's click: `lessonRequest` (`lessons.ts`) puts the evidence and the repository's rules in `<external>` frames and asks, through the enhancer's quick request (a direct call, else the CLI), for `TITLE:` and `RULE:` bullets or `NONE`. `parseLesson` reads the answer; `cleanRule` keeps six bullets at most. `promptVersions.lessons` is bumped with the wording.
+- **Save.** `withLesson` adds the rule under a `## Lessons` heading of the rules file (made if missing); `lessonSkill` makes a `SKILL.md`, in a folder whose name is free. The page shows `lessonDiff` of the file as it is now, for the target chosen, and Approve computes it again before writing: the repository's file through the editor (`replaceFileText`), the others atomically. Then the group's signals are dropped (`withoutGroup`). Never adds the pattern (`neverGroup`).
+
+The CLI's own Auto Memory (`experimental.autoMemory`) is separate and not shown: over ACP its inbox can only be listed, it cannot propose a change to a repository's `GEMINI.md`, and it reads idle transcripts, not these signals.
 
 ### Plan Review
 

@@ -13,6 +13,9 @@ import { agentFolder, AgentRecord, AgentsModel, AgentsSnapshot, isArchived, trie
 import { setupsFile, sweepSetups } from '../acp/setupLeftovers';
 import { sweepVerifyScratch } from '../acp/verifyScratch';
 import { errorMessage } from '../acp/errors';
+import type { LessonAbout, LessonSignal } from '../acp/lessonStore';
+import type { LessonsData } from './lessonsData';
+import type { ReviewDraft } from '../acp/reviewDraft';
 import { takenIn } from '../acp/take';
 import { forkCard } from '../acp/workCard';
 import { AgentsStore } from '../acp/agentsStore';
@@ -27,7 +30,7 @@ import { AgentService } from './agentService';
 import { ChangesSource, ChangesView } from './changesView';
 import { isTryChoice, TryChoice, TryChoices } from './agents/tryChoices';
 import { showError } from './errorNotice';
-import type { AgentStateKind, HomeMode, VerifyAction, VerifyView } from './panelProtocol';
+import type { AgentStateKind, HomeMode, HomeRow, VerifyAction, VerifyView } from './panelProtocol';
 import type { VerifyResult } from '../acp/verify';
 import type { LocalChanges } from '../acp/reviewStore';
 import { ReviewController } from './reviewController';
@@ -213,12 +216,54 @@ export class AgentsView implements vscode.Disposable {
 	contextCost: ChatContextCost | undefined;
 	/** One direct request to the quick model, for drafting a project's memory; set once the extension has made it. */
 	direct: ((request: { readonly system: string; readonly prompt: string }) => Promise<string | undefined>) | undefined;
+	/** Lessons: where what recurred in each repository is kept (lessonStore.ts). */
+	private readonly lessonsDir: string;
+	private lessonsData: LessonsData | undefined;
+	private readonly onDidChangeLessonsEmitter = new vscode.EventEmitter<void>();
+	/** Something recurred, or a lesson was saved or turned down: Home's card is out of date. */
+	readonly onDidChangeLessons = this.onDidChangeLessonsEmitter.event;
 	/** Projects: coordinators and their threads. */
 	private readonly projects: Projects;
 
 	/** Folder trust for agents. */
 	get folderTrust(): FolderTrust {
 		return this.service.trust;
+	}
+
+	/** Lessons' store and Home's rows of it, loaded from dist/pages.js with the first signal or the first card. */
+	get lessons(): LessonsData {
+		if (!this.lessonsData) {
+			this.lessonsData = new (extensionChunk<typeof import('../pages')>('pages')().LessonsData)(this.lessonsDir);
+			this.disposables.push(this.lessonsData.store.onDidChange(() => this.onDidChangeLessonsEmitter.fire()), this.onDidChangeLessonsEmitter);
+		}
+		return this.lessonsData;
+	}
+
+	/** Lessons: keeps what `make` says just happened, for the repository agent `id` belongs to, or else the one in `folder`. */
+	noteLessons(id: string | undefined, folder: string | undefined, make: (about: LessonAbout) => readonly LessonSignal[]): void {
+		const agent = id ? this.model.agent(id) : undefined;
+		const repo = (agent && this.model.workspace(agent.workspaceId)?.folder) ?? folder;
+		if (repo) {
+			void this.lessons.store.add(repo, make({ at: Date.now(), ...agent ? { agent: agent.title } : {} }));
+		}
+	}
+
+	/** Lessons: a reading of local changes ended with `draft`, sent to the agent or dismissed; `review` names the reading. */
+	noteRejected(id: string | undefined, folder: string, draft: ReviewDraft, how: 'sent' | 'dismissed', review: string): void {
+		this.noteLessons(id, folder, about => this.lessons.rejected(draft, how, review, about));
+	}
+
+	/** Lessons: the user undid agent `id`'s edits to `files`, by their paths in the repository. */
+	noteUndone(id: string, files: readonly string[]): void {
+		this.noteLessons(id, undefined, about => this.lessons.undone(id, files, about));
+	}
+
+	/** The rows of Home's Lessons card for `folders`. A profile where nothing was ever recorded reads one folder and loads nothing. */
+	async lessonRows(folders: readonly string[]): Promise<HomeRow[]> {
+		if (!this.lessonsData && !(await fsPromises.readdir(this.lessonsDir).catch(() => [])).length) {
+			return [];
+		}
+		return this.lessons.rows(folders);
 	}
 
 	/** Adds `folder` to the folders agents can work in, without adding it to the window. */
@@ -237,6 +282,7 @@ export class AgentsView implements vscode.Disposable {
 		saved: SavedAgents,
 	) {
 		this.model = new AgentsModel(saved.snapshot);
+		this.lessonsDir = vscode.Uri.joinPath(context.globalStorageUri, 'lessons').fsPath;
 		setProjectStrings(() => this.features.onDemand().projectStrings(), () => this.features.onDemand().forkCardStrings());
 		this.persistence = new AgentPersistence(context, this.model, saved.store, this.live, {
 			log: message => this.service.writeLog(message),

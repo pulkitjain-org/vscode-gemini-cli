@@ -620,6 +620,21 @@
         "category": "%category%"
       },
       {
+        "command": "gemini.lessons.draft",
+        "title": "%command.lessons.draft%",
+        "category": "%category%"
+      },
+      {
+        "command": "gemini.lessons.evidence",
+        "title": "%command.lessons.evidence%",
+        "category": "%category%"
+      },
+      {
+        "command": "gemini.lessons.never",
+        "title": "%command.lessons.never%",
+        "category": "%category%"
+      },
+      {
         "command": "gemini.team.discardFlow",
         "title": "%command.team.discardFlow%",
         "category": "%category%"
@@ -1296,6 +1311,18 @@
         },
         {
           "command": "gemini.team.reopenFlow",
+          "when": "false"
+        },
+        {
+          "command": "gemini.lessons.draft",
+          "when": "false"
+        },
+        {
+          "command": "gemini.lessons.evidence",
+          "when": "false"
+        },
+        {
+          "command": "gemini.lessons.never",
           "when": "false"
         },
         {

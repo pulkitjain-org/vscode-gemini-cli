@@ -58,6 +58,9 @@ export class AgentChanges {
 
 	private readonly onDidChangeEmitter = new Emitter<void>();
 	readonly onDidChange = this.onDidChangeEmitter.event;
+	private readonly onDidUndoEmitter = new Emitter<readonly string[]>();
+	/** The user put the agent's changes to these files back, in whole or in part (Lessons counts it). */
+	readonly onDidUndo = this.onDidUndoEmitter.event;
 
 	private readonly byPath = new Map<string, EditedFile>();
 
@@ -181,6 +184,13 @@ export class AgentChanges {
 		this.onDidChangeEmitter.fire();
 	}
 
+	/** Says the user undid the agent's changes to `filePaths`; the change list itself is kept by `keep`. */
+	undone(filePaths: readonly string[]): void {
+		if (filePaths.length) {
+			this.onDidUndoEmitter.fire(filePaths);
+		}
+	}
+
 	/** Forgets `filePaths`, such as files whose changes were committed. */
 	settle(filePaths: Iterable<string>): void {
 		let changed = false;
@@ -228,6 +238,7 @@ export class AgentChanges {
 
 	dispose(): void {
 		this.onDidChangeEmitter.dispose();
+		this.onDidUndoEmitter.dispose();
 	}
 
 	private isCliFile(filePath: string): boolean {

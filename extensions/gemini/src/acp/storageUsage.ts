@@ -15,7 +15,7 @@ import { isQuarantined, oldDayFiles, removeOldDayFiles } from './fsUtil';
 import { debugLogPid, isRunning } from './mcpDiagnostics';
 import { folderSize, type AgentWorktree, type WorktreeStatus } from './worktrees';
 
-export type StorageAreaId = 'chats' | 'checkpoints' | 'agentList' | 'reviews' | 'flows' | 'auditLog' | 'traces' | 'cliLogs' | 'managedCli' | 'index' | 'worktrees' | 'reviewCheckouts' | 'threads' | 'projects';
+export type StorageAreaId = 'chats' | 'checkpoints' | 'agentList' | 'reviews' | 'flows' | 'lessons' | 'auditLog' | 'traces' | 'cliLogs' | 'managedCli' | 'index' | 'worktrees' | 'reviewCheckouts' | 'threads' | 'projects';
 
 export interface StorageArea {
 	readonly id: StorageAreaId;
@@ -36,6 +36,7 @@ export function storageAreas(globalStorage: string, home: string = os.homedir())
 		own('agentList', 'records'),
 		own('reviews', 'reviews'),
 		own('flows', 'flows'),
+		own('lessons', 'lessons'),
 		own('auditLog', 'audit'),
 		own('traces', 'traces'),
 		own('cliLogs', 'cli-logs'),
@@ -222,7 +223,7 @@ const groupOf: Readonly<Record<StorageAreaId, StorageGroup>> = {
 	index: 'index',
 	managedCli: 'cli',
 	checkpoints: 'checkpoints',
-	chats: 'chats', agentList: 'chats', reviews: 'chats', flows: 'chats',
+	chats: 'chats', agentList: 'chats', reviews: 'chats', flows: 'chats', lessons: 'chats',
 	auditLog: 'logs', traces: 'logs', cliLogs: 'logs',
 };
 

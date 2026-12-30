@@ -37,6 +37,7 @@
 		"webview-src/sideChatPage.ts",
 		"webview-src/debugCard.ts",
 		"webview-src/evidence.ts",
+		"webview-src/lessons.ts",
 		"scripts/*.mts",
 		"esbuild*.mts",
 		"test/**/*.ts"
