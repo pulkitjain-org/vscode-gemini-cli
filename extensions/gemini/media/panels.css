@@ -711,6 +711,8 @@ button.option-button .codicon-chevron-down {
 
 .settings .row {
 	display: flex;
+	/* In a narrow page a row's controls go under its name and hint, which keep a readable width (see .row-main). */
+	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--gc-space-3);
 	min-height: var(--gc-row);
@@ -746,7 +748,8 @@ button.option-button .codicon-chevron-down {
 }
 
 .settings .row-main {
-	flex: 1;
+	/* Never squeezed to nothing beside a picker and a button: the hint wrapped into a column one letter wide. */
+	flex: 1 1 160px;
 	min-width: 0;
 }
 
@@ -1103,8 +1106,11 @@ button.option-button .codicon-chevron-down {
 }
 
 /* The Index page (indexPage.ts): each workspace's index and the docs attached to it. */
+/* Beside the workspace's name, not the middle of the row: under a problem line it sat next to that line's own dot. */
 .index-page .index-dot {
 	flex: none;
+	align-self: flex-start;
+	margin-top: calc(0.5lh - var(--gc-space-1));
 	width: 8px;
 	height: 8px;
 	border-radius: 50%;

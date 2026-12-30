@@ -3308,7 +3308,8 @@ body.vscode-high-contrast-light #send {
 	display: flex;
 	flex-direction: column;
 	gap: var(--gc-space-2);
-	margin-bottom: var(--gc-space-2);
+	/* In the composer's column: flush to the view's edges it covered the side links. */
+	margin: 0 var(--gemini-gutter) var(--gc-space-2);
 	padding: var(--gc-space-2) var(--gc-space-2);
 	border: 1px solid var(--gemini-border-strong);
 	border-radius: var(--gemini-radius);
