@@ -71,6 +71,34 @@ export function indexOfItem(items: readonly TranscriptItem[], id: string): numbe
 	return items.at(-1)?.id === id ? items.length - 1 : items.findIndex(existing => existing.id === id);
 }
 
+/**
+ * The item Search All Chats opened the chat at: the one with `id` when it
+ * starts with `fingerprint` (its start, spaces squashed), else the latest
+ * prompt or answer that does, for a chat whose ids changed since it was
+ * saved; -1 when it is no longer in the chat.
+ */
+export function itemToReveal(items: readonly TranscriptItem[], id: string, fingerprint: string): number {
+	const starts = (item: TranscriptItem | undefined) => (item?.kind === 'user' || item?.kind === 'agent') && item.text.replace(/\s+/g, ' ').trim().startsWith(fingerprint);
+	const index = indexOfItem(items, id);
+	return starts(items[index]) ? index : items.findLastIndex(starts);
+}
+
+/**
+ * Where a search's `terms` (the phrase, then its words) are in a message's
+ * pieces of text, ignoring case: the phrase wherever it is whole in one
+ * piece, any run of spaces between its words; when it is in none, each word.
+ */
+export function termRanges(texts: readonly string[], terms: readonly string[]): { readonly text: number; readonly start: number; readonly end: number }[] {
+	const escape = (term: string) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	const find = (pattern: RegExp) => texts.flatMap((text, index) => [...text.matchAll(pattern)].filter(match => match[0]).map(match => ({ text: index, start: match.index, end: match.index + match[0].length })));
+	const [phrase, ...words] = terms;
+	if (!phrase) {
+		return [];
+	}
+	const whole = find(new RegExp(escape(phrase).replace(/ /g, '\\s+'), 'giu'));
+	return whole.length || !words.length ? whole : find(new RegExp(words.map(escape).join('|'), 'giu'));
+}
+
 /** `current` with the text of `update` added, if it is an item that takes text. */
 export function withAppended(current: TranscriptItem | undefined, update: TextAppend): TranscriptItem | undefined {
 	return current?.kind === 'agent' || current?.kind === 'thought' ? { ...current, text: current.text + update.append } : undefined;

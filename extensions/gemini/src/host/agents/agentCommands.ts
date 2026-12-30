@@ -9,6 +9,7 @@
 import * as vscode from 'vscode';
 import type { EditedFile } from '../../acp/agentChanges';
 import type { AgentsView } from '../agentsView';
+import type { SearchTarget } from '../universalSearch';
 import type { ChangesView } from '../changesView';
 import type { Projects } from '../projects';
 import type { AgentFeatures } from './agentFeatures';
@@ -22,7 +23,7 @@ import type { AgentTree, AgentTreeNode } from './agentTree';
 /** What the commands act on: the Agents pane, and the modules behind some of them. */
 export interface AgentCommandsHost {
 	/** The pane's own surface. */
-	readonly view: Pick<AgentsView, 'chooseTry' | 'tryAction' | 'resumeRun' | 'pickReview' | 'reviewChanges' | 'open' | 'activeAgentId' | 'openChanges' | 'summaries' | 'openAsMarkdown' | 'stopTurn' | 'moveToBranch'>;
+	readonly view: Pick<AgentsView, 'chooseTry' | 'tryAction' | 'resumeRun' | 'pickReview' | 'reviewChanges' | 'open' | 'search' | 'activeAgentId' | 'openChanges' | 'summaries' | 'openAsMarkdown' | 'stopTurn' | 'moveToBranch'>;
 	readonly starts: Pick<AgentStarts, 'newAgent' | 'addWorkspace'>;
 	readonly tree: Pick<AgentTree, 'view'>;
 	readonly changesView: Pick<ChangesView, 'openFile'>;
@@ -59,6 +60,9 @@ export function registerAgentCommands(view: AgentCommandsHost): vscode.Disposabl
 			const id = typeof target === 'string' ? target : target?.kind === 'agent' ? target.record.id : selected?.kind === 'agent' ? selected.record.id : undefined;
 			return id && view.view.open(id);
 		}),
+		// The search popup (the workbench's geminiSearch.ts): its rows for what is typed, and opening the one chosen. Neither is in the palette.
+		vscode.commands.registerCommand('_gemini.search', (query?: unknown) => typeof query === 'string' ? view.view.search.search(query) : undefined),
+		vscode.commands.registerCommand('_gemini.searchOpen', (target?: unknown) => view.view.search.open(target as SearchTarget | undefined)),
 		// From the shared tab's title bar (the agent in front) or a row's menu: the agent gets a tab of its own.
 		vscode.commands.registerCommand('gemini.agents.keepTab', (node?: AgentTreeNode) => view.tabs.keepTab(node?.kind === 'agent' ? node.record.id : view.view.activeAgentId())),
 		vscode.commands.registerCommand('gemini.agents.openTerminal', (node?: AgentTreeNode) => view.sideLinks.openTerminal(node?.kind === 'agent' ? node.record.id : view.view.activeAgentId())),

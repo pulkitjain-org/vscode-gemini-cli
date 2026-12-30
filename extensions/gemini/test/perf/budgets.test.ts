@@ -159,7 +159,10 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// Subagents: reading and listing them loads from dist/pages.js and dist/onDemand.js; what stays here (the CLI's
 	// record of approved files, dropped with a removed worktree, the check for an agents folder, and the @ menu's
 	// rows and strings) added about 2 KB where 0.8 KB was left: the budget went up by 2 KB for it.
-	'dist/extension.js': 998_000,
+	// The search popup's chats and agents: the search loads from dist/onDemand.js; what stays here (the two commands,
+	// what the search asks of the pane, and the chat told which message to show) added about 0.9 KB where 0.1 KB was left: the budget
+	// went up by 1 KB for it.
+	'dist/extension.js': 999_000,
 	// The agent's connection with the ACP SDK and zod (English messages only), and the benchmark's own ACP client,
 	// about 254 KB (src/connection.ts), loaded when the first agent process starts, seconds after activation.
 	// ACP SDK 2.7.0 took it to about 154 KB.
@@ -229,7 +232,9 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// Subagents for the chat's @ menu and a message that names one (subagents.ts), loaded where there is an agents
 	// folder, and the names the tool policy may allow (the CLI's tool names, kept out of the startup bundle), added
 	// about 5.3 KB where 1.1 KB was left: the budget went up by 5 KB for it.
-	'dist/onDemand.js': 241_000,
+	// The search popup's rows (chatSearch.ts, searchEverything.ts and universalSearch.ts) added about 4.2 KB where 0.9 KB was left: the budget
+	// went up by 4 KB for it.
+	'dist/onDemand.js': 245_000,
 	// An agent's finished work, about 72 KB, loaded the first time it is previewed, taken, merged or checked
 	// (src/agentWork.ts): agentTries.ts, agentMerge.ts and agentVerify.ts with worktreeApply.ts, tryState.ts, verifyRun.ts
 	// and its own copies of the git helpers they share with dist/onDemand.js, about 15 KB. It moved out of

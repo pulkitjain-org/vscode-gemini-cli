@@ -11,7 +11,7 @@ GeminiCode has two layouts. Switch between them with the **Agents | Editor** swi
 - **Agents layout**, the default, is for working with agents: your agents on the left and the chat in the middle. The agent's changes open on the right when the agent in front starts changing files; the window opens with them closed, and if you close them during a turn they stay closed until the next turn changes something. Opening Explorer, Search or any other view switches to the Editor layout with that view open.
 - **Editor layout** is the classic VS Code layout, with Explorer, Search and Source Control, for hands-on coding. The agent's changes sit below the Agents pane.
 
-In the Agents layout the top of the window is a single row: the Home button, the layout switch, your open tabs (agents, Home, files and browser pages) in one capsule, then a globe for the browser, a magnifier for Quick Open, and the layout buttons. Each layout remembers which panels you had open.
+In the Agents layout the top of the window is a single row: the Home button, the layout switch, your open tabs (agents, Home, files and browser pages) in one capsule, then a globe for the browser, a magnifier for [search](#search), and the layout buttons. Each layout remembers which panels you had open.
 
 ## Home
 
@@ -77,6 +77,18 @@ Hovering over a row shows buttons for **Open Changes**, **Fork Agent**, **Previe
 - In a window with several folders, each agent keeps to the folder it works in, and **@** in its composer offers only that folder's files. Turn on `gemini.agents.allWorkspaceFolders` to let every agent use all of them.
 
 A new agent starts on your task as soon as you press Return, because GeminiCode keeps a session open and ready.
+
+## Search
+
+The magnifier at the top right of the window, in the Agents layout, opens one search over three things: your agents by name, what was said in their chats, and the files of the folders open in the window. Type a phrase and the results are listed by kind.
+
+- **Agents** are found by their title, in any folder, archived ones included. Choosing one opens its chat.
+- **Chats** are the messages that have the phrase, from every agent in the pane, also the ones you have not opened in this window. It reads what you wrote and what the agent answered, not the agent's thoughts or its tools' output. A message with the whole phrase comes first, ignoring capitals and extra spaces; after those come messages that have every word of it somewhere. Choosing one opens that chat at the message: it is outlined and the words you searched for are marked in it, until you click in the chat or press <kbd>esc</kbd>. A message among a turn's folded steps opens the fold. A message that an agent and its fork share is listed once.
+- **Files** are found by name or path, as in the chat's `@` menu. Choosing one opens it in the editor.
+
+Each kind shows its first few results. The chips under the box (**All**, **Chats**, **Agents**, **Files**, each with its count) show one kind alone, as does the **more** row at the end of a kind; <kbd>tab</kbd> goes through them. The arrow keys move, <kbd>return</kbd> opens, and <kbd>esc</kbd> or a click outside closes the search. Type `>` and a command's name, then <kbd>return</kbd>, to continue in the Command Palette. Quick Open and the Command Palette keep their own shortcuts.
+
+The chats searched are the ones GeminiCode has saved, so a removed agent's chat is not among them, and a very long chat is searched from where its saved part starts (its last 300 items). Sessions you ran with `gemini` in a terminal are not searched until you [pick one up](#pick-up-a-gemini-cli-session).
 
 ## Files beside each agent
 

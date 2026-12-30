@@ -82,6 +82,14 @@ export class VirtualBlocks {
 		return this.slots.has(from);
 	}
 
+	/** Draws the block `slot` stands for now, rather than when it nears the view. */
+	drawSlot(slot: HTMLElement): void {
+		const from = this.blockOf.get(slot);
+		if (from !== undefined && this.slots.get(from) === slot) {
+			this.draw(from, slot);
+		}
+	}
+
 	/** Blocks drawn until now, no longer among the latest: taken out once they are far from the view. */
 	release(froms: readonly number[]): void {
 		for (const from of froms) {

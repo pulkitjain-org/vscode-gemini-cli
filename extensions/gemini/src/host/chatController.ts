@@ -110,6 +110,8 @@ export class ChatController implements vscode.Disposable {
 	private restoring: Promise<void> | undefined;
 	/** Whether the view's script has said it is ready since the view was attached. */
 	private viewReady = false;
+	/** The message the search popup opened the chat at, until the view has been told. */
+	private pendingReveal: Extract<ToWebview, { readonly type: 'reveal' }> | undefined;
 	/** Whether the attached view has a fork card's strings (`postCardStrings`). */
 	private cardStringsSent = false;
 	/** Opens a session waiting for the chat to show, if the view does not say it is shown. */
@@ -408,6 +410,21 @@ export class ChatController implements vscode.Disposable {
 		webview.options = { enableScripts: true, localResourceRoots: [mediaUri] };
 		webview.html = chatHtml(webview, mediaUri, !!this.options.project, this.forks.cardChoice);
 		this.webviewListener = webview.onDidReceiveMessage((message: FromWebview) => this.onMessage(message));
+	}
+
+	/** Scrolls the chat to a message and marks it, once the view shows the conversation. */
+	revealItem(itemId: string, fingerprint: string, terms: readonly string[]): void {
+		this.pendingReveal = { type: 'reveal', itemId, fingerprint, terms };
+		if (this.viewReady) {
+			this.postReveal();
+		}
+	}
+
+	private postReveal(): void {
+		if (this.pendingReveal) {
+			this.post(this.pendingReveal);
+			this.pendingReveal = undefined;
+		}
 	}
 
 	/** The chat's tab came to the front: puts the cursor in the message box, so the user can type at once. */
@@ -793,6 +810,7 @@ export class ChatController implements vscode.Disposable {
 		this.post({ type: 'sendWith', cmdEnter: sendsWithCmdEnter() });
 		this.runs.postView();
 		this.postReset();
+		this.postReveal();
 		// In case the view never says it is shown, such as one hidden as it loads.
 		clearTimeout(this.openTimer);
 		this.openTimer = setTimeout(() => this.service.open?.(), openFallbackMs);

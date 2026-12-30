@@ -52,6 +52,7 @@ import { ILifecycleService, LifecyclePhase } from '../../../services/lifecycle/c
 import { IPaneCompositePartService } from '../../../services/panecomposite/browser/panecomposite.js';
 import { TitleBarLeadingActionsGroup } from '../../../browser/parts/titlebar/titlebarActions.js';
 import { GeminiTitleTabs } from './geminiTitleTabs.js';
+import { geminiSearchCommandId } from './geminiSearch.js';
 import { holdsAgents } from './geminiAgentGroups.js';
 import { setGeminiTabRowPolicy } from '../../../browser/parts/editor/geminiTabRows.js';
 import { GeminiMode as Mode, initialGeminiMode, isUsersViewOpen } from '../common/geminiModeState.js';
@@ -467,10 +468,10 @@ class TitleTabsAction extends Action2 {
 	run(): void { }
 }
 
-// Agents mode has no Command Center; this button on the right of the title bar opens the same Quick Open.
-// It runs Quick Open's own command, so its tooltip shows Quick Open's shortcut.
+// Agents mode has no Command Center; this button on the right of the title bar opens the search popup
+// (geminiSearch.ts): agents, what their chats say and files in one box, and `>` there for commands.
 MenuRegistry.appendMenuItem(MenuId.TitleBar, {
-	command: { id: 'workbench.action.quickOpen', title: localize2('gemini.mode.search', "Search Files and Commands"), icon: Codicon.search },
+	command: { id: geminiSearchCommandId, title: localize2('gemini.mode.search', "Search Agents, Chats and Files"), icon: Codicon.search },
 	group: TitleBarLeadingActionsGroup,
 	order: 1,
 	when: GeminiModeContext.isEqualTo('agents'),
