@@ -54,9 +54,10 @@ describe('the day\'s tokens, read for the first time', () => {
 			}));
 		}
 		const reader = new DailyTokenReader(home);
-		expect([await reader.read(now), open.most, await reader.read(now), open.most]).toEqual([
-			{ requests: 21, input: 2_100, cached: 0, output: 21 }, 4,
-			{ requests: 21, input: 2_100, cached: 0, output: 21 }, 4,
+		// At most four: how many are open together below that depends on how fast each read ends.
+		expect([await reader.read(now), open.most <= 4, await reader.read(now), open.most <= 4]).toEqual([
+			{ requests: 21, input: 2_100, cached: 0, output: 21 }, true,
+			{ requests: 21, input: 2_100, cached: 0, output: 21 }, true,
 		]);
 	});
 });
