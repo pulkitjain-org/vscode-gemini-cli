@@ -8,7 +8,7 @@ import type { PageTab } from './pagePanel';
 
 /**
  * Agent Setup is one page with four tabs, each a page of its own on the
- * shared shell: Loads (what every agent loads), Index & Docs, Connections
+ * shared shell: General (every setting, and what every agent loads), Index & Docs, Connections
  * and Storage & Audit. A tab's click runs the page's command and the page
  * clicked from closes, so the editor keeps one tab.
  */
@@ -23,7 +23,7 @@ const commands: Readonly<Record<AgentSetupTab, string>> = {
 
 function labels(): Readonly<Record<AgentSetupTab, string>> {
 	return {
-		loads: vscode.l10n.t("Loads"),
+		loads: vscode.l10n.t("General"),
 		index: vscode.l10n.t("Index & Docs"),
 		connections: vscode.l10n.t("Connections"),
 		audit: vscode.l10n.t("Storage & Audit"),
@@ -40,7 +40,7 @@ export function agentSetupTabsLabel(): string {
 	return vscode.l10n.t("Settings");
 }
 
-/** The editor tab's title: "Settings: Loads". */
+/** The editor tab's title: "Settings: General". */
 export function agentSetupTitle(tab: AgentSetupTab): string {
 	return vscode.l10n.t("Settings: {0}", labels()[tab]);
 }

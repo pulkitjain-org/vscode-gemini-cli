@@ -16,6 +16,7 @@ interface Property {
 	readonly enumItemLabels?: readonly string[];
 	readonly markdownDescription?: string;
 	readonly deprecationMessage?: string;
+	readonly tags?: readonly string[];
 }
 
 interface Section {
@@ -59,7 +60,7 @@ const intro = [
 const whenApplies = [
 	'## When a change applies',
 	'',
-	'When a description ends in "Changing this restarts the agent", the agent restarts once no turn is running, or at once when the change takes a permission away or changes `gemini.mcp.allowedServers`. Open agents resume their sessions. "Applies to agents started afterwards" means running agents keep what they had. Every other change applies at once.',
+	'A change to a setting marked *restarts the agent* restarts it once no turn is running, or at once when the change takes a permission away or changes `gemini.mcp.allowedServers`. Open agents resume their sessions. "Applies to agents started afterwards" means running agents keep what they had. Every other change applies at once.',
 	'',
 ];
 
@@ -117,7 +118,9 @@ export function renderSettingsDoc(input: SettingsDocInput): string {
 			const choices = property.enum && property.enumItemLabels ? ` Choices: ${property.enum.map((value, i) => `${localized(property.enumItemLabels![i], input.strings)} (\`${value}\`)`).join(', ')}.` : '';
 			const text = `${localized(property.markdownDescription, input.strings)}${choices}${extra ? ` ${extra}` : ''}`;
 			const scope = (property as { readonly scope?: string }).scope === 'machine' ? ' *(machine)*' : '';
-			lines.push(`| \`${key}\`${scope} | ${describeDefault(property, input.strings)} | ${cell(text)} |`);
+			// The editor shows the tag as a badge; the guide says it beside the name.
+			const restarts = property.tags?.includes('restartsAgent') ? ' *(restarts the agent)*' : '';
+			lines.push(`| \`${key}\`${scope}${restarts} | ${describeDefault(property, input.strings)} | ${cell(text)} |`);
 		}
 		lines.push('');
 	}

@@ -2,15 +2,15 @@
 
 **Settings** is one page for everything you can set. It lists every GeminiCode setting, each with a switch, a picker or a field, and below them what every agent loads when it starts. Open it with **Gemini: Settings**, from Home's gear menu (**Customize**), the **Gemini** status bar item's menu, or the Agents pane's **...** menu. Opening the page never starts the Gemini CLI.
 
-Settings is the first of four pages that share a row of tabs at the top: **Loads** (this page), **Index & Docs** ([Workspace index and docs](agents.md#workspace-index-and-docs)), **Connections** ([Team tools](team-tools.md)) and **Storage & Audit**, which shows how much space GeminiCode's data takes, cleans up what is no longer needed, and holds the [audit log](team-tools.md#audit-log). Clicking a tab opens that page in place of the one you were on, so the editor keeps one tab for them, titled such as "Settings: Connections".
+Settings is the first of four pages that share a row of tabs at the top: **General** (this page), **Index & Docs** ([Workspace index and docs](agents.md#workspace-index-and-docs)), **Connections** ([Team tools](team-tools.md)) and **Storage & Audit**, which shows how much space GeminiCode's data takes, cleans up what is no longer needed, and holds the [audit log](team-tools.md#audit-log). Clicking a tab opens that page in place of the one you were on, so the editor keeps one tab for them, titled such as "Settings: Connections".
 
-On the Settings page, a side index jumps to each section: Account and CLI, Agents, Chat, Browser, Workspace Index and Docs, Team Tools, Safety and Limits, Developer, then Loads. Below those, it links to the other three pages too. Search the page to find a setting; advanced and deprecated settings show only in search results. The full list, with defaults, is in [Settings](settings.md).
+On the Settings page, a side index jumps to each section: Account, Agents, Permissions and safety, Chat, Notifications and window, Browser, Index and docs, Team tools, Gemini CLI, What agents load, Storage and Developer. Below those, it links to the other three pages too. Search covers every section; each section keeps its advanced settings behind a **Show Advanced Settings** line, and deprecated settings show only in search results. A setting's menu (**...**) has **Copy Setting ID** and, once you changed it, **Reset to Default**. The full list, with defaults, is in [Settings](settings.md).
 
-**Loads** shows what every agent loads when it starts: MCP servers, skills, hooks and extensions, each with a switch, and memory and rules. It also holds your trusted folders and a few of the Gemini CLI's own settings. All of these are shared with the `gemini` command in your terminal.
+**What agents load** shows what every agent loads when it starts: MCP servers, skills, hooks and extensions, each with a switch, and memory and rules. Your trusted folders are under **Permissions and safety**, and a few of the Gemini CLI's own settings under **Gemini CLI**. All of these are shared with the `gemini` command in your terminal.
 
 ![Settings with the context per model call, MCP servers, skills each with a switch, hooks, extensions and memory](../../site/media/docs/project-helpers-dark.webp)
 
-Changes under Loads apply to agents started afterwards; **Restart Agent** at the top of the page applies them to running agents.
+Changes under What agents load apply to agents started afterwards; **Restart Agent**, in the menu at the top of the page, applies them to running agents, and asks first while agents are working.
 
 ## Context per model call
 

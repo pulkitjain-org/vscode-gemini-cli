@@ -12,7 +12,7 @@ import type { ChangeTotals } from '../acp/agentChanges';
 import type { Attachment } from '../acp/attachments';
 import type { JiraCommentVisibility } from '../acp/jira';
 import type { AdfDocument } from '../acp/jiraAdf';
-import type { SettingControl, SettingTarget } from '../acp/settingsModel';
+import type { SettingChoice, SettingControl, SettingField, SettingTarget } from '../acp/settingsModel';
 import type { ChangesTeamView, FromChangesTeam } from './teamFlowProtocol';
 
 /** Where an agent is at, for the title bar, Agent Home and the Changes panel. */
@@ -364,11 +364,8 @@ export interface McpServerView {
 
 /** A Gemini CLI setting the page offers, from the user's own settings.json. */
 export interface PreferencesView {
-	/** `general.defaultApprovalMode`, and its choices with the CLI's names. */
+	/** `general.defaultApprovalMode`, which the page shows in the one "Approval mode for new agents" control: what "Follow the Gemini CLI" follows. */
 	readonly defaultApprovalMode: string;
-	readonly defaultApprovalModeChoices: readonly { readonly value: string; readonly label: string }[];
-	/** The name of the mode `gemini.agents.defaultMode` sets, when it is set: it wins over the CLI's. */
-	readonly ownDefaultMode?: string;
 	readonly permanentApproval: boolean;
 	readonly planRouting: boolean;
 	readonly usageStatistics: boolean;
@@ -380,6 +377,8 @@ export interface PreferencesView {
 	readonly tuning: readonly { readonly key: CliTuningKey; readonly label: string; readonly hint: string; readonly current: string; readonly choices: readonly { readonly value: string; readonly label: string }[] }[];
 	/** The settings file, shown as `~/...`. */
 	readonly display: string;
+	/** The preferences that differ from the CLI's own defaults, by key: those offer Reset. */
+	readonly changed: readonly string[];
 }
 
 export interface RulesFileView {
@@ -537,7 +536,10 @@ export interface SettingRowView {
 	/** What `get` returns: a policy's value when one applies, else the settings files'. */
 	readonly value: unknown;
 	readonly default: unknown;
-	readonly choices?: readonly { readonly value: unknown; readonly label: string; readonly help?: string }[];
+	/** A picker's choices, with the value in effect among them; one with `ask` is answered by `askSetting`, not `setSetting`. */
+	readonly choices?: readonly SettingChoice[];
+	/** An object setting's properties, each with a control of its own (`fields`). */
+	readonly fields?: readonly SettingField[];
 	readonly minimum?: number;
 	readonly maximum?: number;
 	/** Where a change goes: the user's settings, or the workspace's for a resource-scoped setting while a folder is open. */
@@ -545,6 +547,8 @@ export interface SettingRowView {
 	/** The value differs from the default, so Reset shows. */
 	readonly modified: boolean;
 	readonly advanced: boolean;
+	/** Changing it restarts the agent: the row carries a badge. */
+	readonly restarts?: true;
 	readonly deprecated?: string;
 }
 
@@ -553,6 +557,12 @@ export interface SettingSectionView {
 	readonly id: string;
 	readonly title: string;
 	readonly settings: readonly SettingRowView[];
+	/** It comes after the sections the page builds itself (Gemini CLI, What agents load), not before them. */
+	readonly below?: true;
+	/** Trusted Folders shows in this section, under its settings. */
+	readonly trust?: true;
+	/** Links under the section's settings: `appearance` opens the Appearance page, any other id is one of the other Settings tabs. */
+	readonly links?: readonly { readonly id: string; readonly label: string }[];
 }
 
 export interface SettingsPageView {
@@ -572,7 +582,10 @@ export interface SettingsPageView {
 	readonly trust: TrustView;
 }
 
-export type ToSettingsPage = { readonly type: 'view'; readonly view: SettingsPageView };
+export type ToSettingsPage =
+	| { readonly type: 'view'; readonly view: SettingsPageView }
+	/** Scrolls to a section, or to a setting's row and marks it, as a link into the page asked (`revealTarget` in settingsModel.ts). */
+	| { readonly type: 'reveal'; readonly section: string; readonly key?: string };
 
 export type FromSettingsPage =
 	| { readonly type: 'ready' | 'restart' | 'addServer' | 'connections' | 'newSkill' | 'newSubagent' | 'addHook' | 'installExtension' | 'addMemory' | 'refreshMemory' | 'measureContext' }
@@ -587,8 +600,10 @@ export type FromSettingsPage =
 	/** Sign in to a remote MCP server, through the CLI's /mcp auth in a terminal. */
 	| { readonly type: 'signIn'; readonly name: string }
 	| { readonly type: 'setPreference'; readonly key: 'permanentApproval' | 'planRouting' | 'usageStatistics'; readonly value: boolean }
-	| { readonly type: 'setPreference'; readonly key: 'keepChats' | 'defaultApprovalMode'; readonly value: string }
+	| { readonly type: 'setPreference'; readonly key: 'keepChats'; readonly value: string }
 	| { readonly type: 'setPreference'; readonly key: CliTuningKey; readonly value: number }
+	/** Puts a Gemini CLI setting back to the CLI's own default. */
+	| { readonly type: 'resetPreference'; readonly key: string }
 	| { readonly type: 'extension'; readonly action: 'enable' | 'disable' | 'update' | 'uninstall'; readonly name: string }
 	| { readonly type: 'openFile'; readonly path: string; readonly server?: string; readonly needle?: string }
 	| { readonly type: 'createRules'; readonly path: string }
@@ -599,5 +614,11 @@ export type FromSettingsPage =
 	| { readonly type: 'setSetting'; readonly key: string; readonly value: unknown }
 	/** Clears a setting in the user's and the workspace's settings, so the default applies again. */
 	| { readonly type: 'resetSetting'; readonly key: string }
+	/** A picker's choice that asks: the host asks for the value to type and saves it; `field` names the property of an object setting. */
+	| { readonly type: 'askSetting'; readonly key: string; readonly field?: string }
+	/** Copy Setting ID in a row's menu. */
+	| { readonly type: 'copySettingId'; readonly key: string }
+	/** The Appearance link under a section. */
+	| { readonly type: 'appearance' }
 	/** One of the other Agent Setup pages, from the side index; the page shell answers it (PagePanel's `openTab`). */
 	| { readonly type: 'openTab'; readonly tab: string };

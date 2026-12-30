@@ -6,11 +6,14 @@
 // @vitest-environment happy-dom
 
 // The Settings page (webview-src/settings.ts): every contributed section in
-// the side index and on the page, the search, Reset, the messages a control
-// sends, and rows patched in place.
+// the side index and on the page with the page's own among them, the search
+// over both, the rows' menus, the messages a control sends, and rows patched
+// in place.
 
+import { readFileSync } from 'node:fs';
+import * as path from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import type { HTMLButtonElement, HTMLElement, HTMLInputElement } from 'happy-dom';
+import type { Element, HTMLButtonElement, HTMLElement, HTMLInputElement } from 'happy-dom';
 import type { SettingRowView, SettingSectionView, SettingsPageView } from '../../src/host/panelProtocol';
 import type { SettingsPageStrings } from '../../src/host/panelStrings';
 import { hostExport, page, posted, sendToPage, startScript } from './pages';
@@ -20,26 +23,29 @@ function row(key: string, more: Partial<SettingRowView> = {}): SettingRowView {
 }
 
 const sections: SettingSectionView[] = [
-	{ id: 'account', title: 'Account and CLI', settings: [row('gemini.cliPath', { control: 'text', value: '', default: '', help: 'Where the `gemini` command is.' })] },
+	{ id: 'account', title: 'Account', settings: [row('gemini.cliPath', { control: 'text', value: '', default: '', help: 'Where the `gemini` command is.', label: 'Gemini CLI path', restarts: true })] },
 	{ id: 'agents', title: 'Agents', settings: [row('gemini.agents.ownBranch'), row('gemini.projects.maxRunningThreads', { control: 'number', value: 3, default: 3, minimum: 1, maximum: 8, advanced: true })] },
+	{ id: 'safety', title: 'Permissions and safety', trust: true, settings: [row('gemini.approval.allowYolo', { value: false, default: false }), row('gemini.mcp.allowedServers', { control: 'list', value: ['github'], default: [], modified: true })] },
 	{ id: 'chat', title: 'Chat', settings: [row('gemini.chat.sendWith', { control: 'picker', value: 'enter', default: 'enter', choices: [{ value: 'enter', label: 'Enter', help: 'Enter sends.' }, { value: 'ctrlEnter', label: 'Ctrl+Enter' }] })] },
+	{ id: 'notifications', title: 'Notifications and window', links: [{ id: 'appearance', label: 'Appearance' }], settings: [row('gemini.keepAwake', { value: true, default: true })] },
 	{ id: 'browser', title: 'Browser', settings: [row('gemini.browser.enabled', { value: true, default: true })] },
-	{ id: 'index', title: 'Workspace Index and Docs', settings: [row('gemini.index.include', { control: 'list', value: ['src/**'], default: [], target: 'workspace', modified: true })] },
-	{ id: 'team', title: 'Team Tools', settings: [row('gemini.team.runTeamServers', { value: true, default: true })] },
-	{ id: 'safety', title: 'Safety and Limits', settings: [row('gemini.approval.allowYolo', { value: false, default: false }), row('gemini.mcp.allowedServers', { control: 'list', value: ['github'], default: [], modified: true })] },
-	{ id: 'developer', title: 'Developer', settings: [row('gemini.developer.showTools', { value: true, default: false, modified: true }), row('gemini.old', { deprecated: 'Use gemini.developer.showTools.' })] },
+	{ id: 'index', title: 'Index and docs', settings: [row('gemini.index.include', { control: 'list', value: ['src/**'], default: [], target: 'workspace', modified: true })] },
+	{ id: 'team', title: 'Team tools', settings: [row('gemini.team.runTeamServers', { value: true, default: true })] },
+	{ id: 'storage', title: 'Storage', below: true, links: [{ id: 'audit', label: 'Storage & Audit' }], settings: [row('gemini.audit.keepDays', { control: 'picker', value: 90, default: 90, choices: [{ value: 7, label: '7 days' }, { value: 90, label: '90 days' }] })] },
+	{ id: 'developer', title: 'Developer', below: true, settings: [row('gemini.developer.showTools', { value: true, default: false, modified: true }), row('gemini.old', { deprecated: 'Use gemini.developer.showTools.' })] },
 ];
 
 function view(settings: readonly SettingSectionView[] = sections): SettingsPageView {
 	return {
 		settings,
-		servers: [], skills: [], subagents: [], hooks: [], rules: [],
+		servers: [{ name: 'jira', scope: 'Personal', transport: 'stdio', target: 'npx jira-mcp', file: '/home/.gemini/settings.json', enabled: true }, { name: 'gitlab', scope: 'Personal', transport: 'http', target: 'https://gitlab.example.com/mcp', file: '/home/.gemini/settings.json', enabled: true }],
+		skills: [], subagents: [], hooks: [], rules: [],
 		extensions: { state: 'unavailable', message: 'Not running.' },
 		memory: { state: 'unavailable', message: 'Not running.' },
-		preferences: { defaultApprovalMode: 'default', defaultApprovalModeChoices: [{ value: 'default', label: 'Default' }], permanentApproval: true, planRouting: true, usageStatistics: false, keepChats: '30d', keepChatsChoices: [{ value: '30d', label: '30 days' }], tuning: [{ key: 'requestTimeoutMs', label: 'Wait for the model to start answering', hint: 'How long the Gemini CLI waits.', current: '60000', choices: [{ value: '60000', label: '60 s (the CLI\'s default)' }, { value: '180000', label: '180 s' }] }], display: '~/.gemini/settings.json' },
+		preferences: { defaultApprovalMode: 'default', permanentApproval: true, planRouting: true, usageStatistics: false, keepChats: '30d', keepChatsChoices: [{ value: '30d', label: '30 days' }], tuning: [{ key: 'requestTimeoutMs', label: 'Wait for the model to start answering', hint: 'How long the Gemini CLI waits.', current: '60000', choices: [{ value: '60000', label: '60 s (the CLI\'s default)' }, { value: '180000', label: '180 s' }] }], display: '~/.gemini/settings.json', changed: ['usageStatistics'] },
 		contextCost: { state: 'none', folder: 'shop', folderPath: '/code/shop', readings: [], tips: [], note: 'Measuring costs model calls.' },
 		developer: false,
-		trust: { state: 'off', message: 'Folder trust is off.' },
+		trust: { state: 'ready', rows: [{ folder: '~/code/shop', status: 'Trusted', tone: 'ok', rule: '/home/code/shop' }] },
 	};
 }
 
@@ -61,6 +67,17 @@ beforeAll(async () => {
 const main = () => page.document.getElementById('page') as HTMLElement;
 const visibleRows = () => [...main().querySelectorAll('.row.setting')].filter(node => !(node as HTMLElement).hidden && !(node.closest('section') as HTMLElement).hidden).map(node => (node as HTMLElement).dataset.key);
 const search = () => main().querySelector('.settings-search') as HTMLInputElement;
+const type = (text: string) => {
+	search().value = text;
+	search().dispatchEvent(new page.Event('input'));
+};
+const shown = (selector: string) => [...main().querySelectorAll(selector)].filter(node => !(node as HTMLElement).hidden && !(node.closest('[hidden]'))).map(node => node.textContent);
+/** Opens the menu behind a row's or the header's "..." button and returns its rows' names. */
+const menuOf = (more: Element) => {
+	(more as HTMLButtonElement).click();
+	return [...page.document.querySelectorAll('.settings-more-menu .menu-row')] as HTMLElement[];
+};
+const rowOf = (key: string) => main().querySelector(`.row.setting[data-key="${key}"]`)!;
 
 describe('the Settings page', () => {
 	it('draws the lists under what agents load again only when something in them changed, not for a changed setting', () => {
@@ -73,44 +90,50 @@ describe('the Settings page', () => {
 		expect({ kept: afterSetting === first, redrawn: afterLists !== first }).toEqual({ kept: true, redrawn: true });
 	});
 
-	it('lists every section in the side index and on the page, then Loads and the other Agent Setup pages', () => {
+	it('lists the sections in the page\'s order, in the side index and on the page: the Gemini CLI and what agents load between Team tools and Storage', () => {
 		const links = [...main().querySelectorAll('.settings-index .index-link')].map(link => ({ text: link.textContent, section: (link as HTMLElement).dataset.section, tab: (link as HTMLElement).dataset.tab }));
 		expect({
 			links,
-			headings: [...main().querySelectorAll('.settings-sections h2')].map(h => h.textContent),
-			loads: [...main().querySelectorAll('.settings-loads h2')].map(h => h.textContent).slice(0, 3),
+			headings: [...main().querySelectorAll('.settings-sections > section > .section-header h2, .settings-cli h2, .settings-loads-header h2')].map(h => h.textContent),
+			loads: [...main().querySelectorAll('.settings-loads h2')].map(h => h.textContent),
+			trustIn: main().querySelector('.trust-section')?.closest('section[id]')?.id,
 			title: main().querySelector('h1')?.textContent,
 		}).toEqual({
 			links: [
-				...sections.map(section => ({ text: section.title, section: section.id, tab: undefined })),
-				{ text: 'Loads', section: 'loads', tab: undefined },
+				...sections.slice(0, 8).map(section => ({ text: section.title, section: section.id, tab: undefined })),
+				{ text: 'Gemini CLI', section: 'cli', tab: undefined },
+				{ text: 'What agents load', section: 'loads', tab: undefined },
+				...sections.slice(8).map(section => ({ text: section.title, section: section.id, tab: undefined })),
 				{ text: 'Index & Docs', section: undefined, tab: 'index' },
 				{ text: 'Connections', section: undefined, tab: 'connections' },
 				{ text: 'Storage & Audit', section: undefined, tab: 'audit' },
 			],
-			headings: sections.map(section => section.title),
-			loads: ['Loads', 'Context per model call', 'MCP servers'],
+			headings: [...sections.slice(0, 8).map(section => section.title), 'Gemini CLI', 'What agents load', 'Storage', 'Developer'],
+			loads: ['What agents load', 'Rules', 'Memory', 'Skills', 'Subagents', 'MCP servers', 'Hooks', 'Extensions', 'Context per model call'],
+			trustIn: 'section-safety',
 			title: strings.title,
 		});
 	});
 
-	it('shows each setting with its key, help with code, and the control its kind calls for; advanced and deprecated ones wait for a search', () => {
-		const cliPath = main().querySelector('.row.setting[data-key="gemini.cliPath"]')!;
+	it('shows each setting with its written name and no key, a badge when it restarts the agent, help with code, and the control its kind calls for', () => {
+		const cliPath = rowOf('gemini.cliPath');
 		expect({
 			visible: visibleRows(),
 			name: cliPath.querySelector('.name')?.textContent,
-			key: cliPath.querySelector('.tag.mono')?.textContent,
+			tags: [...cliPath.querySelectorAll('.tag')].map(tag => tag.textContent),
+			keyShown: main().querySelector('.settings-sections')!.textContent!.includes('gemini.cliPath'),
 			help: [...cliPath.querySelectorAll('.setting-help > *')].map(node => `${node.tagName.toLowerCase()}:${node.textContent}`),
 			controls: ['gemini.cliPath', 'gemini.agents.ownBranch', 'gemini.projects.maxRunningThreads', 'gemini.chat.sendWith', 'gemini.index.include'].map(key => {
-				const node = main().querySelector(`.row.setting[data-key="${key}"]`)!;
+				const node = rowOf(key);
 				return node.querySelector('.switch') ? 'switch' : node.querySelector('select') ? 'select' : node.querySelector('.setting-list') ? 'list' : (node.querySelector('input') as HTMLInputElement).type;
 			}),
 			entries: [...main().querySelectorAll('.row.setting[data-key="gemini.index.include"] .entry input')].map(input => (input as HTMLInputElement).value),
-			workspaceNote: main().querySelector('.row.setting[data-key="gemini.index.include"] .row-note')?.textContent,
+			workspaceNote: rowOf('gemini.index.include').querySelector('.row-note')?.textContent,
 		}).toEqual({
-			visible: ['gemini.cliPath', 'gemini.agents.ownBranch', 'gemini.chat.sendWith', 'gemini.browser.enabled', 'gemini.index.include', 'gemini.team.runTeamServers', 'gemini.approval.allowYolo', 'gemini.mcp.allowedServers', 'gemini.developer.showTools'],
-			name: 'cliPath',
-			key: 'gemini.cliPath',
+			visible: ['gemini.cliPath', 'gemini.agents.ownBranch', 'gemini.approval.allowYolo', 'gemini.mcp.allowedServers', 'gemini.chat.sendWith', 'gemini.keepAwake', 'gemini.browser.enabled', 'gemini.index.include', 'gemini.team.runTeamServers', 'gemini.audit.keepDays', 'gemini.developer.showTools'],
+			name: 'Gemini CLI path',
+			tags: [strings.restartsAgent],
+			keyShown: false,
 			help: ['span:Where the ', 'code:gemini', 'span: command is.'],
 			controls: ['text', 'switch', 'number', 'select', 'list'],
 			entries: ['src/**'],
@@ -118,59 +141,202 @@ describe('the Settings page', () => {
 		});
 	});
 
-	it('filters by search, hiding Loads and showing advanced and deprecated settings that match', () => {
-		search().value = 'threads';
-		search().dispatchEvent(new page.Event('input'));
-		const matched = { rows: visibleRows(), loadsHidden: (main().querySelector('.settings-loads') as HTMLElement).hidden, links: [...main().querySelectorAll('.settings-index .index-link')].filter(link => !(link as HTMLElement).hidden).map(link => link.textContent) };
-		search().value = 'old';
-		search().dispatchEvent(new page.Event('input'));
-		const deprecated = visibleRows();
-		search().value = 'nothing like this';
-		search().dispatchEvent(new page.Event('input'));
-		const none = { rows: visibleRows(), message: (main().querySelector('.settings-no-matches') as HTMLElement).hidden ? undefined : main().querySelector('.settings-no-matches')?.textContent };
-		search().value = '';
-		search().dispatchEvent(new page.Event('input'));
-		expect({ matched, deprecated, none, back: visibleRows().length, loadsBack: (main().querySelector('.settings-loads') as HTMLElement).hidden }).toEqual({
-			matched: { rows: ['gemini.projects.maxRunningThreads'], loadsHidden: true, links: ['Agents'] },
+	it('searches the settings by key and words, and the page\'s own sections by title, hint and rows', () => {
+		const state = () => ({ rows: visibleRows(), own: shown('.own-section h2'), ownRows: shown('.own-section .rows > .row .name, .own-section .trust-folder'), links: shown('.settings-index .index-link'), message: shown('.settings-no-matches')[0] });
+		type('threads');
+		const advanced = state();
+		type('gemini.old');
+		const deprecated = state().rows;
+		type('mcp');
+		const mcp = state();
+		type('mcp gitlab');
+		const oneServer = state().ownRows;
+		type('trust');
+		const trust = state();
+		type('usage statistics');
+		const cli = state();
+		type('nothing like this');
+		const none = state();
+		type('');
+		expect({ advanced, deprecated, mcp, oneServer, trust, cli, none, back: visibleRows().length, ownBack: shown('.own-section h2').length }).toEqual({
+			advanced: { rows: ['gemini.projects.maxRunningThreads'], own: [], ownRows: [], links: ['Agents'], message: undefined },
 			deprecated: ['gemini.old'],
-			none: { rows: [], message: 'No settings match "nothing like this".' },
-			back: 9,
-			loadsBack: false,
+			mcp: { rows: ['gemini.mcp.allowedServers'], own: ['Trusted Folders', 'MCP servers', 'Extensions'], ownRows: ['~/code/shop', 'jira', 'gitlab'], links: ['Permissions and safety', 'What agents load'], message: undefined },
+			oneServer: ['gitlab'],
+			trust: { rows: [], own: ['Trusted Folders', 'Gemini CLI', 'MCP servers', 'Hooks'], ownRows: ['~/code/shop', strings.permanentApproval, 'jira', 'gitlab'], links: ['Permissions and safety', 'Gemini CLI', 'What agents load'], message: undefined },
+			cli: { rows: [], own: ['Gemini CLI'], ownRows: [strings.usageStatistics], links: ['Gemini CLI'], message: undefined },
+			none: { rows: [], own: [], ownRows: [], links: [], message: 'No settings match "nothing like this".' },
+			back: 11,
+			ownBack: 10,
 		});
 	});
 
-	it('shows Reset only on a changed setting', () => {
-		const reset = (key: string) => (main().querySelector(`.row.setting[data-key="${key}"] .reset`) as HTMLElement).hidden;
-		expect({
-			yoloNoteHidden: (main().querySelector('.row.setting[data-key="gemini.approval.allowYolo"] .row-note') as HTMLElement).hidden,
-			yolo: reset('gemini.approval.allowYolo'),
-			servers: reset('gemini.mcp.allowedServers'),
-			showTools: reset('gemini.developer.showTools'),
-		}).toEqual({ yoloNoteHidden: true, yolo: true, servers: false, showTools: false });
+	it('shows a section\'s advanced settings from its Show advanced line, and hides them again', () => {
+		const line = main().querySelector('#section-agents .show-advanced') as HTMLButtonElement;
+		const before = { text: line.textContent, others: shown('.show-advanced').length, threads: (rowOf('gemini.projects.maxRunningThreads') as HTMLElement).hidden };
+		line.click();
+		const open = { text: line.textContent, threads: (rowOf('gemini.projects.maxRunningThreads') as HTMLElement).hidden };
+		line.click();
+		expect({ before, open, after: (rowOf('gemini.projects.maxRunningThreads') as HTMLElement).hidden }).toEqual({
+			before: { text: strings.showAdvancedOne, others: 1, threads: true },
+			open: { text: strings.hideAdvanced, threads: false },
+			after: true,
+		});
 	});
 
-	it('posts a setting\'s new value when a control changes, and Reset', () => {
+	it('offers Copy Setting ID in every row\'s menu, and Reset only on a changed setting', () => {
+		const names = (key: string) => {
+			const rows = menuOf(rowOf(key).querySelector('.more')!).map(row => row.querySelector('.menu-name')?.textContent ?? row.textContent);
+			(rowOf(key).querySelector('.more') as HTMLButtonElement).click();
+			return rows;
+		};
+		expect({
+			yoloNoteHidden: (rowOf('gemini.approval.allowYolo').querySelector('.row-note') as HTMLElement).hidden,
+			yolo: names('gemini.approval.allowYolo'),
+			showTools: names('gemini.developer.showTools'),
+		}).toEqual({ yoloNoteHidden: true, yolo: [strings.copySettingId], showTools: [strings.copySettingId, strings.reset] });
+	});
+
+	it('posts a setting\'s new value when a control changes, and what the menus and links ask for', () => {
 		posted.length = 0;
-		(main().querySelector('.row.setting[data-key="gemini.agents.ownBranch"] .switch') as HTMLButtonElement).click();
-		const sendWith = main().querySelector('.row.setting[data-key="gemini.chat.sendWith"] select') as unknown as { value: string; dispatchEvent(event: unknown): void };
+		(rowOf('gemini.agents.ownBranch').querySelector('.switch') as HTMLButtonElement).click();
+		const sendWith = rowOf('gemini.chat.sendWith').querySelector('select') as unknown as { value: string; dispatchEvent(event: unknown): void };
 		sendWith.value = '1';
 		sendWith.dispatchEvent(new page.Event('change'));
-		const threads = main().querySelector('.row.setting[data-key="gemini.projects.maxRunningThreads"] input') as HTMLInputElement;
+		const threads = rowOf('gemini.projects.maxRunningThreads').querySelector('input') as HTMLInputElement;
 		threads.value = '5';
 		threads.dispatchEvent(new page.Event('change'));
-		const entry = main().querySelector('.row.setting[data-key="gemini.index.include"] .entry input') as HTMLInputElement;
+		const entry = rowOf('gemini.index.include').querySelector('.entry input') as HTMLInputElement;
 		entry.value = 'lib/**';
 		entry.dispatchEvent(new page.Event('change'));
-		(main().querySelector('.row.setting[data-key="gemini.developer.showTools"] .reset') as HTMLButtonElement).click();
+		const menu = menuOf(rowOf('gemini.developer.showTools').querySelector('.more')!);
+		menu[1].click();
+		menuOf(rowOf('gemini.developer.showTools').querySelector('.more')!)[0].click();
+		(main().querySelector('#section-notifications .section-links button') as HTMLButtonElement).click();
+		(main().querySelector('#section-storage .section-links button') as HTMLButtonElement).click();
+		menuOf(main().querySelector('.settings-header .more')!)[0].click();
+		menuOf(main().querySelector('.settings-cli .more')!)[0].click();
 		(main().querySelector('.settings-index .index-link[data-tab="connections"]') as HTMLButtonElement).click();
-		expect(posted).toEqual([
-			{ type: 'setSetting', key: 'gemini.agents.ownBranch', value: true },
-			{ type: 'setSetting', key: 'gemini.chat.sendWith', value: 'ctrlEnter' },
-			{ type: 'setSetting', key: 'gemini.projects.maxRunningThreads', value: 5 },
-			{ type: 'setSetting', key: 'gemini.index.include', value: ['lib/**'] },
-			{ type: 'resetSetting', key: 'gemini.developer.showTools' },
-			{ type: 'openTab', tab: 'connections' },
+		expect({ posted: [...posted], restartButton: main().querySelector('.settings-header .secondary'), cliResets: main().querySelectorAll('.settings-cli .more').length }).toEqual({
+			posted: [
+				{ type: 'setSetting', key: 'gemini.agents.ownBranch', value: true },
+				{ type: 'setSetting', key: 'gemini.chat.sendWith', value: 'ctrlEnter' },
+				{ type: 'setSetting', key: 'gemini.projects.maxRunningThreads', value: 5 },
+				{ type: 'setSetting', key: 'gemini.index.include', value: ['lib/**'] },
+				{ type: 'resetSetting', key: 'gemini.developer.showTools' },
+				{ type: 'copySettingId', key: 'gemini.developer.showTools' },
+				{ type: 'appearance' },
+				{ type: 'openTab', tab: 'audit' },
+				{ type: 'restart' },
+				{ type: 'resetPreference', key: 'usageStatistics' },
+				{ type: 'openTab', tab: 'connections' },
+			],
+			restartButton: null,
+			cliResets: 1,
+		});
+	});
+
+	it('marks a number that cannot be saved and says what can, sending nothing, until a number that fits is typed', () => {
+		const node = rowOf('gemini.projects.maxRunningThreads');
+		const input = node.querySelector('input') as HTMLInputElement;
+		const enter = (text: string) => {
+			posted.length = 0;
+			input.value = text;
+			input.dispatchEvent(new page.Event('change'));
+			return { invalid: input.classList.contains('invalid'), note: (node.querySelector('.row-note') as HTMLElement).hidden ? undefined : node.querySelector('.row-note')?.textContent, posted: [...posted] };
+		};
+		expect([enter('0'), enter(''), enter('4')]).toEqual([
+			{ invalid: true, note: 'Enter a whole number from 1 to 8.', posted: [] },
+			{ invalid: true, note: 'Enter a whole number from 1 to 8.', posted: [] },
+			{ invalid: false, note: undefined, posted: [{ type: 'setSetting', key: 'gemini.projects.maxRunningThreads', value: 4 }] },
 		]);
+	});
+
+	it('shows a picker\'s choices as the host sends them, the value in effect first among them, and asks the host for a choice that is typed', () => {
+		const model = (value: unknown, choices: { value: unknown; label: string; ask?: true }[]) => sections.map(section => section.id === 'chat' ? { ...section, settings: [...section.settings, row('gemini.inlineEdit.model', { control: 'picker', value, default: 'latestFlash', choices })] } : section);
+		const custom = { value: null, label: 'Custom model\u2026', ask: true as const };
+		sendToPage({ type: 'view', view: view(model(null, [{ value: null, label: 'Follow the Gemini CLI (Auto Edit)' }, { value: 'default', label: 'Default' }, custom])) });
+		const select = () => rowOf('gemini.inlineEdit.model').querySelector('select') as unknown as { value: string; dispatchEvent(event: unknown): void };
+		const text = () => rowOf('gemini.inlineEdit.model').querySelector('.select-menu-text')?.textContent;
+		const unset = text();
+		posted.length = 0;
+		select().value = '1';
+		select().dispatchEvent(new page.Event('change'));
+		select().value = '2';
+		select().dispatchEvent(new page.Event('change'));
+		const afterAsk = select().value;
+		sendToPage({ type: 'view', view: view(model('gemini-3-pro', [{ value: 'latestFlash', label: 'Newest Flash' }, { value: 'gemini-3-pro', label: 'gemini-3-pro' }, custom])) });
+		const typed = text();
+		sendToPage({ type: 'view', view: view() });
+		expect({ unset, posted: [...posted], afterAsk, typed }).toEqual({
+			unset: 'Follow the Gemini CLI (Auto Edit)',
+			posted: [{ type: 'setSetting', key: 'gemini.inlineEdit.model', value: 'default' }, { type: 'askSetting', key: 'gemini.inlineEdit.model' }],
+			afterAsk: '0',
+			typed: 'gemini-3-pro',
+		});
+	});
+
+	it('edits an object setting as a field per property, sending the whole object without what is empty or off', () => {
+		const fields = [{ name: 'prefix', label: 'Branch prefix', control: 'text' as const, placeholder: 'gemini/' }, { name: 'model', label: 'Model', control: 'picker' as const, choices: [{ value: '', label: 'The default model' }, { value: null, label: 'Custom model\u2026', ask: true as const }] }, { name: 'planFirst', label: 'Plan first', control: 'toggle' as const }];
+		const withDefaults = (value: unknown) => sections.map(section => section.id === 'agents' ? { ...section, settings: [...section.settings, row('gemini.agents.branchDefaults', { control: 'fields', value, default: {}, fields })] } : section);
+		sendToPage({ type: 'view', view: view(withDefaults({ prefix: 'team/', planFirst: true })) });
+		const node = rowOf('gemini.agents.branchDefaults');
+		const prefix = node.querySelector('input') as HTMLInputElement;
+		const labels = [...node.querySelectorAll('.setting-field-name')].map(name => name.textContent);
+		const before = { prefix: prefix.value, plan: node.querySelector('.switch')?.getAttribute('aria-checked'), json: node.querySelector('textarea') };
+		posted.length = 0;
+		(node.querySelector('.switch') as HTMLButtonElement).click();
+		prefix.value = '';
+		prefix.dispatchEvent(new page.Event('change'));
+		const select = node.querySelector('select') as unknown as { value: string; dispatchEvent(event: unknown): void };
+		select.value = '1';
+		select.dispatchEvent(new page.Event('change'));
+		const sent = [...posted];
+		sendToPage({ type: 'view', view: view() });
+		expect({ labels, before, sent }).toEqual({
+			labels: ['Branch prefix', 'Model', 'Plan first'],
+			before: { prefix: 'team/', plan: 'true', json: null },
+			sent: [
+				{ type: 'setSetting', key: 'gemini.agents.branchDefaults', value: { prefix: 'team/' } },
+				{ type: 'setSetting', key: 'gemini.agents.branchDefaults', value: {} },
+				{ type: 'askSetting', key: 'gemini.agents.branchDefaults', field: 'model' },
+			],
+		});
+	});
+
+	it('opens at the setting a link named: its advanced row shown, marked and focused, the search cleared', () => {
+		type('branch');
+		sendToPage({ type: 'reveal', section: 'agents', key: 'gemini.projects.maxRunningThreads' });
+		const node = rowOf('gemini.projects.maxRunningThreads') as HTMLElement;
+		const at = { search: search().value, hidden: node.hidden, marked: node.classList.contains('revealed'), focused: page.document.activeElement === node.querySelector('input'), current: main().querySelector('.index-link[aria-current="true"]')?.textContent };
+		sendToPage({ type: 'reveal', section: 'developer', key: 'gemini.old' });
+		const deprecated = { search: search().value, rows: visibleRows() };
+		sendToPage({ type: 'reveal', section: 'loads' });
+		const section = { search: search().value, current: main().querySelector('.index-link[aria-current="true"]')?.textContent };
+		(main().querySelector('#section-agents .show-advanced') as HTMLButtonElement).click();
+		expect({ at, deprecated, section }).toEqual({
+			at: { search: '', hidden: false, marked: true, focused: true, current: 'Agents' },
+			deprecated: { search: 'gemini.old', rows: ['gemini.old'] },
+			section: { search: '', current: 'What agents load' },
+		});
+	});
+
+	it('keeps Uninstall in an extension\'s menu and Never Trust apart from the buttons that trust', () => {
+		sendToPage({ type: 'view', view: { ...view(), extensions: { state: 'ready', items: [{ name: 'conductor', version: '1.4.2', active: true }] } } });
+		const extension = main().querySelector('.row.extension')!;
+		posted.length = 0;
+		const menu = menuOf(extension.querySelector('.more')!);
+		const names = menu.map(row => row.querySelector('.menu-name')?.textContent ?? row.textContent);
+		menu[0].click();
+		const actions = [...main().querySelector('.trust-actions')!.children].map(node => node.className.includes('spacer') ? '|' : node.textContent);
+		const sent = [...posted];
+		sendToPage({ type: 'view', view: view() });
+		expect({ buttons: [...extension.querySelectorAll('button:not(.switch)')].map(b => b.getAttribute('aria-label')), names, sent, actions }).toEqual({
+			buttons: [strings.updateExtension, `${strings.more}: conductor`],
+			names: [strings.uninstallExtension],
+			sent: [{ type: 'extension', action: 'uninstall', name: 'conductor' }],
+			actions: [strings.trustFolder, strings.trustParent, '|', strings.neverTrust],
+		});
 	});
 
 	it('offers the numbers the CLI is tuned by with the host\'s words, and posts a pick as a number', () => {
@@ -197,10 +363,10 @@ describe('the Settings page', () => {
 		expect({
 			same: before === after,
 			on: after.querySelector('.switch')?.getAttribute('aria-checked'),
-			reset: (after.querySelector('.reset') as HTMLElement).hidden,
+			modified: after.classList.contains('modified'),
 			search: search().value,
 			visible: visibleRows(),
-		}).toEqual({ same: true, on: 'true', reset: false, search: 'branch', visible: ['gemini.agents.ownBranch'] });
+		}).toEqual({ same: true, on: 'true', modified: true, search: 'branch', visible: ['gemini.agents.ownBranch'] });
 	});
 
 	it('lists Context per model call\'s readings as the CLI reported them, one row per test prompt, with the tips in words', () => {
@@ -233,9 +399,18 @@ describe('the Settings page', () => {
 	});
 });
 
+describe('the Settings page\'s words', () => {
+	it('has a written label for every setting GeminiCode contributes, bar the renamed ones', async () => {
+		const wording = (await hostExport<() => Record<string, { label?: string }>>('src/host/settingsPage.ts', 'settingWording'))();
+		const { contributes } = JSON.parse(readFileSync(path.join(__dirname, '..', '..', 'package.json'), 'utf8')) as { contributes: { configuration: { properties: Record<string, { deprecationMessage?: string }> }[] } };
+		const keys = contributes.configuration.flatMap(section => Object.entries(section.properties).filter(([, setting]) => !setting.deprecationMessage).map(([key]) => key));
+		expect({ unlabelled: keys.filter(key => !wording[key]?.label), unknown: Object.keys(wording).filter(key => !keys.includes(key)) }).toEqual({ unlabelled: [], unknown: [] });
+	});
+});
+
 describe('the Settings page\'s controls', () => {
 	it('let a picker row\'s menu go with the row, and set no native title', () => {
-		// The document listeners a view's arrival removes: the Loads sections draw their own menus again each time; a row gone removes its own on top.
+		// The document listeners a view's arrival removes: the page's own sections draw their menus again each time; a row gone removes its own on top.
 		const removals = (next: SettingsPageView) => {
 			const removed = vi.spyOn(page.document, 'removeEventListener');
 			sendToPage({ type: 'view', view: next });

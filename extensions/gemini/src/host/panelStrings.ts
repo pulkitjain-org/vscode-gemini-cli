@@ -259,10 +259,6 @@ export interface SettingsPageStrings {
 	readonly preferences: string;
 	/** `{0}` is the settings file. */
 	readonly preferencesHint: string;
-	readonly defaultApprovalMode: string;
-	readonly defaultApprovalModeHint: string;
-	/** `{0}` is the mode GeminiCode's own setting names. */
-	readonly ownDefaultModeNote: string;
 	readonly permanentApproval: string;
 	readonly permanentApprovalHint: string;
 	readonly planRouting: string;
@@ -284,7 +280,7 @@ export interface SettingsPageStrings {
 	readonly noMatches: string;
 	/** The side index's name for screen readers. */
 	readonly sideIndex: string;
-	/** The side index's entry for the sections below the settings: rules, skills, MCP servers and Measure. */
+	/** The heading and the side index's entry of what every agent loads: rules, memory, skills, MCP servers and the rest. */
 	readonly loads: string;
 	/** The other Agent Setup pages the side index opens, in order: Index, Connections, Storage & Audit. */
 	readonly otherPages: readonly { readonly id: string; readonly label: string }[];
@@ -299,4 +295,18 @@ export interface SettingsPageStrings {
 	readonly entryPlaceholder: string;
 	/** Under a JSON setting whose text does not parse. */
 	readonly invalidJson: string;
+	/** Under a number that cannot be saved: `{0}` is the least, `{1}` the most (`numberBetween`), or `{0}` the one bound there is. */
+	readonly numberBetween: string;
+	readonly numberAtLeast: string;
+	readonly numberAtMost: string;
+	readonly numberAny: string;
+	/** The badge on a setting whose change restarts the agent. */
+	readonly restartsAgent: string;
+	/** The ... button of a row or of the page, and its rows. */
+	readonly more: string;
+	readonly copySettingId: string;
+	/** The line under a section that shows its advanced settings: `{0}` is how many. */
+	readonly showAdvanced: string;
+	readonly showAdvancedOne: string;
+	readonly hideAdvanced: string;
 }

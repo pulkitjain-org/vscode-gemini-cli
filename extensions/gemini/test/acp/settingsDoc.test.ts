@@ -26,12 +26,13 @@ describe('settings guide', () => {
 
 	it('renders a section with its defaults, choices, and the deprecated names apart', () => {
 		const doc = renderSettingsDoc({
-			configuration: [{ title: '%t%', order: 2, properties: { 'gemini.b': { type: 'string', enum: ['x', 'y'], enumItemLabels: ['Ex', 'Why'], default: 'x', markdownDescription: 'Picks. See #gemini.a#.' }, 'gemini.old': { type: 'boolean', default: true, deprecationMessage: 'Renamed to gemini.a.' } } }, { title: 'First', order: 1, properties: { 'gemini.a': { type: 'boolean', default: true, scope: 'machine', markdownDescription: 'Does a thing.' } as never } }],
+			configuration: [{ title: '%t%', order: 2, properties: { 'gemini.b': { type: 'string', enum: ['x', 'y'], enumItemLabels: ['Ex', 'Why'], default: 'x', markdownDescription: 'Picks. See #gemini.a#.' }, 'gemini.old': { type: 'boolean', default: true, deprecationMessage: 'Renamed to gemini.a.' } } }, { title: 'First', order: 1, properties: { 'gemini.a': { type: 'boolean', default: true, scope: 'machine', markdownDescription: 'Does a thing.' } as never, 'gemini.c': { type: 'string', default: '', tags: ['advanced', 'restartsAgent'], markdownDescription: 'Runs this.' } } }],
 			strings: { t: 'Gemini: Second' },
 		});
 		expect(doc.split('\n').filter(line => line.startsWith('## ') || line.startsWith('| `'))).toEqual([
 			'## First',
 			'| `gemini.a` *(machine)* | on | Does a thing. |',
+			'| `gemini.c` *(restarts the agent)* | empty | Runs this. |',
 			'## Second',
 			'| `gemini.b` | Ex (`x`) | Picks. See `gemini.a`. Choices: Ex (`x`), Why (`y`). |',
 			'## Renamed and removed',

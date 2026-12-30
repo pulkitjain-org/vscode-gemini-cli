@@ -16,17 +16,23 @@ import { selectMenu, type SelectMenu } from './selectMenu';
 let keepLogsMenu: SelectMenu | undefined;
 let watching: IntersectionObserver | undefined;
 
-/** The section; `post` asks the extension, which measures once the section is in view while `view` is still waiting. */
-export function storageSection(view: StorageView, strings: StorageStrings, post: (message: StorageMessage) => void): HTMLElement {
-	const node = el('section', 'settings-section storage');
+/** A section of a Settings page: its title and hint, with its action, if any, at the heading's end. The General tab's sections and this one are built by it. */
+export function settingsSection(title: string, hint: string, action?: HTMLElement, className = ''): HTMLElement {
+	const node = el('section', `settings-section${className ? ` ${className}` : ''}`);
 	const header = el('div', 'section-header');
 	const text = el('div');
-	text.append(el('h2', undefined, strings.storage), el('p', 'hint', strings.storageHint));
+	text.append(el('h2', undefined, title), el('p', 'hint', hint));
 	header.append(text);
-	if (view.cleanup) {
-		header.append(button('secondary', view.cleanup, () => post({ type: 'cleanUp' }), 'trash'));
+	if (action) {
+		header.append(action);
 	}
 	node.append(header);
+	return node;
+}
+
+/** The section; `post` asks the extension, which measures once the section is in view while `view` is still waiting. */
+export function storageSection(view: StorageView, strings: StorageStrings, post: (message: StorageMessage) => void): HTMLElement {
+	const node = settingsSection(strings.storage, strings.storageHint, view.cleanup ? button('secondary', view.cleanup, () => post({ type: 'cleanUp' }), 'trash') : undefined, 'storage');
 	const list = el('div', 'rows');
 	for (const row of view.rows) {
 		const line = el('div', `row storage-${row.id}`);
