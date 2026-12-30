@@ -20,6 +20,7 @@ run({
 		'onDemand': path.join(srcDir, 'onDemand.ts'),
 		// An agent's finished work: previewing, merging and checking it, loaded the first time one is used.
 		'agentWork': path.join(srcDir, 'agentWork.ts'),
+		'lessonsData': path.join(srcDir, 'lessonsData.ts'),
 		// A merge request's review once it is open: its page, draft, threads and reviewer, loaded when the first one opens.
 		'review': path.join(srcDir, 'review.ts'),
 		// The ACP connection with its SDK and zod, loaded when the agent process starts, seconds after activation.

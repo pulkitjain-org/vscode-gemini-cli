@@ -41,6 +41,42 @@ describe('LessonStore', () => {
 		}).toEqual({ repo: ['a.ts', 'b.ts'], other: ['c.ts'], none: { version: 1, folder: '/none', signals: [], never: [] }, files: 2, changes: 3 });
 	});
 
+	it('keeps a signal once, however often it is recorded', async () => {
+		let changes = 0;
+		store.onDidChange(() => changes++);
+		const check = (title: string, source: string, agent?: string): LessonSignal => ({ kind: 'check', sub: 'npm test', title, source, at: now, ...agent ? { agent } : {} });
+		await store.add('/repo', [check('one', 'a1:t1', 'fix'), check('one', 'a1:t1', 'fix')]);
+		await store.add('/repo', [{ ...check('one', 'a1:t1', 'fix'), at: now + 1, detail: 'again' }]);
+		await store.add('/repo', [check('one', 'a1:t1', 'fix'), check('two', 'a1:t1', 'fix'), check('one', 'a1:t2', 'fix'), check('one', 'a1:t1', 'other'), check('one', 'a1:t1')]);
+		expect([(await store.read('/repo')).signals.map(item => [item.title, item.source, item.agent]), changes]).toEqual([
+			[['one', 'a1:t1', 'fix'], ['two', 'a1:t1', 'fix'], ['one', 'a1:t2', 'fix'], ['one', 'a1:t1', 'other'], ['one', 'a1:t1', undefined]],
+			2,
+		]);
+	});
+
+	it('tells its listeners when a read finds that another window changed the file', async () => {
+		const other = new LessonStore(dir, () => now);
+		await other.add('/repo', [signal('a.ts', now), signal('b.ts', now + 1)]);
+		let changes = 0;
+		store.onDidChange(() => changes++);
+		const first = (await store.read('/repo')).signals.length;
+		now += 6_000;
+		const same = [(await store.read('/repo')).signals.length, changes];
+		// The other window saves a lesson: the signals it was drawn from go.
+		await other.update('/repo', file => ({ ...file, signals: file.signals.slice(1) }));
+		const cached = [(await store.read('/repo')).signals.length, changes];
+		now += 6_000;
+		const found = [(await store.read('/repo')).signals.length, changes];
+		now += 6_000;
+		expect([first, same, cached, found, [(await store.read('/repo')).signals.length, changes]]).toEqual([2, [2, 0], [2, 0], [1, 1], [1, 1]]);
+	});
+
+	it('keeps the end of a failed command\'s output longer than a finding\'s comment', async () => {
+		const long = 'x'.repeat(3_000);
+		await store.add('/repo', [{ kind: 'check', title: 'npm test', source: 'a1:t1', at: now, detail: long }, { kind: 'finding', title: 'T', source: 'r1', at: now, detail: long }]);
+		expect((await store.read('/repo')).signals.map(item => item.detail?.length)).toEqual([2_000, 400]);
+	});
+
 	it('drops old signals and those past the cap with each write', async () => {
 		await store.add('/repo', [signal('old', now - keepLessonSignalMs - day), ...Array.from({ length: maxLessonSignals + 5 }, (_, i) => signal(`f${i}`, now - i))]);
 		const read = await new LessonStore(dir, () => now).read('/repo');

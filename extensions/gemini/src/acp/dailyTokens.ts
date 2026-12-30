@@ -98,6 +98,15 @@ interface ReadFile {
 
 /** How many projects' chat folders are listed at a time. */
 const foldersAtOnce = 16;
+/** How many chat files are read at a time: the first reading of a day takes each whole, and one may be tens of megabytes. */
+const filesAtOnce = 4;
+
+/** A chat file changed today, as `stat` found it. */
+interface ChatFile {
+	readonly file: string;
+	readonly size: number;
+	readonly mtime: number;
+}
 
 /** Reads the day's tokens, keeping each file's messages and reading only what was appended since. */
 export class DailyTokenReader {
@@ -111,49 +120,52 @@ export class DailyTokenReader {
 		const { from, to } = dayOf(now);
 		const tmp = path.join(this.home, 'tmp');
 		const projects = await fs.readdir(tmp).catch(() => [] as string[]);
-		let total = none();
-		const seen = new Set<string>();
+		const changed: ChatFile[] = [];
 		for (let i = 0; i < projects.length; i += foldersAtOnce) {
-			const sums = await Promise.all(projects.slice(i, i + foldersAtOnce).map(project => this.readFolder(path.join(tmp, project, 'chats'), from, to, seen)));
-			total = sums.reduce(add, total);
+			changed.push(...(await Promise.all(projects.slice(i, i + foldersAtOnce).map(project => this.changedToday(path.join(tmp, project, 'chats'), from)))).flat());
 		}
+		const seen = new Set(changed.map(chat => chat.file));
 		for (const file of [...this.files.keys()]) {
 			if (!seen.has(file)) {
 				this.files.delete(file);
 			}
 		}
+		let total = none();
+		for (let i = 0; i < changed.length; i += filesAtOnce) {
+			total = (await Promise.all(changed.slice(i, i + filesAtOnce).map(chat => this.readFile(chat, from, to)))).reduce(add, total);
+		}
 		return total;
 	}
 
-	private async readFolder(chats: string, from: number, to: number, seen: Set<string>): Promise<DailyTokens> {
+	/** The chat files in `chats` that may hold something of today. Only `stat`: nothing is read here. */
+	private async changedToday(chats: string, from: number): Promise<ChatFile[]> {
 		const names = (await fs.readdir(chats).catch(() => [] as string[])).filter(name => /^session-.*\.jsonl$/.test(name));
-		const sums = await Promise.all(names.map(async name => {
+		return (await Promise.all(names.map(async (name): Promise<ChatFile[]> => {
 			const file = path.join(chats, name);
 			const stat = await fs.stat(file).catch(() => undefined);
 			// A file last written before today has nothing of today in it.
-			if (!stat || stat.mtimeMs < from || stat.size > maxFileBytes) {
-				return none();
-			}
-			seen.add(file);
-			const kept = this.files.get(file);
-			if (kept && kept.from === from && kept.size === stat.size && kept.mtime === stat.mtimeMs) {
-				return kept.tokens;
-			}
-			// Only what was appended, unless the day turned or the file was written anew.
-			const grown = kept && kept.from === from && stat.size >= kept.size ? kept : undefined;
-			const read = await readFrom(file, grown?.offset ?? 0, stat.size);
-			const byId = grown?.byId ?? new Map<string, DailyTokens>();
-			const unnamed = collect(read.whole, from, to, byId, grown?.unnamed ?? 0);
-			// A last line with no line end may still be growing: it counts now, and is read again next time.
-			const withLast = read.rest ? new Map(byId) : byId;
-			if (read.rest) {
-				collect(read.rest, from, to, withLast, unnamed);
-			}
-			const tokens = [...withLast.values()].reduce(add, none());
-			this.files.set(file, { from, size: stat.size, mtime: stat.mtimeMs, offset: read.offset, byId, unnamed, tokens });
-			return tokens;
-		}));
-		return sums.reduce(add, none());
+			return !stat || stat.mtimeMs < from || stat.size > maxFileBytes ? [] : [{ file, size: stat.size, mtime: stat.mtimeMs }];
+		}))).flat();
+	}
+
+	private async readFile({ file, size, mtime }: ChatFile, from: number, to: number): Promise<DailyTokens> {
+		const kept = this.files.get(file);
+		if (kept && kept.from === from && kept.size === size && kept.mtime === mtime) {
+			return kept.tokens;
+		}
+		// Only what was appended, unless the day turned or the file was written anew.
+		const grown = kept && kept.from === from && size >= kept.size ? kept : undefined;
+		const read = await readFrom(file, grown?.offset ?? 0, size);
+		const byId = grown?.byId ?? new Map<string, DailyTokens>();
+		const unnamed = collect(read.whole, from, to, byId, grown?.unnamed ?? 0);
+		// A last line with no line end may still be growing: it counts now, and is read again next time.
+		const withLast = read.rest ? new Map(byId) : byId;
+		if (read.rest) {
+			collect(read.rest, from, to, withLast, unnamed);
+		}
+		const tokens = [...withLast.values()].reduce(add, none());
+		this.files.set(file, { from, size, mtime, offset: read.offset, byId, unnamed, tokens });
+		return tokens;
 	}
 }
 

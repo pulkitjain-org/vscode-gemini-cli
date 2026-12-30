@@ -23,6 +23,5 @@ export { TeamFlowPanel } from './host/teamFlowPanel';
 export { AgentFilesPages } from './host/agentFilesPage';
 export { SideChatPages } from './host/sideChatPage';
 export { Appearance } from './host/appearance';
-// Lessons: its store and Home's rows of it, loaded with the first signal or the first card, and its page.
-export { LessonsData } from './host/lessonsData';
+// Lessons' page; its store and Home's rows of it are dist/lessonsData.js, loaded with the first signal or the first card.
 export { Lessons } from './host/lessonsPage';

@@ -19,7 +19,7 @@ export interface LessonGroup {
 	readonly kind: LessonKind;
 	readonly sub?: string;
 	readonly title: string;
-	/** How many sources it came from. */
+	/** How many sources it came from; for a check, how many agents. */
 	readonly count: number;
 	/** The agents it happened to, by name. */
 	readonly agents: readonly string[];
@@ -60,6 +60,16 @@ function groupId(pattern: LessonPattern): string {
 }
 
 /**
+ * What a signal counts as coming from. A check's source is the agent and the
+ * tree it ran on, and Verify runs again on each tree the agent leaves: one
+ * agent failing a check and both retries is one agent that failed it, not
+ * three occasions.
+ */
+function origin(signal: LessonSignal): string {
+	return signal.kind === 'check' ? signal.source.replace(/:[^:]*$/, '') : signal.source;
+}
+
+/**
  * What has recurred in a repository: the signals put together by what they
  * are about, those the user said Never to left out, and only the groups that
  * came from `lessonThreshold` sources or more. The group seen last comes first.
@@ -83,7 +93,7 @@ export function lessonGroups(file: Pick<LessonFile, 'signals' | 'never'>): Lesso
 			return {
 				id: groupId(first), kind: first.kind, title: first.title, signals,
 				...first.sub ? { sub: first.sub } : {},
-				count: new Set(signals.map(signal => signal.source)).size,
+				count: new Set(signals.map(origin)).size,
 				agents: [...new Set(signals.flatMap(signal => signal.agent ?? []))],
 			};
 		})

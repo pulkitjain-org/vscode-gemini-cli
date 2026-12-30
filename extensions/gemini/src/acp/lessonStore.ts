@@ -24,7 +24,7 @@ export interface LessonSignal {
 	readonly title: string;
 	/** A finding's kind (bug, shouldFix), a check's command. */
 	readonly sub?: string;
-	/** A finding's comment, cut short. */
+	/** A finding's comment, cut short; the end of what a failed command printed, when no test report names what failed. */
 	readonly detail?: string;
 	readonly file?: string;
 	readonly line?: number;
@@ -69,6 +69,8 @@ export const maxLessonSignals = 400;
 export const keepLessonSignalMs = 120 * 24 * 60 * 60 * 1000;
 const maxNever = 200;
 const maxText = 400;
+/** The most of a failed command's output kept with its signal. */
+export const maxCheckOutput = 2_000;
 /** How long a read is served again: Home asks on every rebuild. */
 const readTtlMs = 5_000;
 
@@ -87,7 +89,7 @@ function signal(value: unknown): LessonSignal | undefined {
 		return undefined;
 	}
 	const sub = text(value.sub);
-	const detail = text(value.detail);
+	const detail = text(value.detail, kind === 'check' ? maxCheckOutput : maxText);
 	const file = text(value.file);
 	const agent = text(value.agent);
 	return {
@@ -121,15 +123,27 @@ export function parseLessonFile(raw: string, folder: string): LessonFile | undef
 	};
 }
 
+/** Whether `a` says again what `b` says: the same thing, of the same source, about the same agent. */
+function sameSignal(a: LessonSignal, b: LessonSignal): boolean {
+	return a.kind === b.kind && a.title === b.title && a.source === b.source && a.agent === b.agent && a.sub === b.sub;
+}
+
+/** Enough of a file to tell that it changed: signals come and go at its ends, and a save or a Never takes some away. */
+function markOf(file: Pick<LessonFile, 'signals' | 'never'>): string {
+	return `${file.signals.length} ${file.never.length} ${file.signals[0]?.at} ${file.signals[file.signals.length - 1]?.at}`;
+}
+
 export class LessonStore {
 
 	private readonly queue = new KeyedQueue();
 	private readonly cached = new Map<string, { readonly at: number; readonly file: Promise<LessonFile> }>();
 	private readonly changed = new Set<() => void>();
+	/** Each repository's file as this window last found it (`markOf`), to tell when another window has changed it. */
+	private readonly seen = new Map<string, string>();
 
 	constructor(readonly dir: string, private readonly now: () => number = Date.now) { }
 
-	/** Calls `listener` after each write of this store's own. */
+	/** Calls `listener` after each write of this store's own, and when a read finds that another window has written. */
 	onDidChange(listener: () => void): { dispose(): void } {
 		this.changed.add(listener);
 		return { dispose: () => this.changed.delete(listener) };
@@ -146,9 +160,28 @@ export class LessonStore {
 		if (hit && now - hit.at < readTtlMs) {
 			return hit.file;
 		}
-		const file = this.load(folder).then((read): LessonFile => read ?? { version: lessonFileVersion, folder, signals: [], never: [] });
+		const file = this.load(folder).then((read): LessonFile => {
+			const found = read ?? { version: lessonFileVersion, folder, signals: [], never: [] };
+			// A write of this window's own since the read began has told the listeners already, and of a newer file.
+			if (this.cached.get(folder)?.file === file) {
+				const mark = markOf(found);
+				const before = this.seen.get(folder);
+				this.seen.set(folder, mark);
+				// Another window saved a lesson, said Never or recorded a signal: what this one shows of the repository is out of date.
+				if (before !== undefined && before !== mark) {
+					this.tell();
+				}
+			}
+			return found;
+		});
 		this.cached.set(folder, { at: now, file });
 		return file;
+	}
+
+	private tell(): void {
+		for (const listener of this.changed) {
+			listener();
+		}
 	}
 
 	private async load(folder: string): Promise<LessonFile | undefined> {
@@ -163,11 +196,18 @@ export class LessonStore {
 	async add(folder: string, signals: readonly LessonSignal[]): Promise<void> {
 		const valid = signals.flatMap(item => signal(item) ?? []);
 		if (valid.length) {
-			await this.update(folder, file => ({ ...file, signals: [...file.signals, ...valid] })).catch(() => undefined);
+			await this.update(folder, file => {
+				// One kept already counts no more for being kept twice, and would push another signal out at the cap.
+				const fresh = valid.filter((item, i) => !file.signals.some(kept => sameSignal(kept, item)) && !valid.slice(0, i).some(earlier => sameSignal(earlier, item)));
+				return fresh.length ? { ...file, signals: [...file.signals, ...fresh] } : file;
+			}).catch(() => undefined);
 		}
 	}
 
-	/** Changes the repository's file, one change at a time; old signals and those past the cap go with each write. */
+	/**
+	 * Changes the repository's file, one change at a time; old signals and those past the cap go with each write.
+	 * Nothing is written, and no listener told, when `change` gives the file back as it got it.
+	 */
 	update(folder: string, change: (file: LessonFile) => LessonFile): Promise<void> {
 		return this.queue.run(folder, async () => {
 			this.cached.delete(folder);
@@ -178,17 +218,21 @@ export class LessonStore {
 				// A file of a newer version is that version's to write; a broken one is replaced.
 				return;
 			}
-			const next = change(current ?? { version: lessonFileVersion, folder, signals: [], never: [] });
+			const before = current ?? { version: lessonFileVersion, folder, signals: [], never: [] };
+			const next = change(before);
+			if (next === before) {
+				return;
+			}
 			const oldest = this.now() - keepLessonSignalMs;
-			await writeJsonAtomic(target, {
+			const written: LessonFile = {
 				version: lessonFileVersion, folder,
 				signals: next.signals.filter(item => item.at >= oldest).slice(-maxLessonSignals),
 				never: next.never.slice(-maxNever),
-			} satisfies LessonFile, { indent: '\t', newline: false });
+			};
+			await writeJsonAtomic(target, written, { indent: '\t', newline: false });
 			this.cached.delete(folder);
-			for (const listener of this.changed) {
-				listener();
-			}
+			this.seen.set(folder, markOf(written));
+			this.tell();
 		});
 	}
 }

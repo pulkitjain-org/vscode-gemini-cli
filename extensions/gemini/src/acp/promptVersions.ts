@@ -22,7 +22,7 @@ export const promptVersions = {
 	/** The first prompt of an agent started on a ticket, and Test First's two (teamFlowLogic.ts, testFirst.ts). */
 	ticket: 1,
 	/** The draft of a lesson from what recurred (lessons.ts). */
-	lessons: 1,
+	lessons: 2,
 } as const;
 
 export type PromptVersions = typeof promptVersions;
