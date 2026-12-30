@@ -662,7 +662,7 @@ export interface ChatStrings {
 	};
 	/** The @ picker's groups and its Workspace rows; `{0}` and `{1}` are counts or a command. */
 	readonly mentions: {
-		readonly files: string; readonly folders: string; readonly symbols: string; readonly workspace: string;
+		readonly subagents: string; readonly files: string; readonly folders: string; readonly symbols: string; readonly workspace: string;
 		readonly problems: string; readonly problemsDetail: string; readonly changes: string; readonly changesDetail: string;
 		readonly terminal: string; readonly terminalFailed: string;
 	};

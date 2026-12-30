@@ -403,6 +403,22 @@ export interface SkillView {
 	readonly settingsFile: string;
 }
 
+export interface SubagentView {
+	/** Its name, or its file's name when the CLI would not load the file. */
+	readonly name: string;
+	readonly description: string;
+	/** "Personal", or the project folder's name. */
+	readonly scope: string;
+	readonly file: string;
+	readonly enabled: boolean;
+	/** The settings file whose `agents.overrides` switches it off. */
+	readonly settingsFile: string;
+	/** Why the CLI would not load the file, as a sentence. */
+	readonly problem?: string;
+	/** A project's file the user has not approved as it is now: the CLI leaves it out until they do. */
+	readonly needsApproval?: boolean;
+}
+
 export interface HookView {
 	readonly event: string;
 	readonly matcher?: string;
@@ -544,6 +560,7 @@ export interface SettingsPageView {
 	readonly settings: readonly SettingSectionView[];
 	readonly servers: readonly McpServerView[];
 	readonly skills: readonly SkillView[];
+	readonly subagents: readonly SubagentView[];
 	readonly hooks: readonly HookView[];
 	readonly extensions: CliReport<ExtensionView>;
 	readonly memory: CliReport<MemoryFileView>;
@@ -558,12 +575,15 @@ export interface SettingsPageView {
 export type ToSettingsPage = { readonly type: 'view'; readonly view: SettingsPageView };
 
 export type FromSettingsPage =
-	| { readonly type: 'ready' | 'restart' | 'addServer' | 'connections' | 'newSkill' | 'addHook' | 'installExtension' | 'addMemory' | 'refreshMemory' | 'measureContext' }
+	| { readonly type: 'ready' | 'restart' | 'addServer' | 'connections' | 'newSkill' | 'newSubagent' | 'addHook' | 'installExtension' | 'addMemory' | 'refreshMemory' | 'measureContext' }
 	/** The folder Context per model call shows, by path. */
 	| { readonly type: 'contextFolder'; readonly folder: string }
 	| { readonly type: 'toggle'; readonly name: string; readonly enabled: boolean }
 	| { readonly type: 'toggleHook'; readonly file: string; readonly name: string; readonly enabled: boolean }
 	| { readonly type: 'toggleSkill'; readonly file: string; readonly name: string; readonly enabled: boolean }
+	| { readonly type: 'toggleSubagent'; readonly file: string; readonly name: string; readonly enabled: boolean }
+	/** Approve a project's subagent file as it is now; `file` is the definition. */
+	| { readonly type: 'approveSubagent'; readonly file: string }
 	/** Sign in to a remote MCP server, through the CLI's /mcp auth in a terminal. */
 	| { readonly type: 'signIn'; readonly name: string }
 	| { readonly type: 'setPreference'; readonly key: 'permanentApproval' | 'planRouting' | 'usageStatistics'; readonly value: boolean }

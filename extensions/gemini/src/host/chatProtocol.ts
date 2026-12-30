@@ -25,7 +25,7 @@ import type { DebugAction, DebugBarView } from './debug/debugProtocol';
  * Bumped when the messages change, so the host can tell when the webview
  * bundle in media/ is older than the extension (a stale development build).
  */
-export const chatProtocolVersion = 61;
+export const chatProtocolVersion = 62;
 /** The hash of the messages below (sourceHash.ts); test/acp/chatProtocolHash.test.ts fails when they change without a bump, and names the new value. */
 export const chatProtocolHash = '339d071466c5';
 
@@ -187,8 +187,9 @@ export type RunState =
 /** The usage popover's context breakdown (contextCost.ts). */
 export type ViewContextBreakdown = ContextBreakdown;
 
-/** The @ picker's rows besides files: a folder, a symbol from the index, or one of the Workspace rows. */
+/** The @ picker's rows besides files: a subagent to hand the task to, a folder, a symbol from the index, or one of the Workspace rows. */
 export type ViewMention =
+	| { readonly kind: 'subagent'; readonly name: string; readonly description: string }
 	| { readonly kind: 'folder'; readonly path: string; readonly relative: string }
 	| { readonly kind: 'symbol'; readonly name: string; readonly symbolKind: string; readonly path: string; readonly relative: string; readonly line: number; readonly endLine: number }
 	| { readonly kind: 'problems'; readonly errors: number; readonly warnings: number }

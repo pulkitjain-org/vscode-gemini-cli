@@ -8,6 +8,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildToolPolicy, cliVariableRegex, environmentObjectRegex, environmentPathRegex, isModeAllowed, policyFileName, prepareToolPolicy, takesAway } from '../../src/acp/toolPolicy';
+import { subagentRuleNames } from '../../src/acp/subagents';
 import { filterModes } from '../../src/acp/sessionSettings';
 
 const allowAll = { allowAutoEdit: true, allowYolo: true, allowShell: true };
@@ -43,6 +44,22 @@ describe('buildToolPolicy', () => {
 	it('makes every tool ask in the modes that are turned off', async () => {
 		expect(buildToolPolicy(defaults)).toContain('toolName = "*"\ndecision = "ask_user"\npriority = 900\nmodes = ["yolo"]');
 		expect(buildToolPolicy({ ...defaults, allowAutoEdit: false })).toContain('modes = ["autoEdit", "yolo"]');
+	});
+
+	it('allows handing work to subagents, but never by a name a tool has or could have', async () => {
+		const names = ['test-writer', 'api_reviewer', 'test-writer', 'run_shell_command', 'replace', 'search_file_content', 'invoke_agent', 'mcp_jira_jira_add_comment', 'discovered_tool_x', 'Bad Name', '*', 'a"b'];
+		expect({
+			names: subagentRuleNames(names),
+			rule: buildToolPolicy({ ...allowAll, subagents: [...subagentRuleNames(names), 'a"b'] })?.split('\n').filter(line => !line.startsWith('#') && line),
+			none: buildToolPolicy({ ...allowAll, subagents: subagentRuleNames(['write_file', 'mcp_x_y']) }),
+			// The rule for a turned-off mode outranks it, so a subagent still asks there.
+			belowOffModes: buildToolPolicy({ ...defaults, subagents: ['test-writer'] })?.match(/priority = (\d+)/g),
+		}).toEqual({
+			names: ['api_reviewer', 'test-writer'],
+			rule: ['[[rule]]', 'toolName = ["api_reviewer", "test-writer"]', 'decision = "allow"', 'priority = 100', 'modes = ["default", "autoEdit", "yolo"]'],
+			none: undefined,
+			belowOffModes: expect.arrayContaining(['priority = 900', 'priority = 100']),
+		});
 	});
 
 	it('refuses the commands that print the environment, and asks for the confirm class in every mode', async () => {

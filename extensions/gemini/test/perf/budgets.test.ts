@@ -59,7 +59,9 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	'media/teamFlow.js': 41_500,
 	// Settings, about 19.4 KB before 1.8; every contributed setting on the page, with its control, search and the side index, added about 7 KB.
 	// The shared menu closing when the window loses focus or its button is redrawn: about 28.1 KB.
-	'media/settings.js': 28_500,
+	// Subagents: their rows under Loads, with Approve and the reason a file is not loaded, added about 1.1 KB where
+	// 0.4 KB was left: the budget went up by 1 KB for it.
+	'media/settings.js': 29_500,
 	// Connections, about 17.5 KB: the Jira sites after the first and Confluence's per-site Connect dialog added about 4 KB.
 	// The themed tooltip module and keepFocus took it to about 20.7 KB.
 	'media/connections.js': 21_500,
@@ -154,7 +156,10 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// Lessons: its store, its counting, its card's rows and its page load from dist/pages.js; what stays here (the
 	// calls that record a signal, the undo event, the card's place on Home and the commands' stand-ins) added about
 	// 2 KB where 0.8 KB was left: the budget went up by 2 KB for it.
-	'dist/extension.js': 996_000,
+	// Subagents: reading and listing them loads from dist/pages.js and dist/onDemand.js; what stays here (the CLI's
+	// record of approved files, dropped with a removed worktree, the check for an agents folder, and the @ menu's
+	// rows and strings) added about 2 KB where 0.8 KB was left: the budget went up by 2 KB for it.
+	'dist/extension.js': 998_000,
 	// The agent's connection with the ACP SDK and zod (English messages only), and the benchmark's own ACP client,
 	// about 254 KB (src/connection.ts), loaded when the first agent process starts, seconds after activation.
 	// ACP SDK 2.7.0 took it to about 154 KB.
@@ -179,7 +184,9 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// Lessons (lessonsPage.ts, lessonsData.ts, lessons.ts, lessonGroups.ts, lessonStore.ts), about 16 KB with its
 	// strings: the store, what recurred, Home's rows, the draft's request and the page's host: about 193 KB. The
 	// budget went up by 16 KB for it.
-	'dist/pages.js': 195_000,
+	// Subagents on the Settings page (subagents.ts, and settingsPage.ts' list, New Subagent, switch and Approve),
+	// about 8 KB with its strings where 1.5 KB was left: about 201.5 KB. The budget went up by 7 KB for it.
+	'dist/pages.js': 202_000,
 	// Confluence, about 27 KB, loaded the first time an agent or a page uses it (src/confluence.ts): its client, the
 	// agents' calls, the drafts and the Review Page's host, with publishing only the changes kept (draftReview.ts,
 	// blockMerge.ts) and the page's localized strings.
@@ -219,7 +226,10 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// side question: about 231 KB. The budget went up by 4 KB for it.
 	// Resume at Reset (chatResume.ts, quotaResume.ts and this bundle's copy of the failed turn's notices) added about
 	// 4 KB where 1.1 KB was left: the budget went up by 4 KB for it.
-	'dist/onDemand.js': 236_000,
+	// Subagents for the chat's @ menu and a message that names one (subagents.ts), loaded where there is an agents
+	// folder, and the names the tool policy may allow (the CLI's tool names, kept out of the startup bundle), added
+	// about 5.3 KB where 1.1 KB was left: the budget went up by 5 KB for it.
+	'dist/onDemand.js': 241_000,
 	// An agent's finished work, about 72 KB, loaded the first time it is previewed, taken, merged or checked
 	// (src/agentWork.ts): agentTries.ts, agentMerge.ts and agentVerify.ts with worktreeApply.ts, tryState.ts, verifyRun.ts
 	// and its own copies of the git helpers they share with dist/onDemand.js, about 15 KB. It moved out of
@@ -234,7 +244,9 @@ export const bundleBudgets: Readonly<Record<string, number>> = {
 	// The 2.0 review: the sandbox the checks run in for a contained agent (checkSandbox.ts), committing a copy before its
 	// branch is kept and the one path every removal ends in (agentRemoval.ts), and this bundle's copy of the git helpers
 	// added about 5.3 KB where 0.4 KB was left: the budget went up by 6 KB for them.
-	'dist/agentWork.js': 112_000,
+	// Subagents: carrying the workspace's approved files to an agent's worktree when its session opens
+	// (subagentFiles.ts) added about 1.6 KB where 0.6 KB was left: the budget went up by 1 KB for it.
+	'dist/agentWork.js': 113_000,
 	// A merge request's review once it is open, about 50 KB, loaded when the first one opens (src/review.ts):
 	// reviewSession.ts with the draft's logic, the reviewer's prompts and its own copies of the git helpers. It moved
 	// out of dist/extension.js, which was within 6 KB of its budget; what review both ways (Phase 2) adds lands here.

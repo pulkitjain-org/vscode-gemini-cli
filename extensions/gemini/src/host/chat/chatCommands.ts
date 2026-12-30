@@ -12,7 +12,10 @@ import * as vscode from 'vscode';
 import type { AgentClient } from '../../acp/agentClient';
 import type { Attachment } from '../../acp/attachments';
 import type { ChatTranscript } from '../../acp/chatTranscript';
+import { geminiDir } from '../../acp/directRequest';
 import { skillPrompt } from '../../acp/skills';
+import { hasSubagentsFolder, mayMentionSubagent } from '../../acp/subagentFiles';
+import { extensionChunk } from '../lazyFeature';
 import { mergeCommands, parseInvocation, SlashCommand } from '../../acp/slashCommands';
 import { expandTeamCommandWithInjections } from '../../acp/teamCommandExpansion';
 import type { ToWebview } from '../chatProtocol';
@@ -105,7 +108,10 @@ export class ChatCommands implements vscode.Disposable {
 	 */
 	async expand(text: string): Promise<string> {
 		const invocation = parseInvocation(text);
-		if (!invocation || this.client.commands.some(c => c.name === invocation.name)) {
+		if (!invocation) {
+			return this.withSubagent(text);
+		}
+		if (this.client.commands.some(c => c.name === invocation.name)) {
 			return text;
 		}
 		const command = (await teamCommands(this.client.cwd)).find(c => c.name === invocation.name);
@@ -118,6 +124,18 @@ export class ChatCommands implements vscode.Disposable {
 		}
 		const skill = (await skills(this.client.cwd)).find(s => s.name === invocation.name);
 		return skill ? skillPrompt(skill.name, invocation.args) : text;
+	}
+
+	/** `text` asking for a subagent with "@name": the request to hand it over through the CLI's own tool, then the text as typed. */
+	private async withSubagent(text: string): Promise<string> {
+		if (!mayMentionSubagent(text) || !await hasSubagentsFolder(this.client.cwd, geminiDir())) {
+			return text;
+		}
+		// Reading the definitions loads with the first message that may name one (dist/onDemand.js).
+		const subagents = extensionChunk<typeof import('../../onDemand')>('onDemand')();
+		const agents = await subagents.availableSubagents(this.client.cwd, geminiDir(), vscode.workspace.isTrusted).catch(() => []);
+		const name = subagents.mentionedSubagent(text, agents.map(agent => agent.name));
+		return name ? subagents.subagentPrompt(name, text) : text;
 	}
 
 	dispose(): void {

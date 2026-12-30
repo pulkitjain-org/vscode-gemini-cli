@@ -15,6 +15,9 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { Attachment } from '../../acp/attachments';
 import { diffAgainstHead } from '../../acp/commitMessage';
+import { geminiDir } from '../../acp/directRequest';
+import { hasSubagentsFolder } from '../../acp/subagentFiles';
+import { extensionChunk } from '../lazyFeature';
 import { changedFileCount, countProblems, foldersOf, type Problem, problemsReport, symbolLines } from '../../acp/mentions';
 import { secretPathReason } from '../../acp/fileAccess';
 import { commandAttachment } from '../../acp/runCommands';
@@ -33,6 +36,8 @@ const shownSymbols = 5;
 const symbolsWaitMs = 300;
 /** How long the count of uncommitted files is reused while the user types. */
 const changesFreshMs = 10_000;
+/** How long the subagents read for the @ picker are reused, while the user types. */
+const subagentsFreshMs = 10_000;
 
 export class ChatAttachments implements vscode.Disposable {
 
@@ -40,6 +45,7 @@ export class ChatAttachments implements vscode.Disposable {
 	private pending: Attachment[] = [];
 	private readonly disposables: vscode.Disposable[] = [];
 	private changes: { readonly folder: string; readonly at: number; readonly count: Promise<number> } | undefined;
+	private subagents: { readonly folder: string; readonly at: number; readonly rows: Promise<ViewMention[]> } | undefined;
 
 	constructor(
 		private readonly fileIndex: FileSearch,
@@ -139,6 +145,7 @@ export class ChatAttachments implements vscode.Disposable {
 		const files = await this.fileIndex.search(query, shownFiles * 3).catch(() => []);
 		const symbols = query.trim().length >= 2 && this.options.symbols ? await this.symbolRows(query.trim()) : [];
 		const mentions: ViewMention[] = [
+			...await this.subagentRows(),
 			...foldersOf(files, query, shownFolders).map(folder => ({ kind: 'folder' as const, ...folder })),
 			...symbols,
 			...await this.workspaceRows(),
@@ -168,6 +175,19 @@ export class ChatAttachments implements vscode.Disposable {
 			...changes ? [{ kind: 'changes' as const, files: changes }] : [],
 			...last ? [{ kind: 'terminal' as const, command: last.commandLine.split('\n')[0], failed: last.exitCode !== undefined && last.exitCode !== 0 }] : [],
 		];
+	}
+
+	/** The subagents a session in the folder loads, for the picker's first group. */
+	private subagentRows(): Promise<ViewMention[]> {
+		const folder = this.folder();
+		if (this.subagents?.folder !== folder || Date.now() - this.subagents.at > subagentsFreshMs) {
+			// Reading the definitions loads only where there is an agents folder (dist/onDemand.js).
+			const rows = hasSubagentsFolder(folder, geminiDir())
+				.then(any => any ? extensionChunk<typeof import('../../onDemand')>('onDemand')().availableSubagents(folder, geminiDir(), vscode.workspace.isTrusted) : [])
+				.then(agents => agents.map(agent => ({ kind: 'subagent' as const, name: agent.name, description: agent.description })), () => []);
+			this.subagents = { folder, at: Date.now(), rows };
+		}
+		return this.subagents.rows;
 	}
 
 	/** The Problems list's entries for files in the agent's folder. */

@@ -14,6 +14,8 @@ import { errorMessage } from '../acp/errors';
 import { addHook, disabledHooks, HookEvent, hookEvents, hooksIn, setHookEnabled, toolEvents } from '../acp/hooks';
 import { addMcpServer, disabledServers, isServerEnabled, mcpServersIn, readSettingsFile, rulesFileNames, serverConfigFrom, setServerEnabled } from '../acp/projectSettings';
 import { disabledSkills, loadSkills, setSkillEnabled, skillFolders, skillSlug, skillTemplate } from '../acp/skills';
+import { acknowledgementsFile, acknowledgeSubagent, isAcknowledged, readAcknowledgements, subagentsFolder } from '../acp/subagentFiles';
+import { loadSubagents, setSubagentEnabled, subagentEnabled, subagentHash, subagentTemplate, type Subagent } from '../acp/subagents';
 import type { AuditLog } from '../acp/auditLog';
 import { ownTrustRules, readTrustRules, staleTrustRules, type TrustLevel, type TrustRule } from '../acp/trustedFolders';
 import { trustRows, type TrustRow } from '../acp/trustRows';
@@ -22,7 +24,7 @@ import { configSection, type getAgentCommand, getWorkspaceCwd, workspaceFolderPa
 import { configuredDefaultMode } from './defaultMode';
 import { developerToolsOn } from './developerTools';
 import { tildify } from './displayText';
-import { CliReport, ContextCostView, ExtensionView, FromSettingsPage, HookView, McpServerView, MemoryFileView, PreferencesView, RulesFileView, SettingRowView, SettingSectionView, SettingsPageView, SkillView, ToSettingsPage, TrustRowView, TrustView } from './panelProtocol';
+import { CliReport, ContextCostView, ExtensionView, FromSettingsPage, HookView, McpServerView, MemoryFileView, PreferencesView, RulesFileView, SettingRowView, SettingSectionView, SettingsPageView, SkillView, SubagentView, ToSettingsPage, TrustRowView, TrustView } from './panelProtocol';
 import { SettingsPageStrings } from './panelStrings';
 import type { forgetSkills } from './teamCommands';
 import { cliModeList } from '../acp/sessionSettings';
@@ -76,6 +78,8 @@ export class SettingsPage implements vscode.Disposable {
 	private readonly page = new SinglePage<ToSettingsPage, FromSettingsPage>(() => this.create());
 	/** The files the page shows; the only ones it may open or create. */
 	private files = new Set<string>();
+	/** The project subagents the page shows as needing approval, by file: what Approve would acknowledge. */
+	private approvals = new Map<string, { readonly root: string; readonly project: string; readonly agent: Subagent }>();
 	/** The extension and memory lists the CLI last reported. */
 	private extensions: CliReport<ExtensionView> = { state: 'loading' };
 	private memory: CliReport<MemoryFileView> = { state: 'loading' };
@@ -163,7 +167,7 @@ export class SettingsPage implements vscode.Disposable {
 			return;
 		}
 		this.files = new Set([
-			...view.servers.map(s => s.file), ...view.rules.map(r => r.path), ...view.skills.flatMap(s => [s.file, s.settingsFile]), ...view.hooks.map(h => h.file),
+			...view.servers.map(s => s.file), ...view.rules.map(r => r.path), ...view.skills.flatMap(s => [s.file, s.settingsFile]), ...view.subagents.flatMap(s => [s.file, s.settingsFile]), ...view.hooks.map(h => h.file),
 			...view.memory.state === 'ready' ? view.memory.items.map(m => m.path) : [],
 		]);
 		page.post({ type: 'view', view });
@@ -252,6 +256,34 @@ export class SettingsPage implements vscode.Disposable {
 			skills.push(...project.map(s => ({ name: s.name, description: s.description, scope: folder.name, file: s.file, enabled: !off.has(s.name.toLowerCase()), settingsFile: file })));
 		}
 
+		// The CLI reads a project's subagents first, in a trusted folder that is not the home folder, and only the files
+		// the user acknowledged; then the user's own. A project's settings win over the user's for the same agent.
+		const subagentView = (agent: Subagent, scope: string, settingsFile: string, enabled: boolean): SubagentView => ({
+			name: agent.name, description: agent.description, scope, file: agent.file, settingsFile,
+			enabled: enabled && !agent.problem,
+			...agent.problem ? { problem: subagentProblem(agent.problem) } : {},
+		});
+		const subagents: SubagentView[] = (await loadSubagents(subagentsFolder(home), true))
+			.map(a => subagentView(a, personalLabel, this.personalSettings(), subagentEnabled(personal, a.name) ?? true));
+		const approvals = new Map<string, { readonly root: string; readonly project: string; readonly agent: Subagent }>();
+		const acknowledged = await readAcknowledgements(acknowledgementsFile(dir));
+		for (const { folder, file, settings } of vscode.workspace.isTrusted ? projects : []) {
+			const root = folder.uri.fsPath;
+			if (path.resolve(root) === path.resolve(home)) {
+				continue;
+			}
+			for (const agent of await loadSubagents(subagentsFolder(root), false)) {
+				const view = subagentView(agent, folder.name, file, subagentEnabled(settings, agent.name) ?? subagentEnabled(personal, agent.name) ?? true);
+				if (!agent.problem && !isAcknowledged(acknowledged, root, agent)) {
+					approvals.set(agent.file, { root, project: folder.name, agent });
+					subagents.push({ ...view, needsApproval: true });
+				} else {
+					subagents.push(view);
+				}
+			}
+		}
+		this.approvals = approvals;
+
 		// hooksConfig.disabled is merged across files, so a hook off in either is off;
 		// switching one on removes it from both lists (see the toggleHook message).
 		const personalOff = disabledHooks(personal);
@@ -274,7 +306,7 @@ export class SettingsPage implements vscode.Disposable {
 		return {
 			settings: await this.settingsView(),
 			servers,
-			skills, hooks, extensions: this.extensions, memory: this.memory, rules, preferences: this.preferencesView(personal),
+			skills, subagents, hooks, extensions: this.extensions, memory: this.memory, rules, preferences: this.preferencesView(personal),
 			contextCost: await this.contextCostView(folder, cost),
 			// Measuring costs model calls: a developer's button. The measures the chat made still show.
 			developer: developerToolsOn(),
@@ -534,6 +566,18 @@ export class SettingsPage implements vscode.Disposable {
 				case 'newSkill':
 					await this.newSkill();
 					break;
+				case 'newSubagent':
+					await this.newSubagent();
+					break;
+				case 'toggleSubagent':
+					if (!this.files.has(message.file)) {
+						return;
+					}
+					await this.toggleSubagent(message.file, message.name, message.enabled);
+					break;
+				case 'approveSubagent':
+					await this.approveSubagent(message.file);
+					break;
 				case 'addHook':
 					await this.addHook();
 					break;
@@ -700,6 +744,111 @@ export class SettingsPage implements vscode.Disposable {
 		await openAt(file, '## When to use');
 		this.offerRestart(vscode.l10n.t("Created the \"{0}\" skill. New agents can use it; it is also in the / menu.", slug));
 		await this.update();
+	}
+
+	/** New Subagent: a definition from a template in the agents folder, opened to fill in. */
+	private async newSubagent(): Promise<void> {
+		const title = vscode.l10n.t("New Subagent");
+		const scope = await this.pickScope(title, tildify(subagentsFolder(path.dirname(geminiDir()))), folder => path.join(path.basename(folder), '.gemini', 'agents'));
+		if (!scope) {
+			return;
+		}
+		const base = subagentsFolder(scope.folder ?? path.dirname(geminiDir()));
+		const name = await vscode.window.showInputBox({
+			title: `${title} (1/2)`,
+			prompt: vscode.l10n.t("A short name, such as test-writer or api-reviewer"),
+			validateInput: async value => {
+				const slug = skillSlug(value);
+				if (!slug) {
+					return vscode.l10n.t("Use letters and numbers.");
+				}
+				return await fs.access(path.join(base, `${slug}.md`)).then(() => vscode.l10n.t("{0} already exists.", slug), () => undefined);
+			},
+		});
+		if (!name) {
+			return;
+		}
+		const description = await vscode.window.showInputBox({
+			title: `${title} (2/2)`,
+			prompt: vscode.l10n.t("What to hand it, in one sentence; Gemini reads this to decide"),
+			placeHolder: vscode.l10n.t("Writes unit tests for a change and runs them."),
+			validateInput: value => value.trim() ? undefined : vscode.l10n.t("Say what it is for."),
+		});
+		if (!description) {
+			return;
+		}
+		const slug = skillSlug(name);
+		const file = path.join(base, `${slug}.md`);
+		await fs.mkdir(base, { recursive: true });
+		try {
+			await fs.writeFile(file, subagentTemplate(slug, description), { flag: 'wx' });
+		} catch (err) {
+			if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {
+				throw err;
+			}
+			// Made since the name was checked, perhaps in another window: open it rather than overwrite it.
+			void vscode.window.showWarningMessage(vscode.l10n.t("The \"{0}\" subagent already exists.", slug));
+			await openAt(file);
+			return;
+		}
+		await openAt(file, '## What you do');
+		if (scope.folder) {
+			// A project's file loads only once approved as it is, and this one is still a template.
+			void vscode.window.showInformationMessage(vscode.l10n.t("Created the \"{0}\" subagent. Fill it in, then approve it on the Settings page.", slug));
+		} else {
+			this.offerRestart(vscode.l10n.t("Created the \"{0}\" subagent. New agents can hand it work; it is also in the @ menu.", slug));
+		}
+		await this.update();
+	}
+
+	/** Switches a subagent on or off in the settings file of its scope. */
+	private async toggleSubagent(file: string, name: string, enabled: boolean): Promise<void> {
+		if (!await setSubagentEnabled(file, name, enabled)) {
+			await this.cannotRewrite(file, '"agents"');
+			return;
+		}
+		const personal = this.personalSettings();
+		// A project's file says nothing once the agent is on there, so the personal file's "off" would still apply.
+		if (enabled && file !== personal && subagentEnabled(await readSettingsFile(personal), name) === false && !await setSubagentEnabled(personal, name, true)) {
+			await this.cannotRewrite(personal, '"agents"');
+			return;
+		}
+		this.offerRestart(enabled
+			? vscode.l10n.t("\"{0}\" is on for new agents.", name)
+			: vscode.l10n.t("\"{0}\" is off for new agents.", name));
+	}
+
+	/**
+	 * Approve: records the project's file, as the page showed it, in the CLI's
+	 * own acknowledgements, which only the CLI's terminal interface asks for.
+	 */
+	private async approveSubagent(file: string): Promise<void> {
+		const pending = this.approvals.get(file);
+		if (!pending) {
+			return;
+		}
+		const { root, project, agent } = pending;
+		const approve = vscode.l10n.t("Approve");
+		const open = vscode.l10n.t("Open File");
+		const answer = await vscode.window.showWarningMessage(
+			vscode.l10n.t("Let agents in {0} use the \"{1}\" subagent?", project, agent.name),
+			{ modal: true, detail: vscode.l10n.t("Its file comes with the project and gives the subagent its instructions and tools. Read it before you approve. If the file changes, it needs approval again.") },
+			approve, open);
+		if (answer === open) {
+			await openAt(file);
+			return;
+		}
+		if (answer !== approve) {
+			return;
+		}
+		const now = await fs.readFile(file, 'utf8').then(subagentHash, () => undefined);
+		if (now !== agent.hash) {
+			void vscode.window.showWarningMessage(vscode.l10n.t("The \"{0}\" subagent's file changed since the page showed it, so it was not approved.", agent.name));
+			await this.update();
+			return;
+		}
+		await acknowledgeSubagent(acknowledgementsFile(geminiDir()), root, agent);
+		this.offerRestart(vscode.l10n.t("Approved \"{0}\". New agents in {1} can hand it work.", agent.name, project));
 	}
 
 	private async addHook(): Promise<void> {
@@ -930,6 +1079,14 @@ export function settingsPageStrings(): SettingsPageStrings {
 		skillsHint: vscode.l10n.t("Know-how Gemini loads when a task calls for it, such as how to cut a release. Pick one from the / menu to use it now."),
 		newSkill: vscode.l10n.t("New Skill"),
 		noSkills: vscode.l10n.t("No skills yet."),
+		subagents: vscode.l10n.t("Subagents"),
+		subagentsHint: vscode.l10n.t("Helpers an agent can hand part of a task to, each with its own instructions and tools. Pick one from the @ menu to use it now."),
+		newSubagent: vscode.l10n.t("New Subagent"),
+		noSubagents: vscode.l10n.t("No subagents yet."),
+		enableSubagent: vscode.l10n.t("Use this subagent"),
+		needsApproval: vscode.l10n.t("Needs approval"),
+		approvalHint: vscode.l10n.t("This project's file is new or has changed. Agents do not load it until you approve it."),
+		approve: vscode.l10n.t("Approve"),
 		hooks: vscode.l10n.t("Hooks"),
 		hooksHint: vscode.l10n.t("Commands the CLI runs at set points, such as a formatter after every edit. A project's hooks run once you trust its folder."),
 		addHook: vscode.l10n.t("Add Hook"),
@@ -993,6 +1150,16 @@ export function settingsPageStrings(): SettingsPageStrings {
 }
 
 /** A Trusted Folders row in plain words. */
+/** Why the CLI would not load a subagent's file. */
+function subagentProblem(problem: NonNullable<Subagent['problem']>): string {
+	switch (problem.kind) {
+		case 'frontmatter': return vscode.l10n.t("Not loaded: the file does not start with front matter between \"---\" lines.");
+		case 'name': return vscode.l10n.t("Not loaded: the name must be lowercase letters, numbers, dashes or underscores.");
+		case 'description': return vscode.l10n.t("Not loaded: the file has no description.");
+		case 'key': return vscode.l10n.t("Not loaded: the CLI does not know the \"{0}\" key.", problem.key);
+	}
+}
+
 function trustRowView(row: TrustRow): TrustRowView {
 	const base = { folder: tildify(row.folder), ...row.rule ? { rule: row.rule } : {} };
 	switch (row.kind) {

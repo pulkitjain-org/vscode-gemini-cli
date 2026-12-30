@@ -781,6 +781,11 @@ button.option-button .codicon-chevron-down {
 	border: 1px solid var(--gemini-border);
 }
 
+.settings .tag.warn {
+	color: var(--gemini-warn);
+	border-color: color-mix(in srgb, var(--gemini-warn) 40%, transparent);
+}
+
 .settings .tag.subtle {
 	color: var(--gemini-faint);
 	overflow: hidden;

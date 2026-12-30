@@ -10,7 +10,7 @@ import {
 	acceptsEnhanceReply, coalesceUpdates, HeldUpdates, attachmentIcon, carriesFiles, codeLanguage, composerHeightLimit, currentActivity, currentPrompt, promptStep, replyPreview, formatClock, turnStart, draggedHeight, emptyFence, enhanceButtonPlacement, enhanceOriginal, type EnhancePhase, enhancePhaseAfterInput, enhanceShortcutLabel, enhanceText, fileReference, fileUris, folderOf, format, formatDuration, formatSentAt, isEnhanceShortcut, isQueueShortcut,
 	groupCommands, imageName, indexOfItem, isNearBottom, matchCommands, mentionAt, mentionInsertion, permissionChoices, planIcon, cardKey, waitingPermission, replyBefore, restoredHeight,
 	formatTokens, resetsIn, sameAttachment, slashQuery, thoughtSeconds, toolKindIcon, withAppended, withoutMention, wrapIndex,
-	enterAction, mentionGroup, symbolIcon,
+	enterAction, mentionGroup, symbolIcon, withSubagentMention,
 } from '../../webview-src/chatLogic';
 
 describe('format', () => {
@@ -596,11 +596,23 @@ describe('enterAction', () => {
 describe('the @ picker\'s groups', () => {
 	it('puts each row in its group, with a symbol icon for each of the index\'s kinds', () => {
 		expect({
-			groups: (['file', 'folder', 'symbol', 'problems', 'changes', 'terminal'] as const).map(mentionGroup),
+			groups: (['subagent', 'file', 'folder', 'symbol', 'problems', 'changes', 'terminal'] as const).map(mentionGroup),
 			icons: ['function', 'class', 'type', 'trait', 'heading'].map(symbolIcon),
 		}).toEqual({
-			groups: ['files', 'folders', 'symbols', 'workspace', 'workspace', 'workspace'],
+			groups: ['subagents', 'files', 'folders', 'symbols', 'workspace', 'workspace', 'workspace'],
 			icons: ['symbol-function', 'symbol-class', 'symbol-interface', 'symbol-interface', 'symbol-misc'],
 		});
+	});
+
+	it('completes a picked subagent in the text, keeping what follows', () => {
+		expect([
+			withSubagentMention('@te', 0, 'te', 'test-writer'),
+			withSubagentMention('ask @te to cover it', 4, 'te', 'test-writer'),
+			withSubagentMention('ask @', 4, '', 'test-writer'),
+		]).toEqual([
+			{ text: '@test-writer ', caret: 13 },
+			{ text: 'ask @test-writer to cover it', caret: 17 },
+			{ text: 'ask @test-writer ', caret: 17 },
+		]);
 	});
 });

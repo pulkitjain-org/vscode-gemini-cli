@@ -33,7 +33,7 @@ const sections: SettingSectionView[] = [
 function view(settings: readonly SettingSectionView[] = sections): SettingsPageView {
 	return {
 		settings,
-		servers: [], skills: [], hooks: [], rules: [],
+		servers: [], skills: [], subagents: [], hooks: [], rules: [],
 		extensions: { state: 'unavailable', message: 'Not running.' },
 		memory: { state: 'unavailable', message: 'Not running.' },
 		preferences: { defaultApprovalMode: 'default', defaultApprovalModeChoices: [{ value: 'default', label: 'Default' }], permanentApproval: true, planRouting: true, usageStatistics: false, keepChats: '30d', keepChatsChoices: [{ value: '30d', label: '30 days' }], tuning: [{ key: 'requestTimeoutMs', label: 'Wait for the model to start answering', hint: 'How long the Gemini CLI waits.', current: '60000', choices: [{ value: '60000', label: '60 s (the CLI\'s default)' }, { value: '180000', label: '180 s' }] }], display: '~/.gemini/settings.json' },
@@ -250,5 +250,41 @@ describe('the Settings page\'s controls', () => {
 		sendToPage({ type: 'view', view: view() });
 		const picker = main().querySelector('[data-key="gemini.chat.sendWith"] .select-menu-button') as HTMLElement;
 		expect({ gone: { mousedown: fewer.mousedown - same.mousedown, scroll: fewer.scroll - same.scroll }, titled, picker: picker.dataset.tip }).toEqual({ gone: { mousedown: 1, scroll: 1 }, titled: 0, picker: 'Enter sends.' });
+	});
+
+	it('lists subagents with a switch each, Approve on a project file not yet approved, and the reason on a file the CLI would refuse', () => {
+		sendToPage({
+			type: 'view', view: {
+				...view(), subagents: [
+					{ name: 'test-writer', description: 'Writes tests.', scope: 'Personal', file: '/home/.gemini/agents/test-writer.md', enabled: true, settingsFile: '/home/.gemini/settings.json' },
+					{ name: 'api-reviewer', description: 'Reviews handlers.', scope: 'shop', file: '/code/shop/.gemini/agents/api-reviewer.md', enabled: true, settingsFile: '/code/shop/.gemini/settings.json', needsApproval: true },
+					{ name: 'notes.md', description: '', scope: 'Personal', file: '/home/.gemini/agents/notes.md', enabled: false, settingsFile: '/home/.gemini/settings.json', problem: 'Not loaded: the file has no description.' },
+				],
+			},
+		});
+		const rows = [...main().querySelectorAll('.row.subagent')];
+		posted.length = 0;
+		(rows[0].querySelector('.switch') as HTMLButtonElement).click();
+		[...rows[1].querySelectorAll('button')].find(b => b.textContent === strings.approve)!.click();
+		const shown = rows.map(row => ({
+			name: row.querySelector('.name')?.textContent,
+			tags: [...row.querySelectorAll('.tag')].map(tag => tag.textContent),
+			lines: [...row.querySelectorAll('.row-detail, .row-problem')].map(line => line.textContent),
+			off: (row.querySelector('.switch') as HTMLButtonElement).disabled,
+			buttons: [...row.querySelectorAll('button:not(.switch):not(.icon-button)')].map(b => b.textContent),
+		}));
+		sendToPage({ type: 'view', view: view() });
+		expect({ shown, posted: [...posted], empty: main().querySelector('.row.subagent') === null }).toEqual({
+			shown: [
+				{ name: '@test-writer', tags: ['Personal'], lines: ['Writes tests.'], off: false, buttons: [] },
+				{ name: '@api-reviewer', tags: ['shop', strings.needsApproval], lines: ['Reviews handlers.', strings.approvalHint], off: false, buttons: [strings.approve] },
+				{ name: 'notes.md', tags: ['Personal'], lines: ['Not loaded: the file has no description.'], off: true, buttons: [] },
+			],
+			posted: [
+				{ type: 'toggleSubagent', file: '/home/.gemini/settings.json', name: 'test-writer', enabled: false },
+				{ type: 'approveSubagent', file: '/code/shop/.gemini/agents/api-reviewer.md' },
+			],
+			empty: true,
+		});
 	});
 });
