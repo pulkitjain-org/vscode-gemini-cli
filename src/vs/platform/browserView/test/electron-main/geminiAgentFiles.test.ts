@@ -277,6 +277,33 @@ suite('GeminiAgentFiles', () => {
 		closeAll();
 	});
 
+	test('treats a page from the local network as one the agent may have written, and still asks before one is reached', async () => {
+		const { asked, session, page, closeAll } = setup();
+		const lan = page(1, agent);
+		lan.url = 'http://192.168.1.20:5173/';
+		const named = page(2, agent);
+		named.url = 'http://devbox.local:3000/';
+		const local = page(3, agent);
+		local.url = 'file:///w/index.html';
+		const publicAddress = page(4, agent);
+		publicAddress.url = 'http://172.32.0.1/';
+		assert.deepStrictEqual({
+			lanToIntranet: await session.load('https://intranet.example/api', 1, 'xhr'),
+			namedToIntranet: await session.load('https://intranet.example/api', 2, 'xhr'),
+			fileToLan: await session.load('http://10.0.0.5/admin', 3, 'xhr'),
+			publicToIntranet: await session.load('https://intranet.example/api', 4, 'xhr'),
+			asked,
+		}, {
+			lanToIntranet: false,
+			namedToIntranet: false,
+			// Asked about, as any site is, and the user said yes.
+			fileToLan: true,
+			publicToIntranet: true,
+			asked: ['7 a1 https://intranet.example/api', '7 a1 https://intranet.example/api', '7 a1 http://10.0.0.5/admin'],
+		});
+		closeAll();
+	});
+
 	test('holds a local page\'s WebSockets to other sites, asking by the site\'s http address', async () => {
 		const { asked, session, page, closeAll } = setup();
 		const local = page(1, agent);
