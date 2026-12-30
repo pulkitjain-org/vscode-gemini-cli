@@ -151,11 +151,12 @@ export class ChatCheckpoints {
 		const files = new WorkspaceFileSystem();
 		const current = await Promise.all(plan.restores.map(r => files.readTextFile(r.path).catch(() => undefined)));
 		const changedSince = plan.restores.filter((r, i) => (current[i] ?? '') !== r.agentText);
-		if ((plan.laterTurns && !rewinding) || changedSince.length) {
+		if ((plan.laterTurns && !rewinding) || changedSince.length || plan.editedBetween.length) {
 			const undo = vscode.l10n.t("Undo Changes");
 			const detail = [
 				plan.laterTurns === 1 ? vscode.l10n.t("This also undoes the changes from the reply after it.") : plan.laterTurns ? vscode.l10n.t("This also undoes the changes from the {0} replies after it.", plan.laterTurns) : '',
 				changedSince.length ? vscode.l10n.t("These files changed after Gemini edited them, and those changes will be lost: {0}", changedSince.map(r => path.basename(r.path)).join(', ')) : '',
+				plan.editedBetween.length ? vscode.l10n.t("These files were edited between two of the replies being undone, and those edits will be lost: {0}", plan.editedBetween.map(file => path.basename(file)).join(', ')) : '',
 			].filter(Boolean).join('\n\n');
 			if (await vscode.window.showWarningMessage(vscode.l10n.t("Undo the changes to {0} files?", plan.restores.length), { modal: true, detail }, undo) !== undo) {
 				return false;
@@ -163,6 +164,7 @@ export class ChatCheckpoints {
 		}
 		const restored: acp.Diff[] = [];
 		const failed: string[] = [];
+		const notRestored: string[] = [];
 		for (const [i, restore] of plan.restores.entries()) {
 			try {
 				if (restore.text === undefined) {
@@ -173,10 +175,16 @@ export class ChatCheckpoints {
 				restored.push({ path: restore.path, oldText: current[i] ?? '', newText: restore.text ?? '' });
 			} catch (err) {
 				failed.push(`${path.basename(restore.path)}: ${errorMessage(err)}`);
+				notRestored.push(restore.path);
 			}
 		}
-		for (const undone of this.checkpoints.undone(id)) {
+		// The files that could not be put back keep what they held before, on this turn: Undo is there to try again.
+		const forgotten = this.checkpoints.undone(id, notRestored);
+		for (const undone of forgotten) {
 			this.transcript.updateTurnEnd(undone, { undo: 'undone' });
+		}
+		if (!forgotten.includes(id)) {
+			this.transcript.updateTurnEnd(id, { files: this.checkpoints.fileCount(id), undo: 'available' });
 		}
 		this.save();
 		if (restored.length) {
@@ -191,7 +199,7 @@ export class ChatCheckpoints {
 				: vscode.l10n.t("Undid the changes to {0} files. Gemini will be told with your next message.", restored.length));
 		}
 		if (failed.length) {
-			this.transcript.addNotice(vscode.l10n.t("Some files could not be put back: {0}", failed.join('; ')), 'error');
+			this.transcript.addNotice(vscode.l10n.t("Some files could not be put back: {0}. Undo is still there for them.", failed.join('; ')), 'error');
 		}
 		return true;
 	}

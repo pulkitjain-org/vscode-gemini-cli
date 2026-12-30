@@ -21,7 +21,7 @@ import { execFile } from 'node:child_process';
 import { constants, promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { GitError } from './worktrees';
+import { GitError, hardenedGitEnv } from './worktrees';
 
 const linkMode = '120000';
 
@@ -65,7 +65,7 @@ interface RunOptions {
 
 function run(cwd: string, args: readonly string[], options: RunOptions = {}): Promise<{ stdout: Buffer; code: number }> {
 	return new Promise((resolve, reject) => {
-		const child = execFile('git', args, { cwd, encoding: 'buffer', maxBuffer: 1024 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', ...options.env } }, (err, stdout, stderr) => {
+		const child = execFile('git', args, { cwd, encoding: 'buffer', maxBuffer: 1024 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', ...options.env, ...hardenedGitEnv(cwd) } }, (err, stdout, stderr) => {
 			const code = err && typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : err ? -1 : 0;
 			if (err && !(options.okCodes?.(code))) {
 				const raw = stderr.toString();
@@ -170,8 +170,12 @@ interface Entry {
 	readonly mode: string;
 }
 
-/** Each path's blob and mode in `tree`; paths it doesn't have are left out. */
-async function entries(repository: string, tree: string, paths: readonly string[]): Promise<Map<string, Entry>> {
+/**
+ * Each path's blob and mode in `tree`; paths it doesn't have are left out. A path that is there as
+ * something other than a file (a submodule's commit) is left out too, and named in `others` when
+ * given: it reads as missing, so two trees that differ only in it would otherwise look the same.
+ */
+async function entries(repository: string, tree: string, paths: readonly string[], others?: Set<string>): Promise<Map<string, Entry>> {
 	const found = new Map<string, Entry>();
 	for (const chunk of chunks(paths, 200)) {
 		const out = await text(repository, ['ls-tree', '-z', '--full-tree', tree, '--', ...chunk]);
@@ -179,6 +183,8 @@ async function entries(repository: string, tree: string, paths: readonly string[
 			const match = /^(\d+) (\w+) ([0-9a-f]+)\t(.*)$/s.exec(line);
 			if (match && match[2] === 'blob') {
 				found.set(match[4], { oid: match[3], mode: match[1] });
+			} else if (match) {
+				others?.add(match[4]);
 			}
 		}
 	}
@@ -416,13 +422,19 @@ async function remove(file: string, top: string): Promise<void> {
  */
 export async function applyTrees(repository: string, target: string, from: string, to: string, options: ApplyOptions): Promise<ApplyResult> {
 	const files = options.paths ?? await changedFiles(repository, from, to);
-	const [before, after] = await Promise.all([entries(repository, from, files), entries(repository, to, files)]);
+	const notFiles = new Set<string>();
+	const [before, after] = await Promise.all([entries(repository, from, files, notFiles), entries(repository, to, files, notFiles)]);
 	const changed: string[] = [];
 	const conflicts: string[] = [];
 	const unmerged: string[] = [];
 	const skipped: string[] = [];
 	const work: string[] = [];
 	for (const file of files) {
+		if (notFiles.has(file)) {
+			// A submodule moved to another commit: not a file to write, and said rather than passed over.
+			unmerged.push(file);
+			continue;
+		}
 		if (sameEntry(before.get(file), after.get(file))) {
 			continue;
 		}
@@ -645,17 +657,19 @@ export async function treeWithEntries(repository: string, tree: string, source: 
  * with conflict markers (or ours, when it can't be merged), or theirs.
  */
 export async function mergeTrees(repository: string, ours: string, base: string, theirs: string, paths: readonly string[], onConflict: 'markers' | 'theirs'): Promise<{ readonly tree: string; readonly conflicts: readonly string[] }> {
-	const [o, b, t] = await Promise.all([entries(repository, ours, paths), entries(repository, base, paths), entries(repository, theirs, paths)]);
+	const notFiles = new Set<string>();
+	const [o, b, t] = await Promise.all([entries(repository, ours, paths, notFiles), entries(repository, base, paths, notFiles), entries(repository, theirs, paths, notFiles)]);
 	const set: { path: string; entry: Entry }[] = [];
 	const drop: string[] = [];
-	const conflicts: string[] = [];
+	// A submodule's commit can't be merged here: ours stays, and it is said.
+	const conflicts: string[] = paths.filter(file => notFiles.has(file));
 	const take = (file: string, entry: Entry | undefined) => entry ? set.push({ path: file, entry }) : drop.push(file);
 	const both = paths.filter(file => !sameEntry(b.get(file), t.get(file)) && !sameEntry(o.get(file), b.get(file)) && !sameEntry(o.get(file), t.get(file)));
 	const textual = both.filter(file => [o, b, t].every(side => side.get(file)?.mode !== linkMode) && o.has(file) && t.has(file));
 	const data = await rawBlobs(repository, textual.flatMap(file => [o, b, t].flatMap(side => side.get(file)?.oid ?? [])));
 	for (const file of paths) {
 		const [mine, start, other] = [o.get(file), b.get(file), t.get(file)];
-		if (sameEntry(start, other) || sameEntry(mine, other)) {
+		if (notFiles.has(file) || sameEntry(start, other) || sameEntry(mine, other)) {
 			continue;
 		}
 		if (sameEntry(mine, start)) {

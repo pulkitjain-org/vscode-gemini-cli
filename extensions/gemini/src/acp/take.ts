@@ -16,6 +16,7 @@
 
 import * as path from 'node:path';
 import type { AgentTried } from './agents';
+import { git, uncommittedCount } from './worktrees';
 
 /** What is known about a merge of an agent's branch before it is made. */
 export interface TakeFacts {
@@ -101,4 +102,14 @@ export function mergedElsewhere(merged: string | undefined, tip: string | undefi
 export function takenIn(tried: AgentTried | undefined, repository: string): boolean {
 	const here = tried?.repos.filter(repo => path.resolve(repo.repository) === path.resolve(repository)) ?? [];
 	return here.length > 0 && (tried?.state === 'kept' || here.some(repo => repo.kept !== undefined));
+}
+
+/**
+ * Whether the copy in `folder` is still on the commit GitLab merged (`sha`) with nothing uncommitted: asked
+ * again each time the copy is about to go, since an answer to a notice can come hours after the check that showed it.
+ */
+export function mergedCopyUntouched(folder: string, sha: string | undefined): Promise<boolean> {
+	return sha
+		? Promise.all([git(folder, ['rev-parse', 'HEAD']), uncommittedCount(folder)]).then(([tip, changes]) => mergedElsewhere(sha, tip.trim(), changes), () => false)
+		: Promise.resolve(false);
 }

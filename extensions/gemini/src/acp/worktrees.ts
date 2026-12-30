@@ -446,11 +446,24 @@ export async function uncommittedCount(folder: string): Promise<number> {
 }
 
 export async function worktreeStatus(worktree: AgentWorktree, into: string): Promise<WorktreeStatus> {
-	const [uncommitted, commits] = await Promise.all([
+	const [uncommitted, onBranch, elsewhere] = await Promise.all([
 		uncommittedCount(worktree.folder),
 		unmergedCommits(worktree.folder, worktree.branch, into),
+		offBranchCommits(worktree.folder, worktree.branch, into),
 	]);
-	return { uncommitted, commits };
+	return { uncommitted, commits: onBranch === undefined || elsewhere === undefined ? undefined : onBranch + elsewhere };
+}
+
+/**
+ * How many commits the copy has checked out that neither its recorded `branch` nor `into` has: an
+ * agent that detached, or switched to a branch of its own making, and committed there. Counted on
+ * the branch alone, such a copy read as empty and was removed with them. 0 on the branch itself;
+ * undefined when git could not count them.
+ */
+async function offBranchCommits(folder: string, branch: string, into: string): Promise<number | undefined> {
+	const count = async (args: readonly string[]) => Number((await git(folder, ['rev-list', '--count', 'HEAD', '--not', ...args])).trim());
+	// `into` may be gone: then against the branch alone, which counts more, never less.
+	return count([branch, into]).catch(() => count([branch])).catch(() => undefined);
 }
 
 /** What a merge into `repository`'s checked-out branch meets there. */

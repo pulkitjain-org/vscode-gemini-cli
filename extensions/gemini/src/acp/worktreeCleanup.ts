@@ -25,7 +25,7 @@ import { busyElsewhere, copyMark } from './copyBusy';
 import { checksFolderName } from './checksBranch';
 import { samePath, writeFileAtomic } from './fsUtil';
 import { foldersTwoDown, type WorktreeCandidate } from './storageUsage';
-import { mergedElsewhere } from './take';
+import { mergedCopyUntouched } from './take';
 import { allReviewsHome, allThreadsHome, type AgentWorktree, currentBranch, git, inBatches, isAgentFolder, isReviewCheckout, mainRepository, pathExists, uncommittedCount, worktreeStatus, type WorktreeStatus } from './worktrees';
 
 /** How many agents' worktrees are asked of git at once. */
@@ -69,7 +69,7 @@ export async function cleanupWorktrees(agents: CleanupAgents, home: string = os.
 			if (repository && await pathExists(record.worktree.folder)) {
 				// Merged in GitLab at the commit the copy is still on: nothing is left over, though the local target may lack the merge (not pulled yet, or squashed).
 				const sha = record.resolved.sha;
-				const there = sha ? await Promise.all([git(record.worktree.folder, ['rev-parse', 'HEAD']), uncommittedCount(record.worktree.folder)]).then(([tip, changes]) => mergedElsewhere(sha, tip.trim(), changes), () => false) : false;
+				const there = await mergedCopyUntouched(record.worktree.folder, sha);
 				found.push({ agent: record.id, kind: 'merged', ...record.resolved.kind === 'kept' ? { taken: true } : {}, repository, worktree: record.worktree, status: there ? { uncommitted: 0, commits: 0 } : await statusOf(record.worktree, await currentBranch(repository).catch(() => undefined)) });
 			}
 		} else if (record.worktree && isReviewCheckout(record.worktree, home) && !agents.reviewing(record.id)) {

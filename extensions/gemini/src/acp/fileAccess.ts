@@ -168,6 +168,9 @@ export type WriteGuard = (sessionId: string, filePath: string, content: string) 
 /** How many sessions' latest refusals are kept for `lastDenial`. */
 const keptDenials = 50;
 
+/** How many files made by a write are remembered (`wasCreated`). */
+const keptMade = 2000;
+
 /**
  * The `fs/*` handlers for AgentConnection, with the policy applied.
  * `lastDenial` gives a session's latest refusal: gemini-cli turns the
@@ -185,8 +188,13 @@ export function createFileHandlers(fileSystem: ClientFileSystem, policy: (sessio
 		}
 		return error;
 	};
+	// The files a write here made, newest last. The CLI reads a missing file as empty (below), so its diff says the
+	// same for a new file as for one that was there and empty: this is what tells them apart afterwards.
+	const made = new Set<string>();
 	return {
 		lastDenial: (sessionId: string): string | undefined => denials.get(sessionId),
+		/** Whether the last write to `filePath` through these handlers made the file. */
+		wasCreated: (filePath: string): boolean => made.has(path.resolve(filePath)),
 		async readTextFile(params: acp.ReadTextFileRequest): Promise<acp.ReadTextFileResponse> {
 			const denied = await checkFileAccess(params.path, 'read', policy(params.sessionId));
 			if (denied) {
@@ -209,7 +217,16 @@ export function createFileHandlers(fileSystem: ClientFileSystem, policy: (sessio
 			if (denied) {
 				throw refuse(params.sessionId, params.path, denied);
 			}
+			const missing = await fileSystem.readTextFile(params.path).then(text => text === undefined, () => false);
 			await fileSystem.writeTextFile(params.path, params.content);
+			const key = path.resolve(params.path);
+			made.delete(key);
+			if (missing) {
+				made.add(key);
+				for (const old of [...made].slice(0, Math.max(0, made.size - keptMade))) {
+					made.delete(old);
+				}
+			}
 			return {};
 		},
 	};

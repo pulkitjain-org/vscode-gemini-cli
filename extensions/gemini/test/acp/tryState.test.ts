@@ -6,7 +6,7 @@
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { triedIn, type AgentRecord, type AgentTried, type TriedRepo } from '../../src/acp/agents';
-import { afterTakeBack, changedKeys, editsToSend, foldersMoved, keptRepo, paused, settleConflicts, takeBackTree, triedPaths, withProblems } from '../../src/acp/tryState';
+import { afterTakeBack, changedKeys, editsToSend, foldersMoved, keptRepo, notTaken, paused, settleConflicts, takeBackTree, triedPaths, withProblems } from '../../src/acp/tryState';
 
 const repo: TriedRepo = { key: '', repository: '/work/shop', worktree: '/threads/fix', base: 'base', start: 'c0', tree: 'tree', files: ['src/cart.ts', 'src/tax.ts'] };
 
@@ -51,7 +51,9 @@ describe('tryState', () => {
 	});
 
 	it('keeps a repository\'s trees and files, and drops what only an update needs', () => {
-		expect(keptRepo({ ...repo, kept: 'k', applied: 'a', back: 'b', conflicts: ['x'], unmerged: ['y'], deferred: ['z'], mixed: ['w'] })).toEqual(repo);
+		// What could not be applied stays on the record: the agent's copy is the only place it is.
+		const kept = keptRepo({ ...repo, kept: 'k', applied: 'a', back: 'b', conflicts: ['x'], unmerged: ['y'], deferred: ['z'], mixed: ['w'] });
+		expect([kept, keptRepo(repo), notTaken({ state: 'kept', repos: [kept, kept, repo], at: 0 })]).toEqual([{ ...repo, unmerged: ['y'] }, repo, ['y']]);
 	});
 
 	it('drops conflicts once their markers are gone and unmerged files once they hold the thread\'s version', () => {

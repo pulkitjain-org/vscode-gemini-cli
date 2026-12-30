@@ -209,7 +209,8 @@ export class Lessons implements vscode.Disposable {
 			return { file: path.join(base, name, 'SKILL.md'), before: '', after: skill.text.replace(`name: ${skill.name}`, `name: ${name}`) };
 		}
 		const file = open.target === 'own' ? path.join(geminiDir(), await this.rulesName()) : path.join(open.folder, await this.rulesName(open.folder));
-		const before = await fs.readFile(file, 'utf8').catch(() => '');
+		// With unsaved edits in an editor, those are what the lesson is added to: built from the disk, the new text would replace them.
+		const before = unsavedText(file) ?? await fs.readFile(file, 'utf8').catch(() => '');
 		return { file, before, after: withLesson(before, rule) };
 	}
 
@@ -249,7 +250,8 @@ export class Lessons implements vscode.Disposable {
 			return;
 		}
 		try {
-			if (open.target === 'repository') {
+			if (open.target === 'repository' || unsavedText(change.file) !== undefined) {
+				// Through the editor, which holds the file's text when it is open.
 				await this.deps.write(change.file, change.after);
 			} else {
 				await fs.mkdir(path.dirname(change.file), { recursive: true });
@@ -316,4 +318,9 @@ function lessonsStrings(): LessonsStrings {
 		change: vscode.l10n.t("The change a save would make"),
 		nothingSaved: vscode.l10n.t("Nothing is saved until you approve."),
 	};
+}
+
+/** The text of `file` in an editor that has unsaved edits to it; undefined when there is none. */
+function unsavedText(file: string): string | undefined {
+	return vscode.workspace.textDocuments.find(document => document.isDirty && document.uri.scheme === 'file' && document.uri.fsPath === file)?.getText();
 }

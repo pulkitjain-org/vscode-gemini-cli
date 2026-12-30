@@ -83,6 +83,18 @@ describe('worktrees', () => {
 		expect(await worktreeStatus(worktree, 'main')).toEqual({ uncommitted: 0, commits: 0 });
 	});
 
+	it('counts what the copy has checked out, when the agent detached or switched branch and committed there', async () => {
+		const worktree = await createWorktree(repo, 'gemini/fix-total', '', home);
+		await git(worktree.folder, ['checkout', '--quiet', '--detach']);
+		await fs.writeFile(path.join(worktree.folder, 'src', 'cart.ts'), 'export const total = 2;\n');
+		await commitAll(worktree.folder, 'Detached work');
+		const detached = await worktreeStatus(worktree, 'main');
+		await git(worktree.folder, ['checkout', '--quiet', '-b', 'side']);
+		await fs.writeFile(path.join(worktree.folder, 'src', 'tax.ts'), 'export const tax = 0;\n');
+		await commitAll(worktree.folder, 'More, on a branch of its own');
+		expect([detached, await worktreeStatus(worktree, 'main')]).toEqual([{ uncommitted: 0, commits: 1 }, { uncommitted: 0, commits: 2 }]);
+	});
+
 	it('never counts a branch\'s commits as none when its base is gone', async () => {
 		const worktree = await createWorktree(repo, 'gemini/fix-total', '', home);
 		await fs.writeFile(path.join(worktree.folder, 'src', 'cart.ts'), 'export const total = 2;\n');

@@ -21,7 +21,7 @@ import * as vscode from 'vscode';
 import type { CompletedEdit } from '../../acp/agentChanges';
 import { triedIn, type AgentRecord, type AgentsModel, type AgentTried, type DiscardedRepo, type TriedRepo } from '../../acp/agents';
 import { errorMessage } from '../../acp/errors';
-import { afterTakeBack, changedKeys, editsToSend, foldersMoved, interruptedTry, keptRepo, paused, settleConflicts, takeBackTree, triedPaths, withProblems } from '../../acp/tryState';
+import { afterTakeBack, changedKeys, editsToSend, foldersMoved, interruptedTry, keptRepo, notTaken, paused, settleConflicts, takeBackTree, triedPaths, withProblems } from '../../acp/tryState';
 import { discardOffer } from '../../acp/workCard';
 import { appliedAfterTry, appliedAfterUpdate, applyTrees, changedFiles, contains, deleteRef, deleteRefs, editedSince, filesWithMarkers, resetFolder, restoreSnapshot, saveSnapshot, sendEdits as sendEditTrees, setRef, snapshotTree, startOf, treeOf, treeWithEntries, type ApplyResult } from '../../acp/worktreeApply';
 import { commitAll, git, repositoryRoot, uncommittedCount } from '../../acp/worktrees';
@@ -356,8 +356,18 @@ export class AgentTries implements vscode.Disposable {
 			this.host.model.setTried(id, { state: 'kept', repos, at: Date.now(), ...tried.updates ? { updates: tried.updates } : {} });
 			this.host.setResolved(id, true);
 			this.watchHeads();
-			const files = repos.reduce((sum, repo) => sum + repo.files.length, 0);
 			const scm = vscode.l10n.t("Open Source Control");
+			// Files that could not be applied (a binary changed on both sides, a folder in the way) are only in the agent's copy: it stays, and they are named.
+			const left = notTaken({ state: 'kept', repos, at: 0 });
+			if (left.length) {
+				void Promise.resolve(vscode.window.showWarningMessage(vscode.l10n.t("Took the work of \"{0}\", except {1}, which could not be applied and are as you had them. The agent's copy and its branch stay, since those files are only there. Copy them over by hand, or ask the agent to redo them.", record.title, names(left)), scm)).then(choice => {
+					if (choice === scm) {
+						void vscode.commands.executeCommand('workbench.view.scm');
+					}
+				});
+				return true;
+			}
+			const files = repos.reduce((sum, repo) => sum + repo.files.length, 0);
 			// The taken work is the user's now, but uncommitted: its copy and branch go when they say so, not by themselves.
 			const remove = vscode.l10n.t("Remove the Agent's Copy");
 			const finishing = !record.project && !record.repos?.length;
@@ -674,7 +684,10 @@ export class AgentTries implements vscode.Disposable {
 			return;
 		}
 		if (!await this.keptClean(record)) {
-			void vscode.window.showInformationMessage(vscode.l10n.t("The copy of \"{0}\" holds changes made since you took its work, so it and its branch stay.", record.title));
+			const left = notTaken(record.tried);
+			void vscode.window.showInformationMessage(left.length
+				? vscode.l10n.t("The copy of \"{0}\" holds files that could not be applied to your workspace ({1}), so it and its branch stay.", record.title, names(left))
+				: vscode.l10n.t("The copy of \"{0}\" holds changes made since you took its work, so it and its branch stay.", record.title));
 			return;
 		}
 		await this.host.finish(id);
@@ -688,6 +701,10 @@ export class AgentTries implements vscode.Disposable {
 			return false;
 		}
 		for (const repo of tried.repos) {
+			// A file that could not be applied and still is not what the copy has: the copy is the only place it is.
+			if (repo.unmerged?.length && (await editedSince(repo.repository, repo.repository, repo.tree, repo.unmerged).catch(() => repo.unmerged!)).length) {
+				return false;
+			}
 			const tree = await snapshotTree(repo.worktree).catch(() => undefined);
 			const head = await treeOf(repo.worktree, 'HEAD').catch(() => undefined);
 			if (!tree || tree !== repo.tree || head !== tree) {

@@ -24,7 +24,47 @@ describe('Checkpoints', () => {
 				{ path: file('a.ts'), text: 'one', agentText: 'three' },
 				{ path: file('new.ts'), text: undefined, agentText: 'x' },
 			],
-			laterTurns: 0,
+			laterTurns: 0, editedBetween: [],
+		});
+	});
+
+	it('puts a file that was there and empty back to empty, where it used to count as made by the turn and was deleted', () => {
+		const checkpoints = new Checkpoints(root);
+		checkpoints.beginTurn();
+		checkpoints.record([{ path: '.gitkeep', oldText: '', newText: 'x' }, { path: 'new.ts', oldText: null, newText: 'x' }]);
+		checkpoints.endTurn('t1');
+		expect(checkpoints.plan('t1')?.restores.map(restore => restore.text)).toEqual(['', undefined]);
+	});
+
+	it('says which files were edited between two of the turns an undo goes back through, and remembers it across a reload', () => {
+		const checkpoints = new Checkpoints(root);
+		checkpoints.beginTurn();
+		checkpoints.record([{ path: 'a.ts', oldText: 'v0', newText: 'v1' }, { path: 'b.ts', oldText: 'b0', newText: 'b1' }]);
+		checkpoints.endTurn('t1');
+		// The user edits a.ts; the next turn starts from their text, and b.ts from the agent's own.
+		checkpoints.beginTurn();
+		checkpoints.record([{ path: 'a.ts', oldText: 'v1 and mine', newText: 'v2' }, { path: 'b.ts', oldText: 'b1', newText: 'b2' }]);
+		checkpoints.endTurn('t2');
+		const again = new Checkpoints(root);
+		again.restore(JSON.parse(JSON.stringify(checkpoints.toStored())));
+		// Undoing only the later turn puts the user's text back: nothing of theirs goes.
+		expect([checkpoints.plan('t1')?.editedBetween, checkpoints.plan('t2')?.editedBetween, checkpoints.plan('t2')?.restores[0].text, again.plan('t1')?.editedBetween])
+			.toEqual([[file('a.ts')], [], 'v1 and mine', [file('a.ts')]]);
+	});
+
+	it('keeps what a file held before for the ones an undo could not put back, on the turn undone, so it can be tried again', () => {
+		const checkpoints = new Checkpoints(root);
+		checkpoints.beginTurn();
+		checkpoints.record([{ path: 'a.ts', oldText: 'a0', newText: 'a1' }, { path: 'b.ts', oldText: 'b0', newText: 'b1' }]);
+		checkpoints.endTurn('t1');
+		checkpoints.beginTurn();
+		checkpoints.record([{ path: 'b.ts', oldText: 'b1', newText: 'b2' }, { path: 'c.ts', oldText: 'c0', newText: 'c1' }]);
+		checkpoints.endTurn('t2');
+		const forgotten = checkpoints.undone('t1', [file('b.ts')]);
+		expect({ forgotten, turns: checkpoints.turnIds, plan: checkpoints.plan('t1'), then: [checkpoints.undone('t1'), checkpoints.turnIds] }).toEqual({
+			forgotten: ['t2'], turns: ['t1'],
+			plan: { restores: [{ path: file('b.ts'), text: 'b0', agentText: 'b2' }], laterTurns: 0, editedBetween: [] },
+			then: [['t1'], []],
 		});
 	});
 

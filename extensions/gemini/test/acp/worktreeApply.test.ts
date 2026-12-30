@@ -3,11 +3,12 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { execFileSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { applyTrees, changedFiles, contains, editedSince, filesWithMarkers, forkPoint, snapshotTree, startOf, treeOf, treeWithFiles } from '../../src/acp/worktreeApply';
+import { applyTrees, changedFiles, contains, editedSince, filesWithMarkers, forkPoint, mergeTrees, snapshotTree, startOf, treeOf, treeWithFiles } from '../../src/acp/worktreeApply';
 import { commitAll, createWorktree, git } from '../../src/acp/worktrees';
 import { templateRepo } from '../helpers';
 
@@ -140,6 +141,21 @@ describe('worktreeApply', () => {
 			old: 'export const old = false;\n',
 			logo: [0x89, 0x50, 0, 7, 7],
 		});
+	});
+
+	it('says a submodule moved to another commit was not applied, where it used to read as unchanged', async () => {
+		const { worktree, base } = await threadWithWork();
+		const tree = await snapshotTree(worktree.folder);
+		// The thread's tree, with a submodule at one of the repository's own commits.
+		const commit = (await git(repo, ['rev-parse', 'HEAD'])).trim();
+		const index = path.join(home, 'index');
+		const env = { ...process.env, GIT_INDEX_FILE: index };
+		execFileSync('git', ['read-tree', tree], { cwd: repo, env });
+		execFileSync('git', ['update-index', '--add', '--cacheinfo', `160000,${commit},libs/shared`], { cwd: repo, env });
+		const withSubmodule = execFileSync('git', ['write-tree'], { cwd: repo, env }).toString().trim();
+		const result = await applyTrees(repo, repo, base, withSubmodule, { labels });
+		const merged = await mergeTrees(repo, base, base, withSubmodule, ['libs/shared', 'src/tax.ts'], 'markers');
+		expect([result.unmerged, result.changed, merged.conflicts]).toEqual([['libs/shared'], ['src/cart.ts', 'src/old.ts', 'src/tax.ts'], ['libs/shared']]);
 	});
 
 	it('takes a binary file and a mode-only change the user didn\'t touch', async () => {
