@@ -65,17 +65,16 @@ Without the Apple secrets, a prerelease (`v1.2.0-rc.1`) or a dev build gets an a
 
 The landing page has, in order:
 
-- A **New** banner above the nav, linking to the release's headline feature. Change it with each release that has one (`news` in `layout()`).
-- The hero: the headline, **Download for Mac**, a line with the version, macOS 26 or later, Apple silicon, the download size and the licence (MIT). Below them is the review card: three changes an agent proposes to an upload client, each with **Keep** and **Undo**, which a visitor can press, take back and start over. It is a drawn simulation, not a screenshot, and says so on the card; no model runs and nothing is sent. Its changes are `reviewChanges` and its markup `reviewCard()` in `build.mts`, its behaviour is in `landing.mts`, and without JavaScript it stays a plain diff. Keep its words true to what the app's review does.
-- A showcase card with the `showcase-work` screenshot, and a play button for its clip.
+- The hero: a **New** pill linking to the release's headline feature (change it with each release that has one), the headline, **Download for Mac**, and a line with the version, macOS 26 or later, Apple silicon, the download size and the licence (MIT). Sixteen small cards circle the headline on two rings: parts of the app (`orbitTools`) and four agents (`orbitAgents`), one of which at a time waits for the visitor, who can click it to approve it. The cards are decoration, drawn only with JavaScript and hidden from screen readers.
 - A strip of things you can do.
-- Three short points on what GeminiCode is, and the five steps from a plan to kept changes.
-- Sections on agents, review and safety, Projects, and the browser and team tools, which link to the feature pages.
+- The feature map, **See what GeminiCode can do**: six areas around the app, each with its parts (`mapHubs`). Pointing at a part opens a card about it, and **Trace a task** lights the parts a whole task goes through, step by step (`mapTraces`). In a narrow window and without JavaScript the same areas are a list of cards.
+- The five steps from a plan to kept changes, each with its part of a drawn stage. The Review step holds the review card: three changes an agent proposes to an upload client, each with **Keep** and **Undo**, which a visitor can press, take back and start over. It is a drawn simulation, not a screenshot, and says so on the card; no model runs and nothing is sent. Its changes are `reviewChanges` and its markup `reviewCard()` in `build.mts`, its behaviour is in `landing.mts`, and without JavaScript every step shows and the card stays a plain diff. Keep its words true to what the app's review does.
+- Sections on agents, review and safety (with what each approval mode does), Projects, and the browser and team tools, which link to the feature pages.
 - The install steps, with the steps to open an unsigned build when the release is unsigned.
 
-All of its text is written out in `renderPage()` in `build.mts`, including the review card (`reviewChanges`), the strip (`strip`), the five steps (`flowSteps`) and the install steps (`steps`). Update it when a release changes the headline features, and keep every sentence true to the README and the guide.
+All of its text is written out in `build.mts`: in `renderPage()` the strip (`strip`), the five steps (`flowSteps`) and the install steps (`installSteps`), and above it the review card (`reviewChanges`), the hero's cards and the feature map. Update it when a release changes the headline features, and keep every sentence true to the README and the guide.
 
-Its screenshots are listed in `mediaFiles` in `build.mts` and kept in `gemini/site/media/`. See [Screenshots and clips](#screenshots-and-clips).
+The landing page draws the app in HTML and shows no screenshot. The sections alternate between the page's ground and a band; which sections take the band differs between the light and the dark palette (the `--band` tokens in `site.css`), so that the dark page ends on a lighter section above its near-black footer.
 
 ### `features/`
 
@@ -126,7 +125,7 @@ A missing screenshot or clip leaves a labelled placeholder frame. Take every scr
 
 ### Fonts
 
-The Geist, Geist Mono and Newsreader fonts in `gemini/site/fonts/` are served with the site, so it loads nothing from other sites. Each is cut to the weights the site uses (fontTools' instancer), and `fonts.css` declares them.
+The Geist, Geist Mono, Bricolage Grotesque and Newsreader fonts in `gemini/site/fonts/` are served with the site, so it loads nothing from other sites. Each is cut to the weights the site uses (fontTools' instancer), and `fonts.css` declares them.
 
 The fonts never hold up the first paint. On a session's first page, `page.mts` loads `fonts.css` once the browser reports the first paint, and the text shows until then in local fallback faces that `site.css` scales to the web fonts' measurements, so the swap moves nothing. Later pages in the session load `fonts.css` before their first paint, from the cache. Change a font file and the fallback numbers in `site.css` need measuring again.
 

@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 // What every page shares: the Dark · Light · System switch, the screenshot swap that goes with
-// it, the nav's scrolled state and phone menu, the reveals that IntersectionObserver triggers
+// it, the dotted ground behind the top of the page, the nav's scrolled state and phone menu, the reveals that IntersectionObserver triggers
 // once, and the viewer that shows a screenshot at full size. Served as plain JavaScript (build.mts strips the types).
 
 type Mode = 'dark' | 'light' | 'system';
@@ -119,6 +119,177 @@ if (!document.getElementById('fonts')) {
 	} else {
 		addEventListener('load', late, { once: true });
 	}
+}
+
+// ---- The dotted ground: one canvas behind the top of the page ----
+
+// Dots are pushed aside by the pointer and dragged a little the way it moves, spring back, grow
+// and take the accent colour near it, ripple out from a click, and shimmer faintly when left
+// alone. Under Reduce Motion they are drawn once and stay still.
+const dotCanvas = document.querySelector<HTMLCanvasElement>('canvas.dots');
+const dotContext = dotCanvas?.getContext('2d');
+if (dotCanvas && dotContext) {
+	interface Dot { x: number; y: number; ox: number; oy: number; vx: number; vy: number; glow: number }
+	const gap = 26;
+	const reach = 180;
+	let dots: Dot[] = [];
+	let columns = 0;
+	let width = 0;
+	let height = 0;
+	let pointerX = -9999;
+	let pointerY = -9999;
+	let driftX = 0;
+	let driftY = 0;
+	let lastX: number | undefined;
+	let lastY: number | undefined;
+	let rings: { x: number; y: number; at: number }[] = [];
+	let dotColor = '';
+	let accentColor = '';
+	let shown = true;
+	let frame = 0;
+	const readColors = () => {
+		const style = getComputedStyle(document.body);
+		dotColor = style.getPropertyValue('--dot').trim();
+		accentColor = style.getPropertyValue('--accent').trim();
+	};
+	const layout = () => {
+		// The field ends where the first section with a ground of its own starts.
+		const end = document.querySelector<HTMLElement>('[data-dots-end]');
+		width = document.documentElement.clientWidth;
+		height = end ? end.getBoundingClientRect().top + scrollY : 680;
+		const ratio = Math.min(devicePixelRatio || 1, width * height > 2_500_000 ? 1.5 : 2);
+		dotCanvas.style.height = `${height}px`;
+		dotCanvas.width = width * ratio;
+		dotCanvas.height = height * ratio;
+		dotContext.setTransform(ratio, 0, 0, ratio, 0, 0);
+		dots = [];
+		for (let y = gap / 2; y < height; y += gap) {
+			columns = 0;
+			for (let x = gap / 2; x < width; x += gap) {
+				dots.push({ x, y, ox: 0, oy: 0, vx: 0, vy: 0, glow: 0 });
+				columns++;
+			}
+		}
+	};
+	const draw = (now: number) => {
+		const seconds = now / 1000;
+		const still = reduceMotion.matches;
+		const box = dotCanvas.getBoundingClientRect();
+		const x = pointerX - box.left;
+		const y = pointerY - box.top;
+		dotContext.clearRect(0, 0, width, height);
+		rings = rings.filter(ring => seconds - ring.at < 1.3);
+		driftX *= 0.86;
+		driftY *= 0.86;
+		const lit: Dot[] = [];
+		dotContext.fillStyle = dotColor;
+		dotContext.globalAlpha = 1;
+		dotContext.beginPath();
+		// Only the rows on screen are worked out and drawn.
+		const first = Math.max(0, Math.floor((-box.top - 40) / gap)) * columns;
+		const last = Math.min(dots.length, Math.ceil((innerHeight - box.top + 40) / gap) * columns);
+		for (let i = first; i < last; i++) {
+			const dot = dots[i];
+			if (!still) {
+				let targetX = 0;
+				let targetY = 0;
+				let targetGlow = Math.max(0, Math.sin(dot.x * 0.011 + dot.y * 0.017 - seconds * 0.8)) ** 8 * 0.3;
+				const dx = dot.x - x;
+				const dy = dot.y - y;
+				const distance = Math.hypot(dx, dy);
+				if (distance < reach) {
+					const force = 1 - distance / reach;
+					const push = force * force;
+					targetX = (distance > 0 ? dx / distance : 0) * 10 * push + driftX * 0.5 * force;
+					targetY = (distance > 0 ? dy / distance : 0) * 10 * push + driftY * 0.5 * force;
+					targetGlow = Math.max(targetGlow, push);
+				}
+				for (const ring of rings) {
+					const rx = dot.x - (ring.x - box.left);
+					const ry = dot.y - (ring.y - box.top);
+					const from = Math.hypot(rx, ry);
+					const band = Math.abs(from - (seconds - ring.at) * 520);
+					if (band < 48 && from > 0) {
+						const strength = (1 - band / 48) * (1 - (seconds - ring.at) / 1.3);
+						targetX += rx / from * 12 * strength;
+						targetY += ry / from * 12 * strength;
+						targetGlow = Math.max(targetGlow, strength);
+					}
+				}
+				// A spring, so a dot overshoots a little on its way back.
+				dot.vx = (dot.vx + (targetX - dot.ox) * 0.1) * 0.8;
+				dot.vy = (dot.vy + (targetY - dot.oy) * 0.1) * 0.8;
+				dot.ox += dot.vx;
+				dot.oy += dot.vy;
+				dot.glow += (targetGlow - dot.glow) * 0.14;
+			}
+			if (dot.glow > 0.04) {
+				lit.push(dot);
+			} else {
+				dotContext.moveTo(dot.x + dot.ox + 1, dot.y + dot.oy);
+				dotContext.arc(dot.x + dot.ox, dot.y + dot.oy, 1, 0, Math.PI * 2);
+			}
+		}
+		dotContext.fill();
+		dotContext.fillStyle = accentColor;
+		for (const dot of lit) {
+			dotContext.globalAlpha = Math.min(1, 0.3 + dot.glow * 0.7);
+			dotContext.beginPath();
+			dotContext.arc(dot.x + dot.ox, dot.y + dot.oy, 1 + dot.glow * 1.5, 0, Math.PI * 2);
+			dotContext.fill();
+		}
+		dotContext.globalAlpha = 1;
+	};
+	const loop = (now: number) => {
+		frame = 0;
+		if (reduceMotion.matches || !shown || document.hidden) {
+			return;
+		}
+		draw(now);
+		frame = requestAnimationFrame(loop);
+	};
+	const start = () => {
+		if (!frame && shown && !document.hidden && !reduceMotion.matches) {
+			frame = requestAnimationFrame(loop);
+		}
+	};
+	const redraw = () => {
+		readColors();
+		draw(performance.now());
+		start();
+	};
+	addEventListener('pointermove', event => {
+		if (event.pointerType !== 'mouse') {
+			return;
+		}
+		if (lastX !== undefined && lastY !== undefined) {
+			driftX = Math.max(-40, Math.min(40, driftX + (event.clientX - lastX) * 0.6));
+			driftY = Math.max(-40, Math.min(40, driftY + (event.clientY - lastY) * 0.6));
+		}
+		lastX = pointerX = event.clientX;
+		lastY = pointerY = event.clientY;
+	}, { passive: true });
+	document.documentElement.addEventListener('pointerleave', () => {
+		pointerX = pointerY = -9999;
+		lastX = lastY = undefined;
+	});
+	addEventListener('pointerdown', event => {
+		if (!reduceMotion.matches) {
+			rings.push({ x: event.clientX, y: event.clientY, at: performance.now() / 1000 });
+		}
+	}, { passive: true });
+	addEventListener('resize', () => { layout(); redraw(); });
+	// The page's height above the field's end changes when the web fonts arrive.
+	void document.fonts.ready.then(() => { layout(); redraw(); });
+	root.addEventListener('themechange', redraw);
+	reduceMotion.addEventListener('change', redraw);
+	document.addEventListener('visibilitychange', start);
+	new IntersectionObserver(entries => {
+		shown = entries.some(entry => entry.isIntersecting);
+		start();
+	}).observe(dotCanvas);
+	layout();
+	redraw();
 }
 
 // ---- Nav: scrolled state and the phone menu ----

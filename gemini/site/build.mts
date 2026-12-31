@@ -13,16 +13,17 @@
 //
 // The landing page's sections are written out in `renderPage`; edit them by
 // hand when the product changes, and keep every sentence true to
-// gemini/README.md and gemini/docs/guide/. Its screenshots live in
-// `gemini/site/media/`, each in a -dark and a -light copy (`mediaFiles`); a
-// missing one leaves a labelled placeholder frame (see MEDIA-TODO.md).
-// `site.css` holds the two palettes (Paper and Charcoal) as one token set,
+// gemini/README.md and gemini/docs/guide/. It draws the app in HTML and shows
+// no screenshot; the feature pages' and the docs' screenshots live in
+// `gemini/site/media/`, each in a -dark and a -light copy (see MEDIA-TODO.md).
+// `site.css` holds the two palettes (Mist and Charcoal) as one token set,
 // `landing.css` and `docs.css` each page's own parts; `page.mts` runs the theme
-// switch, the reveals and the web fonts (`fonts.css`, loaded after the first
-// paint), `landing.mts` the hero and the showcase card,
+// switch, the reveals, the dotted ground and the web fonts (`fonts.css`, loaded
+// after the first paint), `landing.mts` the hero's orbit, the feature map and
+// the landing page's other live parts,
 // `docs-page.mts` the docs' search, code copy and "On this page". The .mts
-// files are served as plain JavaScript modules. The Geist, Geist Mono and
-// Newsreader fonts in `gemini/site/fonts/` are served with the page. Each docs
+// files are served as plain JavaScript modules. The Geist, Geist Mono, Bricolage
+// Grotesque and Newsreader fonts in `gemini/site/fonts/` are served with the page. Each docs
 // page and the release notes are also written as Markdown, which Copy as
 // Markdown copies.
 //
@@ -91,30 +92,6 @@ const googleSiteVerification = 'jWfKW_dLBk62vzPu616ATIHNRtywScD-e8Ir5rktWXE';
 /** The landing page's description, also the start of llms.txt. */
 const siteDescription = 'GeminiCode is an open-source Mac code editor built on VS Code, with the Gemini CLI as its agent. Run Gemini agents side by side and review every change.';
 const dmgPattern = /^GeminiCode-.+-arm64(-unsigned)?\.dmg$/;
-/**
- * The landing page's screenshots in `media/`: `<name>-dark.webp` and
- * `<name>-light.webp`, with their pixel size. The showcase clip sits beside
- * them as `showcase-work-<theme>.mp4`. The docs' images are in `media/` and
- * `media/docs/`, named by the guide's Markdown.
- */
-const mediaFiles = {
-	'showcase-work': { width: 2000, height: 1250 },
-	'showcase-review': { width: 2000, height: 1250 },
-	'project-threads': { width: 2000, height: 1250 },
-	'browser-page': { width: 2000, height: 1250 },
-	'agents-pane': { width: 2000, height: 1250 },
-	'agent-links': { width: 2000, height: 1250 },
-	'agent-files': { width: 2000, height: 1250 },
-	'fork-list': { width: 2000, height: 1250 },
-	'mr-review-diff': { width: 2000, height: 1250 },
-	'run-command': { width: 2000, height: 1250 },
-	'reactions': { width: 2000, height: 1250 },
-	'plan-review': { width: 2000, height: 1250 },
-	'try-scm': { width: 2000, height: 1250 },
-	'confluence-review': { width: 2000, height: 1250 },
-} as const;
-type Media = keyof typeof mediaFiles;
-
 async function main(outDir: string | undefined, mode: string | undefined): Promise<void> {
 	if (!outDir) {
 		throw new Error('usage: build.mts <out-dir> [--sample | --none]');
@@ -143,7 +120,7 @@ async function main(outDir: string | undefined, mode: string | undefined): Promi
 	// The clips have no speech; this empty captions track says so to assistive technology.
 	fs.writeFileSync(path.join(outDir, 'media', 'silent.vtt'), 'WEBVTT\n\nNOTE This clip has no speech.\n');
 	fs.writeFileSync(path.join(outDir, 'latest.json'), JSON.stringify(latest, null, '\t') + '\n');
-	fs.writeFileSync(path.join(outDir, 'index.html'), renderPage(latest, repo, available));
+	fs.writeFileSync(path.join(outDir, 'index.html'), renderPage(latest, repo));
 	fs.writeFileSync(path.join(outDir, 'notes.html'), renderNotesPage(latest, latestNotes, allNotes, repo, ''));
 	fs.writeFileSync(path.join(outDir, 'notes.md'), notesMarkdown(latestNotes?.info ?? latest, latestNotes?.body));
 	if (allNotes.length) {
@@ -594,7 +571,7 @@ function headTags(title: string, meta: PageMeta, c: Context): string {
 		'<meta property="og:image:height" content="630">',
 		`<meta property="og:image:alt" content="${attr(ogImages[image])}">`,
 		'<meta name="twitter:card" content="summary_large_image">',
-		'<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F4F2EC">',
+		'<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F5F6F8">',
 		'<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#141412">',
 		// `<` is escaped so no text in the data can close the script element.
 		...schema ? [`<script type="application/ld+json">${JSON.stringify(schema).replace(/</g, '\\u003c')}</script>`] : [],
@@ -611,7 +588,7 @@ function themeSwitch(): string {
 
 /**
  * The page around `body`. `root` leads from the page to the site's root,
- * `../` for the docs. The docs take a white reading ground in Paper and the
+ * `../` for the docs. The docs take a white reading ground in Mist and the
  * same Charcoal as the rest of the site when dark.
  */
 function layout(title: string, body: string, c: Context, current: PageKind, root: string, meta: PageMeta): string {
@@ -634,8 +611,6 @@ function layout(title: string, body: string, c: Context, current: PageKind, root
 	const features = (cls: string) => featurePages.map(page => `<a class="${cls}" href="${root}features/${page.slug}.html"${current === 'feature' && title.startsWith(page.name) ? ' aria-current="page"' : ''}>${text(page.name)}${cls === 'fm-item' ? `<small>${text(page.summary)}</small>` : ''}</a>`).join('');
 	// The site's own drop-down, drawn in its theme: a disclosure button and a panel (page.mts opens it).
 	const featureMenu = `<div class="fmenu"><button type="button" class="fm-btn" aria-expanded="false" aria-controls="fm-panel"${current === 'feature' ? ' data-current' : ''}>Features${icon('chevron-down')}</button><div class="fm-panel" id="fm-panel" hidden>${features('fm-item')}</div></div>`;
-	const news = current === 'home' ? `
-		<div class="news"><div class="wrap"><span class="k">New</span><a href="docs/chat.html#markdown-files-gemini-writes">Comment on the reports Gemini writes, and give any page beside the chat the whole window →</a></div></div>` : '';
 	const search = current === 'docs' ? `
 				<button type="button" class="search-btn" aria-label="Search the docs">${icon('search')}<span>Search docs</span><kbd>⌘K</kbd></button>` : '';
 	const brandTail = current === 'docs' ? `<span class="sep">/</span><span class="sub">Docs</span>` : '';
@@ -660,9 +635,8 @@ ${css}
 </head>
 <body class="${current === 'docs' || current === 'notes' || current === 'missing' ? 'docs-ground' : current === 'feature' ? 'home feature-page' : 'home'}">
 	${sprite()}
-	<div class="frame l" aria-hidden="true"></div>
-	<div class="frame r" aria-hidden="true"></div>
-	<header class="top">${news}
+	<canvas class="dots" aria-hidden="true"></canvas>
+	<header class="top">
 		<div class="wrap nav">
 			<a class="brand" href="${root}./">${logo(26)}<span class="wm">GeminiCode</span>${brandTail}</a>
 			<nav class="links" aria-label="Site">
@@ -689,7 +663,7 @@ ${css}
 	<main id="main">
 ${body}
 	</main>
-${current === 'docs' ? docsFooter(c, root) : siteFooter(c, root)}
+${siteFooter(c, root)}
 </body>
 </html>
 `;
@@ -708,25 +682,10 @@ function siteFooter(c: Context, root: string): string {
 			<div class="col"><span class="label">Project</span><a href="${attr(c.repoUrl)}">GitHub</a><a href="${attr(c.repoUrl)}/issues">Issues</a><a href="${attr(c.repoUrl)}/security/advisories/new">Report a vulnerability</a><a href="${attr(c.repoUrl)}/blob/main/gemini/docs/ARCHITECTURE.md">Architecture</a></div>
 		</div>
 		<div class="wrap legal">
-			<span>Copyright © 2026 Pulkit Jain. Released under the MIT License.</span>
+			<span>Copyright © 2027 Pulkit Jain. Released under the MIT License.</span>
 			<span>Gemini is a trademark of Google LLC. GeminiCode is not affiliated with or endorsed by Google.</span>
 		</div>
 		<div class="wrap mark" data-reveal aria-hidden="true"><span>GeminiCode</span></div>
-	</footer>`;
-}
-
-function docsFooter(c: Context, root: string): string {
-	return `	<footer class="dfoot">
-		<div class="wrap cols">
-			<div class="about">
-				<a class="brand" href="${root}./">${logo(24)}<span class="wm">GeminiCode</span></a>
-				<p>Pages are plain Markdown in gemini/docs/guide/, so they read on GitHub too. Edit a page from its footer.</p>
-			</div>
-			<div class="col"><b>Guides</b><a href="getting-started.html">Getting started</a><a href="agents.html">Agents</a><a href="chat.html">Chat and prompting</a><a href="review.html">Review and safety</a><a href="projects.html">Projects</a></div>
-			<div class="col"><b>Reference</b><a href="shortcuts.html">Keyboard shortcuts</a><a href="settings.html">Settings</a><a href="troubleshooting.html">Troubleshooting</a></div>
-			<div class="col"><b>Project</b><a href="${attr(c.repoUrl)}">GitHub</a><a href="${attr(c.repoUrl)}/issues">Issues</a><a href="${attr(c.repoUrl)}/blob/main/gemini/docs/ARCHITECTURE.md">Architecture</a><a href="${root}./#install">Download</a></div>
-		</div>
-		<div class="wrap legal"><span>© 2026 Pulkit Jain · MIT License</span><span>Not affiliated with or endorsed by Google.</span></div>
 	</footer>`;
 }
 
@@ -740,28 +699,12 @@ function unsignedNote(latest: LatestRelease, heading: 'h2' | 'h3'): string {
 			</div>` : '';
 }
 
-/**
- * A product screenshot in both themes: the page's theme shows one, a frame's
- * Dark · Light pill can override it. Both load lazily, and the browser skips the
- * one hidden on the page's theme. A missing file leaves a labelled placeholder frame.
- */
-function shot(media: Media, available: ReadonlySet<string>, alt: string, options: { cls?: string; sizes?: string } = {}): string {
-	const { width, height } = mediaFiles[media];
-	// A 1000px-wide copy beside a shot (`<name>-<theme>-1000.webp`, see MEDIA-TODO.md) serves phones.
-	const srcset = (theme: 'light' | 'dark') => available.has(`${media}-${theme}-1000.webp`)
-		? ` srcset="media/${media}-${theme}-1000.webp 1000w, media/${media}-${theme}.webp ${width}w" sizes="${options.sizes ?? '(max-width: 1248px) calc(100vw - 32px), 1152px'}"` : '';
-	const image = (theme: 'light' | 'dark') => available.has(`${media}-${theme}.webp`)
-		? `<img class="on-${theme}" src="media/${media}-${theme}.webp"${srcset(theme)} width="${width}" height="${height}" alt="${attr(alt)}" loading="lazy" decoding="async">`
-		: `<span class="ph on-${theme}"><b>Screenshot still to come</b><span>media/${media}-${theme}.webp, ${width} × ${height}</span></span>`;
-	return `<span class="shot${options.cls ? ` ${options.cls}` : ''}" data-media="${media}" style="--ar: ${width} / ${height}">${image('light')}${image('dark')}</span>`;
-}
-
 // ---- Landing page ----
 
 /** One line of a drawn diff: added, removed, or unchanged context. */
 type DiffLine = readonly ['+' | '-' | ' ', string];
 
-/** What the hero's review card proposes: the upload client's retry, as a new file, an edit and a test. */
+/** What the Review step's card proposes: the upload client's retry, as a new file, an edit and a test. */
 const reviewChanges: readonly { name: string; path: string; kind: string; lines: readonly DiffLine[] }[] = [
 	{
 		name: 'retry.ts', path: 'src/upload/retry.ts', kind: 'New file',
@@ -800,47 +743,166 @@ const reviewChanges: readonly { name: string; path: string; kind: string; lines:
 ];
 
 /**
- * The hero's review card: an agent's three proposed changes, each with Keep and Undo, which
+ * The Review step's card: an agent's three proposed changes, each with Keep and Undo, which
  * landing.mts makes work. Without JavaScript it is a plain diff to read. It is a small
  * simulation of the review step and says so: no model runs on the page, and nothing is sent.
  */
 function reviewCard(): string {
 	const rows = reviewChanges.map(change => `
-				<li class="chg" data-change="${attr(change.name)}" data-decision="waiting">
-					<div class="chg-bar">
-						<span class="chg-file mono">${text(change.path)}</span>
-						<span class="chg-kind mono">${text(change.kind)}</span>
-						<span class="chg-state mono" data-state></span>
-						<span class="chg-actions js-only" role="group" aria-label="${attr(change.name)}">
-							<button type="button" class="chg-btn keep" data-decide="keep" aria-pressed="false" aria-label="Keep ${attr(change.name)}">${icon('check')}Keep</button>
-							<button type="button" class="chg-btn undo" data-decide="undo" aria-pressed="false" aria-label="Undo ${attr(change.name)}">${icon('x')}Undo</button>
-						</span>
-					</div>
-					<pre class="diff">${change.lines.map(([mark, code]) => `<span class="l${mark === '+' ? ' add' : mark === '-' ? ' del' : ''}"><span class="g">${mark === ' ' ? '' : mark}</span>${text(code)}</span>`).join('')}</pre>
-				</li>`).join('');
-	const pips = reviewChanges.map(() => '<span class="pip" data-pip data-decision="waiting"></span>').join('');
-	return `
-			<div class="try" data-try aria-labelledby="try-h">
-				<div class="try-top">
-					<div>
-						<h2 class="try-h" id="try-h">Review the agent's work</h2>
-						<p class="try-sub">An agent was asked to make the upload client retry twice with backoff. It proposes ${reviewChanges.length} changes and waits for you.<span class="js-only"> Keep or undo each one.</span></p>
-					</div>
-					<span class="try-meta mono js-only"><span class="pips" aria-hidden="true">${pips}</span><span data-count>${reviewChanges.length} changes to review</span></span>
-				</div>
-				<ol class="try-list">${rows}
-				</ol>
-				<div class="try-foot js-only">
-					<p class="try-status mono" data-status>Nothing has landed in your checkout. ${reviewChanges.length} changes still waiting for you.</p>
-					<button type="button" class="try-reset" data-reset hidden>Start over</button>
-				</div>
-				<p class="try-next js-only" data-next hidden>In the app, <b>Preview in Workspace</b> also runs them in your checkout before you take them. <a href="features/chat-and-review.html">How plans and reviews work ${icon('arrow-right')}</a></p>
-				<p class="try-note">A small simulation of the review step: no model runs on this page. In the app the same choices wait in each file and in Changes beside the chat.</p>
-				<p class="sr" role="status" aria-live="polite" data-live></p>
-			</div>`;
+							<li class="chg" data-change="${attr(change.name)}" data-decision="waiting">
+								<div class="what">
+									<div class="file">${text(change.path)} <span>${text(change.kind)}</span> <span data-state></span></div>
+									<pre>${change.lines.map(([mark, code]) => `<span class="l${mark === '+' ? ' add' : mark === '-' ? ' del' : ''}"><span class="g">${mark === ' ' ? '' : mark}</span>${text(code)}</span>`).join('')}</pre>
+								</div>
+								<button type="button" class="btn ghost small pick js-only" data-decide="keep" aria-pressed="false" aria-label="Keep ${attr(change.name)}">Keep</button>
+								<button type="button" class="btn ghost small pick js-only" data-decide="undo" aria-pressed="false" aria-label="Undo ${attr(change.name)}">Undo</button>
+							</li>`).join('');
+	return `<div data-try>
+						<div class="k"><span class="js-only" data-count>${reviewChanges.length} changes to review</span></div>
+						<ol class="try-list">${rows}
+						</ol>
+						<div class="try-foot js-only">
+							<p class="try-status" data-status>Nothing has landed in your checkout. ${reviewChanges.length} changes still waiting for you.</p>
+							<button type="button" class="btn ghost small" data-reset hidden>Start over</button>
+						</div>
+						<p class="try-note">A small simulation of the review step: no model runs on this page. In the app the same choices wait in each file and in Changes beside the chat.</p>
+						<p class="sr" role="status" aria-live="polite" data-live></p>
+					</div>`;
 }
 
-export function renderPage(latest: LatestRelease, repo: string, available: ReadonlySet<string> = new Set()): string {
+/** The four agents among the hero's cards. One at a time waits for the visitor, who can approve it. */
+const orbitAgents = ['upload-retries', 'settings-ui', 'docs-refresh', 'flaky-tests'] as const;
+
+/** The other cards that circle the headline: a part of the app, a line as the app shows it, and what it is. */
+const orbitTools: readonly (readonly [string, string, string])[] = [
+	['Plan Review', '3 sections · 1 comment', 'Edit the plan a section at a time, comment, and send every comment at once.'],
+	['client.ts', '+2 −1 · Kept', 'Each change shows in its file with Keep and Undo above it.'],
+	['Run this command?', 'pnpm exec vitest run', 'A command or an edit shows a card first: allow it once, for the session, or reject it.'],
+	['agent/upload-retries', 'a branch from main', 'A copy of the repository on a new branch. Preview its work in yours, then take it.'],
+	['ACME-412 → !412', 'pipeline passed', 'Start an agent from a ticket, open the merge request and fix the pipeline.'],
+	['Enhance prompt', '⌥⌘E', 'Plain words in, a precise prompt out.'],
+	['Rewind', 'to any message', 'Go back to before any message, files included.'],
+	['code_search', '3 results · 41 ms', 'Agents find code, symbols and related files in one step, from a local index.'],
+	['Preview in Workspace', 'uncommitted, in your checkout', 'Run the app and the tests with an agent\'s changes, then take them or stop the preview.'],
+	['Add to Gemini', 'from the browser', 'Put an element, a screenshot or the console into your prompt.'],
+	['Fork an agent', 'same conversation', 'A new agent from another\'s conversation, on a branch of its own.'],
+	['Secrets stay out', '.env · private keys', 'Agents cannot read .env files, private keys or git-ignored files.'],
+];
+
+/**
+ * The feature map: six areas around the app, each with the parts it is made of. A part is
+ * `[label, x, y, what it is, how it reads in the app]`, placed in percent of the map's box.
+ */
+const mapHubs: readonly { label: string; x: number; y: number; href: string; link: string; body: string; leaves: readonly (readonly [string, number, number, string, string])[] }[] = [
+	{
+		label: 'Run agents', x: 30, y: 24, href: 'features/agents.html', link: 'How agents work',
+		body: 'Several agents side by side, each in its own tab with its own chat, files and changes, and on a branch of its own if you like.',
+		leaves: [
+			['Home', 13, 10, 'Describe a task, choose Here or On a Branch, and press Return.', 'Here · On a Branch · ↩'],
+			['Side by side', 29, 5, 'Each agent has its own tab and chat, with a status dot.', 'working · waits for you · done'],
+			['Own branch', 44, 10, 'A copy of the repository on a new branch. Preview its work in yours, then take it.', 'agent/upload-retries'],
+			['Workspace index', 10, 27, 'Agents find code, symbols and related files in one step, from a local index.', 'code_search · 3 results · 41 ms'],
+		],
+	},
+	{
+		label: 'Chat and plan', x: 70, y: 24, href: 'features/chat-and-review.html', link: 'How chat works',
+		body: 'Attach context, enhance a prompt, plan first and review the plan, then steer the agent or queue a message while it works.',
+		leaves: [
+			['Plan mode', 60, 7, 'Plan mode reads and plans. Approve Plan starts the work.', 'Approve Plan'],
+			['Review Plan', 76, 5, 'Edit the plan by section, comment, and send every comment at once.', 'Send 1 comment'],
+			['Enhance prompt', 90, 13, 'Plain words in, a precise prompt out.', '⌥⌘E'],
+			['Steer or queue', 90, 29, 'Return steers the agent at the next safe point; ⌘Return queues a message for after the turn.', '↩ steer · ⌘↩ queue'],
+		],
+	},
+	{
+		label: 'Stay in control', x: 80, y: 54, href: 'docs/review.html', link: 'How review works',
+		body: 'Every edit and command asks first. Keep or undo each change in place, or rewind the conversation to before any message, files included.',
+		leaves: [
+			['Approval modes', 92, 41, 'Every command and edit asks first. Allow it once, for the session, or reject it.', 'Default · Auto Edit · Plan · YOLO'],
+			['Keep and Undo', 94, 55, 'Review each change in the file, or all at once from Changes.', 'Keep · Undo'],
+			['Rewind', 92, 68, 'Go back to before any message, files included.', 'Rewind'],
+			['Secrets stay out', 82, 73, 'Agents cannot read .env files, private keys or git-ignored files.', '.env · private keys'],
+		],
+	},
+	{
+		label: 'Team tools', x: 66, y: 84, href: 'features/team-tools.html', link: 'From ticket to merge',
+		body: 'Jira, Confluence, GitLab, SonarQube, Snyk and Figma, signed in with your own account, from a ticket to the merged request.',
+		leaves: [
+			['Ticket to merge request', 83, 92, 'Start an agent from a ticket, open the merge request and fix the pipeline and the comments.', 'ACME-412 → !412 passed'],
+			['Confluence drafts', 64, 97, 'Agents draft pages. Keep or undo each change, and Publish sends only what you kept.', 'Review Page · Publish'],
+			['Figma', 52, 92, 'Sign in to Figma with your own account, beside Jira, GitLab, SonarQube and Snyk.', 'Connections'],
+		],
+	},
+	{
+		label: 'Projects', x: 34, y: 84, href: 'features/projects.html', link: 'How Projects work',
+		body: 'A coordinator splits larger work into threads, each an agent on its own branch, and passes your follow-ups to the right one.',
+		leaves: [
+			['Coordinator', 40, 97, 'The coordinator splits larger work into threads.', 'Project chat'],
+			['Threads', 24, 96, 'Each thread is an agent on its own branch. Up to four work at once.', 'Thread · API retries'],
+			['Preview, then take', 13, 85, 'Preview a thread\'s changes in your checkout, then take them or stop the preview.', 'Preview in Workspace · Take Changes'],
+		],
+	},
+	{
+		label: 'Browser', x: 18, y: 54, href: 'features/browser.html', link: 'The browser',
+		body: 'A browser beside the chat that your agents can use: they open your app, click, type, and read the console and failed requests.',
+		leaves: [
+			['Add to Gemini', 6, 43, 'Put an element, a screenshot or the console into your prompt.', 'Add to Gemini'],
+			['Notes on the page', 7, 61, 'Pin a note on each element and send them as one list.', '1 note pinned'],
+			['Console and network', 15, 71, 'Agents read the console and failed requests.', 'console · network'],
+		],
+	},
+];
+
+/** Whole tasks traced across the map: each step is `[area, part, what happens there]`. */
+const mapTraces: readonly (readonly [string, readonly (readonly [number, number, string])[]])[] = [
+	['Ship a Jira ticket', [[3, 0, 'Start an agent from the ticket.'], [0, 2, 'It works on a branch of its own.'], [1, 1, 'You review its plan before it builds.'], [2, 1, 'Keep or undo each change it makes.'], [4, 2, 'Preview the work in your checkout, then take it.'], [3, 0, 'Open the merge request and fix the pipeline.']]],
+	['Fix a UI bug', [[5, 0, 'Point at the element and Add to Gemini.'], [5, 1, 'Pin a note on everything that should change.'], [1, 3, 'Steer the agent while it works.'], [5, 2, 'It reloads the page and reads the console.'], [2, 1, 'Keep or undo each change.']]],
+	['Refactor across the repo', [[0, 3, 'The agent finds the code from the local index.'], [1, 0, 'It plans before it changes anything.'], [4, 0, 'A coordinator splits the work into threads.'], [4, 1, 'Threads work side by side, each on a branch.'], [2, 2, 'Rewind if a turn goes wrong.']]],
+];
+
+/** The map as drawn: lines, pulses and nodes for landing.mts to move, and the same areas as a list for narrow windows and no JavaScript. */
+function featureMap(): string {
+	let node = mapHubs.length;
+	const lines: string[] = [];
+	const leaves: string[] = [];
+	mapHubs.forEach((hub, i) => {
+		lines.push(`<i class="ln" data-a="0" data-b="${i + 1}" data-hub="${i}"></i>`, `<i class="ln ring" data-a="${i + 1}" data-b="${(i + 1) % mapHubs.length + 1}"></i>`);
+		hub.leaves.forEach(([label, x, y, body, how], j) => {
+			node++;
+			lines.push(`<i class="ln" data-a="${i + 1}" data-b="${node}" data-hub="${i}" data-leaf="${j}"></i>`);
+			leaves.push(`<button type="button" class="nd leaf" data-n="${node}" data-x="${x}" data-y="${y}" data-hub="${i}" data-leaf="${j}" data-body="${attr(body)}" data-how="${attr(how)}" aria-expanded="false" aria-controls="map-tip" style="left: ${x}%; top: ${y}%">${text(label)}</button>`);
+		});
+	});
+	const hubs = mapHubs.map((hub, i) => `<button type="button" class="nd hub" data-n="${i + 1}" data-x="${hub.x}" data-y="${hub.y}" data-hub="${i}" data-body="${attr(hub.body)}" data-href="${attr(hub.href)}" data-link="${attr(hub.link)}" aria-pressed="false" style="left: ${hub.x}%; top: ${hub.y}%">${text(hub.label)}</button>`).join('');
+	const pulses = mapHubs.map((_, i) => `<i class="pl" data-hub="${i}"></i>`).join('');
+	const traces = mapTraces.map(([name, steps]) => `<button type="button" class="btn ghost small pick" data-trace="${attr(JSON.stringify(steps))}" aria-pressed="false">${text(name)}</button>`).join('');
+	const list = mapHubs.map(hub => `
+					<div class="card">
+						<h3>${text(hub.label)}</h3>
+						<p>${text(hub.body)}</p>
+						<p class="leaves">${hub.leaves.map(([label]) => text(label)).join(' · ')}</p>
+						<a class="more" href="${attr(hub.href)}">${text(hub.link)} ${icon('arrow-right')}</a>
+					</div>`).join('');
+	return `
+				<div class="traces"><span class="k">Trace a task</span>${traces}</div>
+				<div class="map" data-map>
+					${lines.join('')}${pulses}
+					<div class="nd core" data-n="0" data-x="50" data-y="52" style="left: 50%; top: 52%">${logo(40)}GeminiCode</div>
+					${hubs}
+					${leaves.join('')}
+					<div class="card tip" id="map-tip" role="status" hidden><div class="k" data-tip-hub></div><h3 data-tip-title></h3><div class="how well" data-tip-how></div><p data-tip-body></p><a class="btn ghost small" data-tip-link href="${attr(mapHubs[0].href)}"><span data-tip-link-text>${text(mapHubs[0].link)}</span> ${icon('arrow-right')}</a></div>
+				</div>
+				<div class="card map-panel" data-map-panel>
+					<h3 data-panel-title>${text(mapHubs[0].label)}</h3>
+					<p data-panel-body>${text(mapHubs[0].body)}</p>
+					<a class="btn ghost" data-panel-link href="${attr(mapHubs[0].href)}"><span data-panel-link-text>${text(mapHubs[0].link)}</span> ${icon('arrow-right')}</a>
+					<button type="button" class="btn ghost" data-panel-clear hidden>Clear</button>
+				</div>
+				<div class="map-list">${list}
+				</div>`;
+}
+
+export function renderPage(latest: LatestRelease, repo: string): string {
 	const c = context(latest, repo);
 	const primary = (label: string, cls = '') => c.dmg
 		? `<a class="btn primary dl${cls}" href="${attr(c.dmg.url)}">${icon('download')}<span class="dl-label">${text(label)}</span></a>`
@@ -859,7 +921,6 @@ export function renderPage(latest: LatestRelease, repo: string, available: Reado
 		'<kbd>↩</kbd> steer · <kbd>⌘↩</kbd> queue',
 		'<b>Fork</b> an agent',
 		'<b>/compress</b> long chats',
-		'<b>👍 👎 ❓</b> react to a reply',
 		'<b>Run</b> a suggested command',
 		'<b>Preview in Workspace</b> before you take it',
 		'<b>Add to Gemini</b> from the browser',
@@ -872,17 +933,10 @@ export function renderPage(latest: LatestRelease, repo: string, available: Reado
 		'<b>Ticket → MR</b> Jira · GitLab',
 		'<b>Confluence</b> drafts you review',
 	].map(tick => `<span class="tick">${tick}</span>`).join('');
-	const steps = [
-		['Install', 'Open the .dmg and drag GeminiCode to Applications. The Gemini CLI comes with it.'],
-		['Sign in', 'Run <b>Gemini: Sign In with Google</b> and set your Google Cloud project ID. Home\'s Get started card has a button for each.'],
-		['Connect your tools', 'Open <b>Connections</b> and sign in to Jira, GitLab, SonarQube, Snyk or Figma with your own account. Optional; a checked-in team defaults file fills in the addresses.'],
-		['Start an agent', 'Describe a task on Home and press Return. The agent reads your code and asks before each edit and command.'],
-	].map(([title, body], i) => `
-				<div>
-					<span class="num" aria-hidden="true"><span style="--d: ${i * 100}ms"><b>0${i + 1}</b><b>00</b></span></span>
-					<h3>${title}</h3>
-					<p>${body}</p>
-				</div>`).join('');
+	// The cards on the two rings: seven on the inner one, agents and parts of the app in turn, and nine on the outer.
+	const tool = ([title, note, more]: readonly [string, string, string]) => `<div class="orb"><span class="orb-top"><span class="sd tool"></span><span class="orb-t">${text(title)}</span></span><span class="orb-n">${text(note)}</span><span class="orb-more">${text(more)}</span></div>`;
+	const agent = (i: number) => `<div class="orb" data-agent="${i}"><span class="orb-top"><span class="sd work" data-dot></span><span class="orb-t">${orbitAgents[i]}</span></span><span class="orb-n" data-note>working</span><span class="orb-more" data-more>A spinner while it works. It asks before each edit and command.</span></div>`;
+	const orbit = [agent(0), tool(orbitTools[0]), agent(1), tool(orbitTools[1]), agent(2), tool(orbitTools[2]), agent(3), ...orbitTools.slice(3).map(tool)].join('');
 	const flowSteps = [
 		['Plan', 'In Plan mode the agent reads and writes a plan. <b>Review Plan</b> opens it a section at a time to edit and comment on.'],
 		['Build', '<b>Approve Plan</b> starts the work, on a branch of its own if you like. Each edit and command asks first.'],
@@ -890,279 +944,276 @@ export function renderPage(latest: LatestRelease, repo: string, available: Reado
 		['Preview', '<b>Preview in Workspace</b> copies the changes into your checkout, uncommitted. Run the app and the tests with them.'],
 		['Take', '<b>Take Changes</b> makes them your own change. <b>Stop Preview</b> removes them and leaves your own edits.'],
 	].map(([title, body], i) => `
-			<li class="reveal" data-reveal>
-				<span class="n">0${i + 1}</span>
-				<h3 class="serif">${title}</h3>
-				<p>${body}</p>
-			</li>`).join('');
-	const halfSizes = '(max-width: 760px) calc(100vw - 32px), 564px';
+					<button type="button" class="step" data-step="${i}" aria-pressed="${i === 0}"><span class="t"><span class="n">0${i + 1}</span><span class="name">${title}</span></span><span class="b">${body}</span></button>`).join('');
+	const installSteps = [
+		['Install', 'Open the .dmg and drag GeminiCode to Applications. The Gemini CLI comes with it.'],
+		['Sign in', 'Run <b>Gemini: Sign In with Google</b> and set your Google Cloud project ID. Home\'s Get started card has a button for each.'],
+		['Connect your tools', 'Open <b>Connections</b> and sign in to Jira, GitLab, SonarQube, Snyk or Figma with your own account. Optional; a checked-in team defaults file fills in the addresses.'],
+		['Start an agent', 'Describe a task on Home and press Return. The agent reads your code and asks before each edit and command.'],
+	].map(([title, body], i) => `
+				<div class="card reveal" data-reveal>
+					<span class="num" aria-hidden="true">0${i + 1}</span>
+					<h3>${title}</h3>
+					<p>${body}</p>
+				</div>`).join('');
+	const safety = [
+		['Keep, Undo, Rewind', 'Review each change in the file or all at once from Changes. Each reply that changed files undoes in one click.'],
+		['Secrets stay out', 'Agents cannot read .env files, private keys, cloud credentials or git-ignored files, even through a symbolic link.'],
+		['Trust, asked once', 'The first time you pick a folder for agents, GeminiCode asks whether to trust it. A repository\'s setup script for an agent\'s copy runs only after you have seen it.'],
+		['Reviews in a sandbox', 'A merge request\'s checkout is never trusted, so its settings, hooks and MCP servers never run, and the reviewer has read-only tools.'],
+	].map(([title, body], i) => `
+					<div class="card lift reveal" data-reveal><span class="n">0${i + 1}</span><h3>${title}</h3><p>${body}</p></div>`).join('');
+	// What each approval mode does with an edit and with a command.
+	const modes = [
+		['Default', 'Asks first', 'Asks first'],
+		['Auto Edit', 'Goes ahead, and can be undone', 'Asks first'],
+		['Plan', 'Changes nothing', 'Changes nothing'],
+		['YOLO', 'Goes ahead', 'Goes ahead. Off until you allow it'],
+	].map(([name, edits, commands], i) => `<button type="button" class="btn ghost small pick" data-mode data-edits="${attr(edits)}" data-commands="${attr(commands)}" aria-pressed="${i === 0}">${name}</button>`).join('');
+	const threads = [
+		['done', 'API retries', 'Preview in Workspace'],
+		['wait', 'Settings UI', 'Approve plan'],
+		['work', 'Docs', '2 repositories'],
+	].map(([state, name, note]) => `
+						<div><div class="stem"></div><div class="card lift"><div class="top-row"><span class="sd ${state}"></span>Thread</div><div class="name">${name}</div><div class="state">${note}</div></div></div>`).join('');
 	const installMeta = c.dmg
 		? `${text(c.dmg.name)} · ${c.sizeMb} MB · macOS 26 or later${c.dmg.sha256 ? ` · <a class="sha-link" href="notes.html#sha">SHA-256</a>` : ''}`
 		: `The first build is on its way. <a href="${attr(c.repoUrl)}/releases">Check GitHub Releases</a>.`;
 
 	const body = `
 	<section class="hero" aria-labelledby="headline">
-		<canvas class="dots" aria-hidden="true"></canvas>
-		<div class="in">
-			<div class="centre">
-				<h1 class="h1 serif" id="headline">Code with Gemini agents.<br><em>Review every change.</em></h1>
-				<p class="lead">A VS Code fork with the official Gemini CLI built in. Run several agents side by side, give each its own branch, and approve every edit and command before it lands.</p>
-				<div class="actions">
-					${primary('Download for Mac')}
-					<a class="btn ghost" href="docs/">${icon('book')}Read the docs</a>
-				</div>
-				<p class="meta mono">${heroMeta}</p>
-			</div>${reviewCard()}
-		</div>
-	</section>
-
-	<section class="show show-anchor" id="tour" aria-label="GeminiCode in Agents layout" data-reveal>
-		<div class="block" aria-hidden="true"></div>
-		<div class="card" data-frame>
-			<div class="bar">
-				<span class="o"></span><span class="o"></span><span class="o"></span>
-				<span class="modes" aria-hidden="true"><span class="on">Agents</span><span>Editor</span></span>
-				<div class="pill" role="group" aria-label="Screenshot theme"><button type="button" data-shot-theme="dark" aria-pressed="false">Dark</button><button type="button" data-shot-theme="light" aria-pressed="true">Light</button></div>
+		<div class="orbit" aria-hidden="true">${orbit}</div>
+		<div class="htx">
+			<a class="news" href="docs/chat.html#markdown-files-gemini-writes"><b>New</b><span>Comment on the reports Gemini writes</span></a>
+			<h1 class="h1" id="headline">Code with Gemini agents.<br><em>Review every change.</em></h1>
+			<p class="lead">A VS Code fork with the official Gemini CLI built in. Run several agents side by side, give each its own branch, and approve every edit and command before it lands.</p>
+			<div class="actions">
+				${primary('Download for Mac')}
+				<a class="btn ghost" href="docs/">${icon('book')}Read the docs</a>
 			</div>
-			<div class="stage">
-				${shot('showcase-work', available, 'Home in GeminiCode, with the composer, the merge requests that need you, your Jira tickets and the quality gate')}${available.has('showcase-work-light.mp4') && available.has('showcase-work-dark.mp4') ? `
-				<button type="button" class="play" data-clip="work" aria-label="Play a short clip of an agent at work"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>` : ''}
-			</div>
+			<p class="meta mono">${heroMeta}</p>
+			<p class="need-note js-only" aria-hidden="true"><span class="sd wait" data-need-dot></span><span data-need-text>One agent in the orbit is waiting for you. Find it and click it.</span></p>
 		</div>
 	</section>
 
 	<section class="strip" aria-label="Things you can do">
-		<div class="rail"><div class="track"><span class="set">${strip}</span><span class="set dup" aria-hidden="true">${strip}</span></div></div>
+		<div class="track"><span class="set">${strip}</span><span class="set" aria-hidden="true">${strip}</span></div>
 	</section>
 
-	<section class="wrap" aria-label="What GeminiCode is">
-		<div class="three" data-stagger>
-			<div class="reveal" data-reveal>
-				<span class="label">01</span>
-				<h2 class="serif">Agents that ask first.</h2>
-				<p>An agent asks before it runs a command or edits a file, and shows you the diff. Loosen that when you trust the task; every change can still be undone.</p>
-			</div>
-			<div class="reveal" data-reveal>
-				<span class="label">02</span>
-				<h2 class="serif">Several at once, each in its own tab.</h2>
-				<p>Every agent has its own chat, files and changes, and can work on a branch of its own. The agent list marks only the ones that need you, so you can leave the rest to it.</p>
-			</div>
-			<div class="reveal" data-reveal>
-				<span class="label">03</span>
-				<h2 class="serif">The editor you already know.</h2>
-				<p>It is VS Code underneath, with the official Gemini CLI inside. Your terminal's <code>gemini</code> shares its sign-in, settings and saved sessions.</p>
-			</div>
-		</div>
-	</section>
+	<div class="band a-tint">
+		<section class="sec" id="map" aria-labelledby="map-h">
+			<div class="head centre">
+				<span class="label reveal" data-reveal>Everything in one window</span>
+				<h2 class="h2 reveal head" id="map-h" data-reveal>See what GeminiCode can do</h2>
+				<p class="intro reveal map-hint" data-reveal>Point at anything to open it, or trace a whole task through the app.</p>
+			</div>${featureMap()}
+		</section>
+	</div>
 
-	<section class="sec" id="flow" aria-labelledby="flow-h">
-		<div class="top-row">
+	<div class="band b blend" data-dots-end>
+		<section class="sec" id="flow" aria-labelledby="flow-h">
 			<div class="head">
 				<span class="label reveal" data-reveal>From plan to your checkout</span>
-				<h2 class="h2 serif reveal head" id="flow-h" data-reveal>Plan it, build it.<br><em class="m">Try it before you keep it.</em></h2>
+				<h2 class="h2 reveal head" id="flow-h" data-reveal>Plan it, build it.<br><span class="m">Try it before you keep it.</span></h2>
+				<p class="intro reveal" data-reveal>Every change goes through you twice: once as a plan you can edit, and once as files in your own checkout, before anything is committed.</p>
 			</div>
-			<p class="reveal" data-reveal>Every change goes through you twice: once as a plan you can edit, and once as files in your own checkout, before anything is committed.</p>
-		</div>
-		<ol class="flow" data-stagger>${flowSteps}
-		</ol>
-		<div class="flow-pics" data-stagger>
-			<figure class="reveal" data-reveal>
-				${shot('plan-review', available, 'Plan Review with a plan\'s sections, a comment beside one and Send Comments to Gemini', { sizes: halfSizes })}
-				<figcaption><b>Plan Review.</b> Click a section to edit it or comment on it, then send every comment at once.</figcaption>
-			</figure>
-			<figure class="reveal" data-reveal>
-				${shot('try-scm', available, 'An agent\'s changes tried in the workspace: Source Control lists them unstaged with a T, and the status bar says Trying', { sizes: halfSizes })}
-				<figcaption><b>Preview in Workspace.</b> The agent\'s changes, uncommitted in your checkout, each marked <b>P</b> in Source Control.</figcaption>
-			</figure>
-		</div>
-		<a class="more reveal" data-reveal href="features/chat-and-review.html">How plans and reviews work ${icon('arrow-right')}</a>
-	</section>
+			<div class="steps" data-steps>
+				<div class="step-list" role="group" aria-label="The five steps">${flowSteps}
+				</div>
+				<div class="card stage">
+					<div class="pane" data-pane="0">
+						<div class="k">Plan Review · upload-retries</div>
+						<div class="plan-row">1 · Add retry() with exponential backoff</div>
+						<div class="plan-row on">2 · Wrap send() in upload()<div class="note"><b>Your comment</b>Keep the public API unchanged.</div></div>
+						<div class="plan-row">3 · Cover the retry path with a test</div>
+						<div class="acts js-only"><button type="button" class="btn primary small" data-go="1">Approve Plan</button></div>
+					</div>
+					<div class="pane" data-pane="1">
+						<div class="k">agent/upload-retries · working</div>
+						<div class="did"><span class="sd done"></span>Edited src/upload/retry.ts<span class="mono">+7</span></div>
+						<div class="did"><span class="sd done"></span>Edited src/upload/client.ts<span class="mono">+2 −1</span></div>
+						<div class="ask">
+							<div class="q"><span class="sd wait"></span>Run this command?</div>
+							<div class="cmd well">pnpm exec vitest run upload</div>
+							<div class="acts js-only"><button type="button" class="btn primary small" data-go="2">Allow once</button><button type="button" class="btn ghost small" data-go="2">For this session</button></div>
+						</div>
+					</div>
+					<div class="pane" data-pane="2">
+						${reviewCard()}
+						<div class="acts js-only"><button type="button" class="btn ghost small" data-go="3">Preview in Workspace</button></div>
+					</div>
+					<div class="pane" data-pane="3">
+						<div class="k">Source Control · your checkout</div>
+						<div class="scm"><span class="m p">P</span>src/upload/retry.ts<span class="by">from the agent</span></div>
+						<div class="scm"><span class="m p">P</span>src/upload/client.ts<span class="by">from the agent</span></div>
+						<div class="scm"><span class="m p">P</span>src/upload/upload.test.ts<span class="by">from the agent</span></div>
+						<div class="scm"><span class="m">M</span>README.md<span class="by">your own edit</span></div>
+						<p class="say">The agent's changes, uncommitted in your checkout, each marked P. Run the app and the tests with them.</p>
+						<div class="acts js-only"><button type="button" class="btn primary small" data-go="4">Take Changes</button><button type="button" class="btn ghost small" data-go="0">Stop Preview</button></div>
+					</div>
+					<div class="pane" data-pane="4">
+						<div class="took">
+							<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.5 12.5l3 3 6-6.5"/></svg>
+							<h3>The changes are yours.</h3>
+							<p>Take Changes makes them your own change, in your checkout. Stop Preview would have removed them and left your own edits alone.</p>
+							<button type="button" class="btn ghost small js-only" data-go="0">Start over</button>
+						</div>
+					</div>
+				</div>
+			</div>
+			<a class="more reveal" data-reveal href="features/chat-and-review.html" style="margin-top: 32px">How plans and reviews work ${icon('arrow-right')}</a>
+		</section>
+	</div>
 
-	<section class="sec" id="agents" aria-labelledby="agents-h">
-		<div class="top-row">
+	<div class="band a">
+		<section class="sec" id="agents" aria-labelledby="agents-h">
 			<div class="head">
 				<span class="label reveal" data-reveal>Agents</span>
-				<h2 class="h2 serif reveal head" id="agents-h" data-reveal>Run agents side by side.<br><em class="m">Watch the one that needs you.</em></h2>
+				<h2 class="h2 reveal head" id="agents-h" data-reveal>Run agents side by side.<br><span class="m">Watch the one that needs you.</span></h2>
+				<p class="intro reveal" data-reveal>Each agent is a tab with its own chat, files and changes. Start one from Home, and see the status of all of them at a glance.</p>
 			</div>
-			<p class="reveal" data-reveal>Each agent is a tab with its own chat, files and changes. Start one from Home, and see the status of all of them at a glance.</p>
-		</div>
-		<div class="bento" data-stagger>
-			<div class="tile s7 reveal" data-reveal style="gap: 24px; min-height: 420px">
-				<div style="display: flex; flex-direction: column; gap: 8px">
-					<h3 class="serif">Agents side by side</h3>
-					<p style="max-width: 480px">A status dot per agent: a spinner while it works, amber when it waits for you, green when done. One short note says how long it has worked or the lines it added.</p>
-				</div>
-				<div class="agents-shot">
-					${shot('agents-pane', available, 'The Agents pane with one agent working, the others done, and a fork under the agent it came from', { sizes: '(max-width: 1100px) 250vw, 1700px' })}
-				</div>
-			</div>
-			<div class="tile s5 reveal" data-reveal style="gap: 20px">
-				<div style="display: flex; flex-direction: column; gap: 8px">
-					<h3 class="serif">Home</h3>
-					<p>Describe a task, choose where it runs, and press Return. Home shows each agent's status, changes and next step as a card, and, once you connect them, your tickets and the merge requests waiting on you.</p>
-				</div>
-				<div class="mock home-mock" aria-hidden="true">
-					<p class="task">Make the upload client retry twice with backoff, and cover it with a test<span class="mini-caret"></span></p>
-					<div class="opts">
-						<span class="where"><span>Here</span><span class="on">On a Branch</span></span>
-						<span class="start">Start <kbd>↩</kbd></span>
+			<div class="bento" data-stagger>
+				<div class="card lift s3 reveal" data-reveal>
+					<h3>Agents side by side</h3>
+					<p>A status dot per agent: a spinner while it works, amber when it waits for you, green when done. One short note says how long it has worked or the lines it added.</p>
+					<div class="rows" aria-hidden="true" data-agents>
+						<div class="r well"><span class="sd work"></span>settings-ui<span class="mono">working</span></div>
+						<div class="r well"><span class="sd wait"></span>docs-refresh<span class="mono">waits for you</span></div>
+						<div class="r well"><span class="sd done"></span>flaky-tests<span class="mono">+48 −6</span></div>
 					</div>
 				</div>
-			</div>
-			<div class="tile s4 reveal" data-reveal style="gap: 18px">
-				<svg class="branch-svg" viewBox="0 0 320 96" fill="none" aria-hidden="true">
-					<path class="rail" d="M16 48 H304" stroke-width="2"/>
-					<path class="lane" d="M96 48 C 130 48, 130 20, 164 20 H 230 C 264 20, 264 48, 298 48" stroke-width="2"/>
-					<circle class="g" cx="96" cy="48" r="5" stroke="var(--muted)" stroke-width="2"/>
-					<circle cx="200" cy="20" r="5" fill="var(--accent)"/>
-					<circle class="g" cx="298" cy="48" r="5" stroke="var(--ok)" stroke-width="2"/>
-					<text x="150" y="80">agent/upload-retries</text>
-					<text x="16" y="80">main</text>
-				</svg>
-				<h3 class="serif s">Agents on their own branch</h3>
-				<p>Each agent gets its own copy of the repository, on its own branch. <b>Preview in Workspace</b> when it is done, then take the changes or stop the preview.</p>
-			</div>
-			<div class="tile s4 reveal" data-reveal style="gap: 18px">
-				<div class="mock code" aria-hidden="true">
-					<div class="tabs"><span class="on">retry.ts</span><span>client.ts</span><span>upload.test.ts</span></div>
-					<div class="lines"><span><span class="ln">41</span>for (let i = 0; i &lt; 3; i++) {</span><span class="hl"><span class="ln">42</span>  await sleep(200 * 2 ** i);</span><span><span class="ln">43</span>  if (await tryUpload()) return;</span></div>
-				</div>
-				<h3 class="serif s">Follow the agent</h3>
-				<p>Every file the agent reads or edits opens at its line as it works.</p>
-			</div>
-			<div class="tile s4 reveal" data-reveal style="gap: 18px">
-				<div class="enh" aria-hidden="true">
-					<div class="draft">make uploads not fail so much</div>
-					<div class="arrow">${icon('arrow-down')}Enhance · ⌥⌘E</div>
-					<div class="better">In <code>src/upload</code>, add exponential backoff with up to 3 attempts, keep the public API unchanged, and add a test for the retry path.</div>
-				</div>
-				<h3 class="serif s">Enhance prompt</h3>
-				<p>Plain words in, a precise prompt out. Review it, or Revert.</p>
-			</div>
-			<div class="tile s12 index-tile reveal" data-reveal>
-				<div class="txt">
-					<h3 class="serif">Finds the code in one step.</h3>
-					<p>Each workspace keeps a local index of its code, kept current as files and branches change. Agents ask it for code, symbols, related files and a map of the repository, and search the docs you attach, instead of reading file by file. Nothing leaves your Mac.</p>
+				<div class="card lift s3 reveal" data-reveal>
+					<h3>Finds the code in one step</h3>
+					<p>Each workspace keeps a local index of its code, kept current as files and branches change. Agents ask it for code, symbols, related files and a map of the repository, instead of reading file by file. Nothing leaves your Mac.</p>
+					<div class="search well" aria-hidden="true">
+						<div><b>code_search</b> "retry upload backoff"</div>
+						<div><span>3 results · 41 ms</span></div>
+						<div>src/upload.ts:4 <span>uploadInvoice</span></div>
+						<div>test/upload.test.ts:7 <span>retries a 503</span></div>
+						<div><b>find_symbol</b> uploadInvoice <span>2 callers</span></div>
+					</div>
 					<a class="more" href="features/agents.html">How agents find code ${icon('arrow-right')}</a>
 				</div>
-				<div class="mock list" aria-hidden="true">
-					<div class="r on"><span class="n">code_search <span class="q">"retry upload backoff"</span></span><span class="t">3 results · 41 ms</span></div>
-					<div class="r"><span class="n">src/upload.ts:4</span><span class="t">uploadInvoice</span></div>
-					<div class="r"><span class="n">test/upload.test.ts:7</span><span class="t">retries a 503</span></div>
-					<div class="r"><span class="n">find_symbol <span class="q">uploadInvoice</span></span><span class="t">2 callers</span></div>
-				</div>
-			</div>
-		</div>
-	</section>
-
-	<section class="sec" id="review" aria-labelledby="review-h">
-		<div class="split">
-			<div class="sticky">
-				<span class="label reveal" data-reveal>Review and safety</span>
-				<h2 class="h2 serif reveal head" id="review-h" data-reveal>Nothing lands<br><em>without you.</em></h2>
-				<p class="reveal" data-reveal>Default mode asks before every edit and command. Proposed changes open in a diff first. Keep or undo each one in place, or rewind the whole conversation to before any message, files included.</p>
-				<a class="more reveal" data-reveal href="features/chat-and-review.html">How chat and review work ${icon('arrow-right')}</a>
-			</div>
-			<div class="stack" data-stagger>
-				<div class="row reveal" data-reveal>
-					<span class="n">01</span>
-					<div><h3 class="serif">Approval modes</h3><p>Default asks every time. Auto Edit asks only before commands. Plan changes nothing. YOLO is off until you allow it.</p></div>
-				</div>
-				<div class="row reveal" data-reveal>
-					<span class="n">02</span>
-					<div><h3 class="serif">Keep, Undo, Rewind</h3><p>Review each change in the file or all at once from Changes. Each reply that changed files undoes in one click.</p></div>
-				</div>
-				<div class="row reveal" data-reveal>
-					<span class="n">03</span>
-					<div><h3 class="serif">Secrets stay out</h3><p>Agents cannot read .env files, private keys, cloud credentials or git-ignored files, even through a symbolic link.</p></div>
-				</div>
-				<div class="row reveal" data-reveal>
-					<span class="n">04</span>
-					<div><h3 class="serif">Trust, asked once</h3><p>The first time you pick a folder for agents, GeminiCode asks whether to trust it. A repository's setup script for an agent's copy runs only after you have seen it.</p></div>
-				</div>
-				<div class="row reveal" data-reveal>
-					<span class="n">05</span>
-					<div><h3 class="serif">Reviews in a sandbox</h3><p>A merge request's checkout is never trusted, so its settings, hooks and MCP servers never run, and the reviewer has read-only tools.</p></div>
-				</div>
-				<div class="pic reveal" data-reveal>
-					${shot('showcase-review', available, 'An agent\'s edits shown in the file, with Keep and Undo above each change')}
-				</div>
-			</div>
-		</div>
-	</section>
-
-	<section class="sec" id="projects" aria-labelledby="projects-h">
-		<div class="proj reveal" data-reveal>
-			<div class="split">
-				<div class="copy">
-					<span class="label">Projects</span>
-					<h2 class="h2 serif" id="projects-h">One chat for the <em>whole feature.</em></h2>
-					<p>Talk to a coordinator. It splits larger work into threads, each an agent on its own branch, and passes your follow-ups to the right one. Threads show as cards: open one to talk to it, or try its changes in your own checkout before you keep them. Up to four work at once, and the rest wait their turn.</p>
-					<div class="threads" aria-hidden="true">
-						<div class="thread" style="--i: 0"><span class="dot ok"></span><span class="n">Thread · API retries</span><span class="mb">Preview in Workspace</span></div>
-						<div class="thread" style="--i: 1"><span class="dot warn"></span><span class="n">Thread · Settings UI</span><span class="m w">Approve plan</span></div>
-						<div class="thread" style="--i: 2"><span class="dot spin"></span><span class="n">Thread · Docs</span><span class="m">2 repositories</span></div>
+				<div class="card lift s2 reveal" data-reveal>
+					<h3 class="s">Agents on their own branch</h3>
+					<p>Each agent gets its own copy of the repository, on its own branch. <b>Preview in Workspace</b> when it is done, then take the changes or stop the preview.</p>
+					<div class="lane" aria-hidden="true">
+						<div class="mono">main</div>
+						<div class="draw"><div class="rail"></div><div class="loop"></div><span class="sd done" style="left: 20%"></span><span class="sd done" style="left: 80%"></span></div>
+						<div class="mono on">agent/upload-retries</div>
 					</div>
-					<a class="more" href="features/projects.html">How Projects work ${icon('arrow-right')}</a>
 				</div>
-				<div class="pic">
-					${shot('project-threads', available, 'Thread cards in a project chat, with the side panel counting threads by state')}
+				<div class="card lift s2 reveal" data-reveal>
+					<h3 class="s">Follow the agent</h3>
+					<p>Every file the agent reads or edits opens at its line as it works.</p>
+					<div class="follow" aria-hidden="true" data-follow><span class="on">41  for (let i = 0; i &lt; 3; i++) {</span><span>42    await sleep(200 * 2 ** i);</span><span>43    if (await tryUpload()) return;</span></div>
+				</div>
+				<div class="card lift s2 reveal" data-reveal>
+					<h3 class="s">Enhance prompt</h3>
+					<p>Plain words in, a precise prompt out. Review it, or Revert.</p>
+					<div class="enh" aria-hidden="true">
+						<div class="draft well">make uploads not fail so much</div>
+						<div class="arrow">${icon('arrow-down')}Enhance · ⌥⌘E</div>
+						<div class="better">In <code>src/upload</code>, add exponential backoff with up to 3 attempts, keep the public API unchanged, and add a test for the retry path.</div>
+					</div>
+				</div>
+				<div class="card lift reveal" data-reveal style="grid-column: 1 / -1">
+					<h3>Home</h3>
+					<p>Describe a task, choose where it runs, and press Return. Home shows each agent's status, changes and next step as a card, and, once you connect them, your tickets and the merge requests waiting on you.</p>
+					<div class="home-mock well" aria-hidden="true">
+						<p class="task"><span data-typed>Make the upload client retry twice with backoff, and cover it with a test</span><span class="caret"></span></p>
+						<div class="opts"><span class="btn ghost small">Here</span><span class="btn ghost small pick on">On a Branch</span><span class="btn primary small start">Start <kbd>↩</kbd></span></div>
+					</div>
 				</div>
 			</div>
-		</div>
-	</section>
+		</section>
+	</div>
 
-	<section class="sec beyond" id="beyond" aria-labelledby="beyond-h">
-		<div class="head">
-			<span class="label reveal" data-reveal>Beyond the editor</span>
-			<h2 class="h2 serif reveal head" id="beyond-h" data-reveal>The browser and <em>the team's tools.</em></h2>
-		</div>
-		<div class="bento" data-stagger>
-			<div class="tile s6 pic0 reveal" data-reveal>
-				<div class="txt">
-					<h3 class="serif">A browser your agents can use.</h3>
+	<div class="band b">
+		<section class="sec" id="review" aria-labelledby="review-h">
+			<div class="two">
+				<div class="head">
+					<span class="label reveal" data-reveal>Review and safety</span>
+					<h2 class="h2 reveal head" id="review-h" data-reveal>Nothing lands<br><span class="m">without you.</span></h2>
+					<p class="intro reveal" data-reveal>Default mode asks before every edit and command. Proposed changes open in a diff first. Keep or undo each one in place, or rewind the whole conversation to before any message, files included.</p>
+					<div class="card modes reveal" data-reveal data-modes>
+						<div class="k">Approval mode</div>
+						<div class="set js-only" role="group" aria-label="Approval mode">${modes}</div>
+						<dl aria-live="polite"><dt>Edits</dt><dd data-edits>Asks first</dd><dt>Commands</dt><dd data-commands>Asks first</dd></dl>
+					</div>
+					<a class="btn ghost go" href="features/chat-and-review.html">How chat and review work ${icon('arrow-right')}</a>
+				</div>
+				<div class="stack" data-stagger>${safety}
+				</div>
+			</div>
+		</section>
+	</div>
+
+	<div class="band a">
+		<section class="sec" id="projects" aria-labelledby="projects-h">
+			<div class="two mid">
+				<div class="head">
+					<span class="label reveal" data-reveal>Projects</span>
+					<h2 class="h2 reveal head" id="projects-h" data-reveal>One chat for the whole feature.</h2>
+					<p class="intro reveal" data-reveal>Talk to a coordinator. It splits larger work into threads, each an agent on its own branch, and passes your follow-ups to the right one. Threads show as cards: open one to talk to it, or preview its changes in your own checkout before you keep them. Up to four work at once, and the rest wait their turn.</p>
+					<a class="btn ghost go" href="features/projects.html">How Projects work ${icon('arrow-right')}</a>
+				</div>
+				<div class="tree reveal" data-reveal aria-hidden="true">
+					<div class="card lead-card"><div class="mono">Coordinator</div><div>Split the upload work into three threads</div></div>
+					<div class="stem"></div>
+					<div class="bar"></div>
+					<div class="kids">${threads}
+					</div>
+				</div>
+			</div>
+		</section>
+	</div>
+
+	<div class="band b">
+		<section class="sec" id="beyond" aria-labelledby="beyond-h">
+			<div class="head">
+				<span class="label reveal" data-reveal>Beyond the editor</span>
+				<h2 class="h2 reveal head" id="beyond-h" data-reveal>The browser and the team's tools.</h2>
+			</div>
+			<div class="three" data-stagger>
+				<div class="card lift reveal" data-reveal>
+					<div class="pic page well" aria-hidden="true"><span class="bar"></span><span class="hit"></span><span class="tag">Add to Gemini</span><span class="pin">1</span><span class="pin-note">Note: make this button larger</span></div>
+					<h3>A browser your agents can use.</h3>
 					<p>Agents open your app, click, type and read the console. Point at an element and <b>Add to Gemini</b>, or pin notes on the page and send them as one list.</p>
 					<a class="more" href="features/browser.html">The browser ${icon('arrow-right')}</a>
 				</div>
-				<div class="frame-b">
-					<span class="add" aria-hidden="true">${icon('pointer')}Add to Gemini</span>
-					${shot('browser-page', available, 'A cart page open in GeminiCode\'s browser beside the chat, with Add to Gemini in the toolbar')}
+				<div class="card lift reveal" data-reveal>
+					<div class="pic mr well" aria-hidden="true"><div>ACME-412 <span>Upload retries</span></div><div>→ !412 <span class="ok">passed</span></div><div>→ SONAR <span>New code · 0 new issues</span></div></div>
+					<h3>From ticket to merge request.</h3>
+					<p>Sign in to your team's tools with your own account. Start an agent from a ticket, open the merge request and fix the pipeline and the comments. Review a teammate's merge request with Gemini's draft, then post it in one go.</p>
+					<div class="tools">Jira · Confluence · GitLab · SonarQube · Snyk · Figma</div>
+					<a class="more" href="features/team-tools.html">From ticket to merge ${icon('arrow-right')}</a>
 				</div>
-			</div>
-			<div class="tile s6 team reveal" data-reveal>
-				<h3 class="serif">From ticket to merge request.</h3>
-				<p>Sign in to your team's tools with your own account. Start an agent from a ticket, open the merge request and fix the pipeline and the comments. Review a teammate's merge request with Gemini's draft, your own comments and suggested changes, then post it in one go. Connect more than one Jira site, each named on Home.</p>
-				<div class="chips"><span class="chip">Jira</span><span class="chip">Confluence</span><span class="chip">GitLab</span><span class="chip">SonarQube</span><span class="chip">Snyk</span><span class="chip">Figma</span></div>
-				<div class="mock mr" aria-hidden="true">
-					<div class="r"><span class="k">ACME-412</span><span class="n">Upload retries</span><span class="s">!412 · passed</span></div>
-					<div class="r on"><span class="k">ACME-419</span><span class="n">Settings rename</span><span class="s w">2 comments</span></div>
-					<div class="r"><span class="k">SONAR</span><span class="n">New code</span><span class="s">0 new issues</span></div>
-				</div>
-				<a class="more" href="features/team-tools.html">From ticket to merge ${icon('arrow-right')}</a>
-			</div>
-			<div class="tile s12 conf reveal" data-reveal>
-				<div class="txt">
-					<h3 class="serif">Confluence pages, drafted for review.</h3>
-					<p>Agents read your team's pages and draft new ones or new versions. The <b>Review Page</b> shows a draft against the page: keep or undo each change, and <b>Publish</b> sends only what you kept, merged with edits other people made in the meantime.</p>
+				<div class="card lift reveal" data-reveal>
+					<div class="pic doc well" aria-hidden="true"><div class="k">Review Page · draft against the page</div><div><span class="del">− Uploads fail on a 503.</span></div><div><span class="add">+ Uploads retry twice with backoff.</span></div><div class="k">Publish sends only what you kept</div></div>
+					<h3>Confluence pages, drafted for review.</h3>
+					<p>Agents read your team's pages and draft new ones or new versions. Keep or undo each change, and <b>Publish</b> sends only what you kept, merged with edits other people made in the meantime.</p>
 					<a class="more" href="docs/team-tools.html#draft-confluence-pages">Drafting Confluence pages ${icon('arrow-right')}</a>
 				</div>
-				${shot('confluence-review', available, 'A Confluence draft on the Review Page, with the agent\'s changes marked, the page\'s table kept as it is, and Publish Changes', { sizes: '(max-width: 1100px) calc(100vw - 32px), 640px' })}
 			</div>
-		</div>
-	</section>
+		</section>
+	</div>
 
-	<section class="sec" id="install" aria-labelledby="install-h">
-		<div class="head">
-			<span class="label reveal" data-reveal>Install</span>
-			<h2 class="h2 serif reveal head" id="install-h" data-reveal>Four steps.<br><em class="m">Nothing else to install.</em></h2>
-		</div>${unsignedNote(latest, 'h3')}
-		<div class="four" data-reveal>${steps}
-		</div>
-		<div class="get-row reveal" data-reveal>
-			${primary(c.version ? `Download GeminiCode ${c.version}` : 'Download for Mac', ' big')}
-			<span class="meta">${installMeta}</span>
-		</div>
-	</section>`;
+	<div class="band a">
+		<section class="sec" id="install" aria-labelledby="install-h">
+			<div class="head">
+				<span class="label reveal" data-reveal>Install</span>
+				<h2 class="h2 reveal head" id="install-h" data-reveal>Four steps.<br><span class="m">Nothing else to install.</span></h2>
+			</div>${unsignedNote(latest, 'h3')}
+			<div class="four" data-stagger>${installSteps}
+			</div>
+			<div class="get reveal" data-reveal>
+				<h3>${c.version ? `Download GeminiCode ${text(c.version)}` : 'Download GeminiCode'}</h3>
+				<p class="meta">${installMeta}</p>
+				${primary('Download for Mac')}
+			</div>
+		</section>
+	</div>`;
 	const app: JsonLd = {
 		'@type': 'SoftwareApplication',
 		name: 'GeminiCode',
@@ -1189,7 +1240,7 @@ export function renderPage(latest: LatestRelease, repo: string, available: Reado
 	return layout('GeminiCode: code with Gemini agents, review every change', body, c, 'home', '', {
 		path: '',
 		description: siteDescription,
-		schema: [app, { ...website(c), description: siteDescription }, ...available.has('showcase-work-light.mp4') ? [videoObject(c, 'showcase-work', 'An agent at work in GeminiCode: a Jira ticket\'s task started from Home, the agent\'s chat, and its changes kept in the Changes panel')] : []],
+		schema: [app, { ...website(c), description: siteDescription }],
 	});
 }
 
@@ -1323,7 +1374,7 @@ function renderNotFound(latest: LatestRelease, repo: string): string {
 	<section class="release wrap not-found">
 		<div>
 			<span class="label">404</span>
-			<h1 class="serif">This page isn't here.</h1>
+			<h1 class="display">This page isn't here.</h1>
 			<p>The address may be mistyped, or the page may have moved. These are good places to look instead:</p>
 			<ul>
 				<li><a href="${root}">GeminiCode home</a>, with the download</li>
@@ -1500,7 +1551,7 @@ function writeDocs(outDir: string, latest: LatestRelease, repo: string, pageUrl:
 					<a class="act" href="${attr(c.repoUrl)}/blob/main/gemini/docs/guide/${page.slug}.md" aria-label="Open the Markdown source on GitHub">${icon('external')}Open .md</a>
 				</div>
 			</div>
-			<h1 class="serif">${text(doc.title)}</h1>
+			<h1 class="display">${text(doc.title)}</h1>
 			${doc.lead ? `<p class="lead">${doc.lead}</p>` : ''}
 ${doc.html}
 			<div class="edit-row">
@@ -1541,7 +1592,7 @@ ${doc.html}
 	let number = 0;
 	const groups = docGroups.map(group => `
 		<div class="group">
-			<div class="gh"><h2 class="serif">${text(group.name)}</h2><span>${group.pages.length} ${group.pages.length === 1 ? 'guide' : 'guides'}</span></div>
+			<div class="gh"><h2 class="display">${text(group.name)}</h2><span>${group.pages.length} ${group.pages.length === 1 ? 'guide' : 'guides'}</span></div>
 			<div class="grid3">${group.pages.map(page => `
 				<a class="gcard" href="${page.slug}.html">
 					<span class="n">${String(++number).padStart(2, '0')}</span>
@@ -1567,7 +1618,7 @@ ${doc.html}
 	<section class="dhero" aria-labelledby="docs-h">
 		<div class="wrap">
 			<span class="label">Documentation</span>
-			<h1 class="serif" id="docs-h">Everything GeminiCode does, <em>and how to use it.</em></h1>
+			<h1 class="display" id="docs-h">Everything GeminiCode does, <em>and how to use it.</em></h1>
 			<p>${count[0].toUpperCase()}${count.slice(1)} short guides, written to be read in the order below, or searched when something comes up. Each page ends with where to go next.</p>
 			<div class="row">
 				<a class="btn primary" href="getting-started.html">Open Getting started ${icon('arrow-right')}</a>
@@ -1588,7 +1639,7 @@ ${doc.html}
 	</section>
 	<section class="allf" aria-labelledby="all-features">
 		<div class="ah">
-			<h2 class="serif" id="all-features">All features</h2>
+			<h2 class="display" id="all-features">All features</h2>
 			<p>Every feature, one line each, linking to the section that explains it. Scan this when you know what you are looking for.</p>
 		</div>
 		<div class="grid3">${features}

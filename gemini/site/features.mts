@@ -377,7 +377,7 @@ export function renderFeature(page: FeaturePage, root: string, available: Readon
 	const sections = page.sections.map((section, i) => `
 		<section class="fsec${section.media ? '' : ' plain'}${i % 2 ? ' flip' : ''}" aria-labelledby="${page.slug}-s${i}">
 			<div class="ftxt">
-				<h2 class="serif" id="${page.slug}-s${i}">${inlineText(section.title)}</h2>
+				<h2 class="display" id="${page.slug}-s${i}">${inlineText(section.title)}</h2>
 				${section.body.map(p => `<p>${inlineText(p)}</p>`).join('\n\t\t\t\t')}
 			</div>${section.media ? `
 			${featureFigure(section.media, root, available)}` : ''}
@@ -386,7 +386,7 @@ export function renderFeature(page: FeaturePage, root: string, available: Readon
 	<article class="feature">
 		<section class="fhero wrap" aria-labelledby="feature-h">
 			<span class="label">${page.preview ? 'Preview · ' : ''}${escape(page.name)}</span>
-			<h1 class="serif" id="feature-h">${escape(page.headline[0])}<br><em>${escape(page.headline[1])}</em></h1>
+			<h1 class="display" id="feature-h">${escape(page.headline[0])}<br><em>${escape(page.headline[1])}</em></h1>
 			<p class="flead">${inlineText(page.lead)}</p>
 			${featureFigure(page.hero, root, available, true)}
 		</section>
@@ -399,7 +399,7 @@ export function renderFeature(page: FeaturePage, root: string, available: Readon
 		</div>
 		<section class="wrap fnotes" aria-labelledby="${page.slug}-good">
 			<div>
-				<h2 class="serif" id="${page.slug}-good">Good to know</h2>
+				<h2 class="display" id="${page.slug}-good">Good to know</h2>
 				<ul>${page.notes.map(note => `<li>${inlineText(note)}</li>`).join('')}</ul>
 			</div>
 			<div class="fdocs">
