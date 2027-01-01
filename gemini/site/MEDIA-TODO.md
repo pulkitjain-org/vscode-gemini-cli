@@ -4,7 +4,7 @@ This file records where the screenshots and clips in `gemini/site/media/` came f
 
 ## How the media are made
 
-Every screenshot and clip comes from the real app, except `showcase-console-*`, which is kept from an earlier build by choice.
+Every screenshot and clip comes from the real app.
 
 - Each was taken in GeminiCode Dark and GeminiCode Light, with the window filling the built-in display at 2x, and exported at 2000 × 1250.
 - Each product shot has a `-dark.webp` and a `-light.webp` copy, and the site shows the one that matches the page's theme.
@@ -17,7 +17,7 @@ Capture from the real app, against demo data, so no real account, ticket, name o
 
 | Taken on | Against | Media |
 | --- | --- | --- |
-| 2026-11-06 | The demo repositories `acme-checkout` and `billing-api`, and a demo Jira (two sites), Confluence, GitLab and SonarQube signed in as Sam Rivera, in a dev build of `main` at 411fd00c87d, with agents on gemini-3.1-pro-preview | Everything, including the link preview images in `og/` |
+| 2026-12-31 | The demo repositories `acme-checkout` and `billing-api`, and a demo Jira (two sites), Confluence, GitLab and SonarQube signed in as Sam Rivera, in a dev build of `main` at 66d1980edab (`scripts/code.sh`, not the installed app), with agents on gemini-3.8-flash and Gemini CLI 0.74.1 | Everything, including the link preview images in `og/` |
 
 The clips' dates are also in `clipDates` in `build.mts`, which the site's video data uses. Keep the two in step.
 
@@ -45,5 +45,9 @@ Nothing at the moment.
 - The rich Markdown editor keeps its own selection: select text for a comment with the keyboard (Shift and the arrow keys), not a scripted selection. It also reads `$5 … $20` as inline math, so keep dollar amounts out of a report you comment on.
 - A merge request review in a checkout without `node_modules` can sit on `npx tsc`; reject commands other than the reviewer's git reads.
 - The Index & Docs page shows documentation sources shared with every folder on the Mac. Don't remove one to tidy a shot.
+- The 2026-12-31 stills and clips are `capturePage` frames of the window with the traffic lights laid over, since screen recording was not allowed for the capture. The demo team tools ran at `localhost` addresses, which the shots show.
+- A flash model explores more before it acts. Say in the prompt what not to do (run no shell commands, list no folders, start the threads straight away), or the reply opens with failed and rejected rows. A reviewer that returns no findings can be stopped once it has read the files and asked for the findings again; **Read Again** on the Review page then takes them.
+- Comments in the rich Markdown editor only open in the document's read-only mode.
+- A thread can ask for `git config -l`, which prints the Mac's real git identity into the chat. Reject it.
 
 The link preview images in `media/og/` (1200 × 630 JPEG) are cards made by `og.mts` from the light shots it names. Remake one when its shot is retaken; [RELEASING.md](../docs/RELEASING.md#search-engines-link-previews-and-ai-tools) has the command.

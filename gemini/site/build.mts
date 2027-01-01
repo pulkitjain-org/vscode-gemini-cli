@@ -478,16 +478,16 @@ const indexedPages = new Map<string, string | undefined>();
  * with a time zone, so `videoObject` gives each day as midnight India time, where they are taken.
  */
 const clipDates: Readonly<Record<string, string>> = {
-	'showcase-console': '2026-11-06',
-	'showcase-enhance': '2026-11-06',
-	'showcase-mr-review': '2026-11-06',
-	'showcase-notes': '2026-11-06',
-	'showcase-plan': '2026-11-06',
-	'showcase-plan-review': '2026-11-06',
-	'showcase-projects': '2026-11-06',
-	'showcase-review': '2026-11-06',
-	'showcase-wait': '2026-11-06',
-	'showcase-work': '2026-11-06',
+	'showcase-console': '2026-12-31',
+	'showcase-enhance': '2026-12-31',
+	'showcase-mr-review': '2026-12-31',
+	'showcase-notes': '2026-12-31',
+	'showcase-plan': '2026-12-31',
+	'showcase-plan-review': '2026-12-31',
+	'showcase-projects': '2026-12-31',
+	'showcase-review': '2026-12-31',
+	'showcase-wait': '2026-12-31',
+	'showcase-work': '2026-12-31',
 };
 
 /** A feature page's link preview image, named for its slug; a page added without one fails the build here. */
