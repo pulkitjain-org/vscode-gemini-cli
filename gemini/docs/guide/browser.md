@@ -6,13 +6,13 @@ GeminiCode has a browser built in, and your agents can use it too. An agent can 
 
 ## Let an agent open your app
 
-Ask, for example, "open http://localhost:5173 and check the cart total". The agent opens the page in a tab beside its chat, under a **Gemini is using this page** bar, and reads the page, clicks, types, scrolls, presses keys and takes screenshots while you watch. **Stop** on the bar stops the agent's turn. In Default mode the agent still asks before each browser action.
+Ask, for example, "open http://localhost:5173 and check the cart total". The agent opens the page in a tab beside its chat, under a **Gemini is using this page** bar, and reads the page, clicks, types, scrolls, presses keys and takes screenshots while you watch. **Stop** on the bar stops the agent's turn. In Default mode the agent asks before each browser action.
 
 To open the browser yourself, click the globe in the title bar. Links to `localhost` in the terminal and in the chat open in it too.
 
 ## Point at what to change
 
-**Add to Gemini** in a page's toolbar puts part of the page into your prompt: the prompt of the agent using that page, or else of the chat in front.
+**Add to Gemini** in a page's toolbar puts part of the page into your prompt. It goes to the agent using that page, or else to the chat in front.
 
 - **An element.** Choose **Add Element to Gemini**, or press <kbd>⇧⌘C</kbd>, then click an element. A chip joins the composer with the element's place in the page, its HTML and styles, and a picture of it.
 - **A screenshot** of the page (**Add Screenshot to Gemini**), or of an area you drag out (**Add Area Screenshot to Gemini**).
@@ -22,7 +22,7 @@ The screenshot and console choices are under the button's chevron. The left side
 
 ## Leave notes on the page
 
-**Leave Notes for Gemini** (<kbd>⌥⌘C</kbd>, also under the **Add to Gemini** chevron) lets you click elements and write a change on each, such as "make this button primary". The notes stay pinned on the page while you add more. **Send to Gemini** on the notes bar sends them as one numbered list, each with its element; **Discard** drops them.
+Choose **Leave Notes for Gemini** (<kbd>⌥⌘C</kbd>, also under the **Add to Gemini** chevron), then click elements and write a change on each, such as "make this button primary". The notes stay pinned on the page while you add more. **Send to Gemini** on the notes bar sends them as one numbered list, each with its element; **Discard** drops them.
 
 ![Notes pinned on elements of a page, then added to the agent's message with Send to Gemini](../../site/media/showcase-notes-dark.webp "clip")
 
@@ -36,7 +36,9 @@ The Gemini CLI's own web fetch can't reach private addresses. For a QA or intran
 
 ## Console and network
 
-Agents read the page's console (every level, filtered by text or level) and its requests (method, URL, status, type and time, or only the failed ones). They can also go back, forward and reload, right-click, answer a page's alert, confirm or prompt dialog, and list the web servers already running on your Mac, so they open yours rather than starting another.
+Agents read the page's console (every level, filtered by text or level) and its requests (method, URL, status, type and time, or only the failed ones), so you can ask one why a page fails and it looks for itself.
+
+They can also go back, forward and reload, right-click, and answer a page's alert, confirm or prompt dialog. They can list the web servers already running on your Mac, so they open yours rather than starting another.
 
 ![An agent reading a page's console errors and fixing the code](../../site/media/showcase-console-dark.webp "clip")
 

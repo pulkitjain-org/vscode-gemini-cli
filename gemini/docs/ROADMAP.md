@@ -1,8 +1,10 @@
 # Roadmap
 
-This page lists the work that is still open, now and later, and the known risks. What is built is described in [ARCHITECTURE.md](ARCHITECTURE.md).
+This page lists the work that is open and the known risks. What is built is described in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 GeminiCode ships as a Mac app for Apple silicon with the Gemini CLI bundled. Builds are signed with a Developer ID and notarized, come from GitHub Releases and the download page, and the app shows a notice when a newer release is out ([RELEASING.md](RELEASING.md)).
+
+No features are planned beyond those in 2.0. [Open now](#open-now) is checks and housekeeping that 2.0 leaves to do, [Known gaps](#known-gaps) is what the app does not do and why, and [Later](#later) holds what was put off until someone needs it.
 
 ## Open now
 
@@ -22,7 +24,7 @@ Check on a desktop that the CLI's browser sign-in, which runs while the agent st
 
 ### The team's servers, for real
 
-Run the Jira and GitLab containers, the SonarQube server and Snyk's server against the team's tenants. Their arguments and results were read from the servers' sources, and so far they are tested only against scripted servers.
+Run the Jira and GitLab containers, the SonarQube server and Snyk's server against the team's tenants. Their arguments and results were read from the servers' sources, and they are tested only against scripted servers.
 
 ### Linked rules in project threads
 
@@ -44,10 +46,9 @@ The app reads `geminiDefaultProjectId` from `product.json`, but no build sets it
 
 ### Repository settings
 
-- A ruleset on `main` that accepts pull requests only, requires Gemini CI's **Policy**, **Checks**, **Real CLI (bundled)** and **Compile & hygiene** jobs, and allows no bypass outside pull requests ([README](../README.md#ci)). Today it requires one approval and no checks, and the owner can bypass it.
+- The ruleset on `main` accepts pull requests only and requires one approval and Gemini CI's **Policy**, **Checks**, **Real CLI (bundled)** and **Compile & hygiene** jobs ([README](../README.md#ci)), but the owner can bypass it at any time. Allow no bypass outside pull requests.
 - The owner's GitHub commit email set to the address in AGENTS.md, with **Keep my email addresses private** off for this repository's commits, so commits made on GitHub pass the Policy job.
-- The `GEMINI_UPSTREAM_TOKEN` secret. Without it the upstream job cannot push an upstream move ([README](../README.md#upstream-releases)).
-- The `SNYK_TOKEN` secret, which turns the Snyk job into a gate.
+- The `SNYK_TOKEN` secret, which turns the Snyk job into a gate. Without it the job passes without scanning.
 
 ## Known gaps
 
@@ -57,15 +58,17 @@ A thread's chat has a bar back to its project chat and a fork's chat a "Forked f
 
 ### Pinning a page's remote reads
 
-An agent's browser page can fetch from any site its policy allows; the platform's fetch gives no way to pin a request to the address the policy checked, so a site that redirects elsewhere is checked by its first address only.
+An agent's browser page can fetch from any site its policy allows. The platform's fetch gives no way to pin a request to the address the policy checked, so a site that redirects elsewhere is checked by its first address only.
 
 ### Sessions are closed only by gemini-cli 0.73.0 and later
 
-Since 0.73.0 the CLI answers `session/close` and advertises `sessionCapabilities.close`, so with the bundled CLI GeminiCode frees every session it leaves, Enhance prompt's fallback sessions and hidden command sessions included. An older CLI, which a user can still point GeminiCode at, keeps every session its process opened, a few MB each. With one, a process holding eight or more sessions that has served no prompt for half an hour is restarted (`agentService.ts`, `recycleIfIdle`); its chats reopen their sessions by id on their next prompt, and the status bar's menu shows the count and the last such restart.
+From 0.73.0 the CLI answers `session/close` and advertises `sessionCapabilities.close`, so with the bundled CLI GeminiCode frees every session it leaves, Enhance prompt's fallback sessions and hidden command sessions included.
+
+A user can point GeminiCode at an older CLI, and that one keeps every session its process opened, a few MB each. A process of such a CLI that holds eight or more sessions and has served no prompt for half an hour is restarted (`agentService.ts`, `recycleIfIdle`). Its chats reopen their sessions by id on their next prompt, and the status bar's menu shows the count and the last such restart.
 
 ### Stopping one shell command
 
-Upstream's agents can stop a background shell command without ending the turn. The Gemini CLI runs shell commands itself (GeminiCode reports `terminal: false` in `clientCapabilities`, `agentConnection.ts`), and offers no way to stop one of them over ACP; only `session/cancel`, which ends the whole turn. Build it when the CLI runs commands through the client's terminals or offers a stop.
+Upstream's agents can stop a background shell command without ending the turn. The Gemini CLI runs shell commands itself (GeminiCode reports `terminal: false` in `clientCapabilities`, `agentConnection.ts`) and offers no way to stop one of them over ACP, only `session/cancel`, which ends the whole turn. Build it when the CLI runs commands through the client's terminals or offers a stop.
 
 ### Build files changed through the shell
 
@@ -79,7 +82,7 @@ The confirm-class policy rules name the team's own servers `jira` and `gitlab`. 
 
 ### Semantic search for the index
 
-Deferred by decision: the index is lexical (BM25), symbols and grep. The cheapest local route measured so far is to re-rank `code_search`'s candidates with a small local embedding model at query time, caching chunk embeddings as they come up. It would be judged by the same real-session comparison as the index ([FINDINGS.md](FINDINGS.md#workspace-index)).
+Deferred by decision: the index is lexical (BM25), symbols and grep. The cheapest local route measured is to re-rank `code_search`'s candidates with a small local embedding model at query time, caching chunk embeddings as they come up. It would be judged by the same real-session comparison as the index ([FINDINGS.md](FINDINGS.md#workspace-index)).
 
 ### Docs behind a sign-in
 
@@ -93,43 +96,39 @@ Windows first: one more runner in the release workflow and a code-signing certif
 
 CI runs the real-CLI tests against the bundled, `latest` and `preview` CLI. Add `latest-1` and `nightly`, run them on a schedule, and diff the capabilities the CLI reports. A scheduled run on a machine with a seat should also make a signed-in smoke test of models and modes, which hosted CI cannot do.
 
-### Containment
-
-Evaluate the CLI's `--sandbox` mode as an option.
-
 ### Per-project processes
 
 Agents in other folders share the window's project ID. Add a process per project ID when someone needs it.
 
 ### Workbench text
 
-Reword the rest of upstream's welcome text. Only the product name in its setup walkthrough is changed so far. This needs a workbench change.
+Reword the rest of upstream's welcome text. Only the product name in its setup walkthrough is changed. This needs a workbench change.
 
 ### Upstream's Agents window
 
 At each upstream move, check whether `src/vs/sessions` has gained an extension API for agent providers. If it has, move the Agents pane onto it.
 
-1.148.0 has the first one, as a proposed API: `chat.registerRemoteAgentHost` (`src/vscode-dts/vscode.proposed.remoteAgentHost.d.ts`). An extension adds an agent host, and the Agents window connects to it and lists its sessions. The host must serve upstream's Agent Host Protocol over a WebSocket. The Gemini CLI speaks ACP, so the Agents pane could move onto this only behind a bridge between the two protocols. Not started; weigh it once the API is no longer proposed. It still is in 1.151.1.
+Upstream has a first one as a proposed API, `chat.registerRemoteAgentHost` (`src/vscode-dts/vscode.proposed.remoteAgentHost.d.ts`, in 1.148.0 and proposed in 1.151.1 too). An extension adds an agent host, and the Agents window connects to it and lists its sessions. The host must serve upstream's Agent Host Protocol over a WebSocket. The Gemini CLI speaks ACP, so the Agents pane could move onto this only behind a bridge between the two protocols. Not started; weigh it once the API is out of proposal.
 
 ### Workspace folder locations
 
-1.148.0 also adds a proposed `workspaceFolderLocations` API (`src/vscode-dts/vscode.proposed.workspaceFolderLocations.d.ts`): a workspace folder keeps its identity while it is shown at one of its locations, such as a git worktree of the same repository, and the Git extension then shows one repository for the folder and keeps the one it left warm. GeminiCode keeps an agent's worktree out of the window instead ([ARCHITECTURE.md](ARCHITECTURE.md#lessons-from-past-work), "Worktrees and Source Control"). If agents' copies are ever shown in the window, this is the upstream way to do it.
+Upstream also has a proposed `workspaceFolderLocations` API (`src/vscode-dts/vscode.proposed.workspaceFolderLocations.d.ts`, from 1.148.0): a workspace folder keeps its identity while it is shown at one of its locations, such as a git worktree of the same repository, and the Git extension then shows one repository for the folder and keeps the one it left warm. GeminiCode keeps an agent's worktree out of the window instead ([ARCHITECTURE.md](ARCHITECTURE.md#lessons-from-past-work), "Worktrees and Source Control"). If agents' copies are ever shown in the window, this is the upstream way to do it.
 
 ## Ideas from upstream 1.144
 
-Upstream's 1.142 to 1.144 releases put a thinking level and the context window in the model picker for Copilot's agents. GeminiCode could offer them once the CLI offers `session/set_config_option`, which 0.67.0 does not.
+Upstream's 1.142 to 1.144 releases put a thinking level and the context window in the model picker for Copilot's agents. GeminiCode could offer them once the CLI offers `session/set_config_option`, which the bundled 0.74.1 does not.
 
 ## Decided against
 
 ### Updating itself
 
-The app tells the user when a newer release is out and links to it; it does not download or install one. That is a decision, not a gap: a team's Macs take the release they choose to, and an updater would add a feed, a second signing path and a way for a bad release to reach every seat unasked. Do not add one without the owner asking for it.
+The app tells the user when a newer release is out and links to it; it does not download or install one. That is a decision: a team's Macs take the release they choose to, and an updater would add a feed, a second signing path and a way for a bad release to reach every seat unasked. Do not add one without the owner asking for it.
 
 ## Risks
 
 | Risk | Notes |
 | --- | --- |
 | Error-string coupling: error classification breaks silently when the CLI rewords a message. | Fixture tests, and showing an unknown message as it is. |
-| No sandbox: safety depends on the approval mode and the tool policy. | The UI must always make the current mode obvious. |
+| No sandbox by default: outside a contained or Sandboxed agent ([Contain an agent](guide/agents.md#contain-an-agent)), safety depends on the approval mode and the tool policy. | The UI must always make the current mode obvious. |
 | Upstream moves: the weekly workflow opens the pull request, and a move whose patches do not apply needs a named owner to finish it. | Keeping work in the extension, marking every upstream edit, and CI's check of the patch series. |
 | Build resources: a packaged Mac build takes 40 to 60 minutes on GitHub's hosted Apple silicon runner (`macos-15`), which is free only while the repository is public. | A private repository, or Windows and Linux builds, would need paid or larger runners (about 16 GB of RAM). |
