@@ -1,0 +1,59 @@
+# The extension's unit tests on macOS, the one platform GeminiCode ships for (see gemini/README.md, "CI").
+# On pushes to main and by hand, not on pull requests: a macOS runner costs ten times a Linux one, and
+# Gemini CI's Checks runs the same tests on Linux there. A workflow of its own, so that a pull request does
+# not list a job it never runs. gemini-release.yml finds the job on a commit by its name, so keep the name.
+name: Gemini CI (macOS)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+# No concurrency group: every commit on main keeps its run, because a release is cut only from a commit this
+# job passed on.
+
+permissions:
+  contents: read
+
+jobs:
+  unit-macos:
+    name: Unit tests (macOS)
+    # The app ships for macOS only, and the slowest tests are the ones where it differs from the Linux runner:
+    # git, paths (/var is a link, names differ only by case) and file watching.
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        # The version the root package.json pins (packageManager); before Node.js, whose setup caches pnpm's store.
+        uses: ./.github/actions/setup-pnpm
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            extensions/gemini/pnpm-lock.yaml
+
+      - name: Install the bundlers' shared tooling and the extension's dependencies
+        # The bundles are built first, as for Checks: the size budgets and the chunk checks read them.
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts --filter . --filter vscode-extensions
+          pnpm -C extensions/gemini install --frozen-lockfile
+
+      - name: Bundle extension and webview
+        run: |
+          node extensions/gemini/esbuild.mts
+          node extensions/gemini/esbuild.webview.mts
+
+      - name: Unit tests
+        # Without the real-CLI tests, which Gemini CI's Checks runs: they need the bundled CLI, and fail without one in CI.
+        working-directory: extensions/gemini
+        env:
+          GEMINI_NO_REAL_CLI: '1'
+        run: pnpm exec vitest run

@@ -14,8 +14,8 @@
 #                    Gemini workflows and top-level Markdown changed, since
 #                    those are the only files they add
 #
-# Left to CI: the real-CLI tests against three CLI releases, bundling the CLI,
-# the site's accessibility and Lighthouse runs, and Snyk. Run the real-CLI
+# Left to CI: the real-CLI tests, bundling the CLI, and the site's
+# accessibility and Lighthouse runs. Run the real-CLI
 # tests yourself on a change to src/acp/cli, the agent's launch, sessions or
 # the protocol (AGENTS.md, "Validating").
 #

@@ -12,7 +12,7 @@ There is one stable channel. A tag with a suffix, such as `v2.1.0-rc.1`, publish
 
 ## Cutting a release
 
-1. Pick a commit of `main` that Gemini CI passed on. The workflow checks this before it builds anything: it fails for a tag whose commit is not on `main`, or on which Gemini CI's **Checks**, **Unit tests (macOS)**, **Real CLI (bundled)** or **Compile & hygiene** did not pass.
+1. Pick a commit of `main` that Gemini CI passed on. The workflow checks this before it builds anything: it fails for a tag whose commit is not on `main`, or on which Gemini CI's **Checks** or **Compile & hygiene**, or **Unit tests (macOS)** of Gemini CI (macOS), did not pass.
 2. Tag it and push the tag:
 
    ```sh

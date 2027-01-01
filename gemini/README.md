@@ -150,7 +150,7 @@ CI's list is the first command's output, read from `gemini/patches/`. A new test
 
 ## CI
 
-[`gemini-ci.yml`](../.github/workflows/gemini-ci.yml) runs on pull requests and pushes to `main`, and can be run by hand. Its jobs:
+[`gemini-ci.yml`](../.github/workflows/gemini-ci.yml) runs on pull requests and pushes to `main`, and can be run by hand. It holds only jobs that can say something about a pull request's own change:
 
 - **Policy**, on pull requests: the branch starts with `task/`, `feature/` or `bugfix/`, and every commit from the base branch to the pull request's head is authored and committed as the repository owner and names no AI tool (`scripts/commit-policy.sh`, as the git hooks run it). A pull request that moves the upstream tag leaves out upstream's own history up to that tag. A merge commit made with GitHub's **Update branch** button is GitHub's, so merge `main` into a branch locally instead.
 - **Checks**:
@@ -161,14 +161,18 @@ CI's list is the first command's output, read from `gemini/patches/`. A new test
   - The unit tests run, the real-CLI tests among them against the bundled CLI.
   - `knip.json` must match the bundlers' entries (`scripts/knip-config.mts`). The job then prints knip's list of unused exports and files, as a report that never fails.
 - **Download page**, when the site or what it is built from changed: the page builds from a sample release and passes its SEO, axe and Lighthouse checks, with the check tools installed from `gemini/site/checks/package-lock.json`. It is a job of its own because it needs only Node. A skipped job counts as passing.
-- **Unit tests (macOS)**, on pushes to `main` and manual runs: both bundles and the unit tests on a macOS runner, the one platform the app ships for, without the real-CLI tests (`GEMINI_NO_REAL_CLI=1`). Pull requests skip it: a macOS runner costs ten times a Linux one.
-- **Real CLI (bundled, latest, preview)**: only the real-CLI, contract and patch tests, against the version the app bundles and npm's `latest` and `preview`. A failure on `preview` shows on the run without failing it.
-- **Snyk on the fork's code**, when the repository has a `SNYK_TOKEN` secret; without it the job passes with a note.
 - **Compile & hygiene**: the whole fork compiles, upstream's hygiene check passes, and the fork's tests in upstream code (every test it adds or edits under `src/`, as `upstream-series.sh tests` lists them) run in Electron under `xvfb-run`. A pull request that only changes `extensions/gemini/`, `gemini/`, the Gemini workflows or top-level Markdown files skips this job, because Checks covers those files; a skipped job counts as passing.
+
+Two workflows hold what a pull request's change cannot break, or what costs too much to run on each one:
+
+- [`gemini-ci-macos.yml`](../.github/workflows/gemini-ci-macos.yml), **Unit tests (macOS)**, on pushes to `main` and by hand: both bundles and the unit tests on a macOS runner, the one platform the app ships for, without the real-CLI tests (`GEMINI_NO_REAL_CLI=1`). Not on pull requests: a macOS runner costs ten times a Linux one.
+- [`gemini-cli-releases.yml`](../.github/workflows/gemini-cli-releases.yml), **Real CLI (latest)** and **Real CLI (preview)**: only the real-CLI, contract and patch tests, against npm's `latest` and `preview`. Every day, since a new CLI release is what breaks them, and on a pull request that changes `src/acp/`, those tests or the extension's packages. A failure on `preview` shows on the run without failing it. The bundled CLI is not among them: Checks runs every test against it.
+
+No job scans with Snyk. The one there was passed without scanning, since the repository has no `SNYK_TOKEN` secret; add a job with the secret to gate on it.
 
 Every job installs with pnpm, from a store cached on the lockfiles, so an install downloads only what changed. A newer push to a pull request cancels its older run. Every push to `main` keeps its run, because a release is cut only from a commit Gemini CI passed on: each commit there is a concurrency group of its own, so a waiting run is never dropped for a newer one.
 
-The intended protection for `main`, which the owner turns on in the repository's ruleset: pull requests only, with **Policy**, **Checks**, **Real CLI (bundled)** and **Compile & hygiene** required to pass, and no bypass outside pull requests. Until it is on, nothing stops a red build from merging, so check the run before merging.
+The intended protection for `main`, which the owner turns on in the repository's ruleset: pull requests only, with **Policy**, **Checks** and **Compile & hygiene** required to pass, and no bypass outside pull requests. Until it is on, nothing stops a red build from merging, so check the run before merging.
 
 Packaged builds come from [`gemini-release.yml`](../.github/workflows/gemini-release.yml), which a version tag starts, and the download page from [`gemini-pages.yml`](../.github/workflows/gemini-pages.yml); see [RELEASING.md](docs/RELEASING.md).
 
