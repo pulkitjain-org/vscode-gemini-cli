@@ -6,7 +6,7 @@ GeminiCode is a code editor with Gemini agents built in. You describe a task, an
 
 ## What you need
 
-- A Mac with Apple silicon, on macOS 26 or later. On an older macOS or an Intel Mac, macOS refuses to open GeminiCode.
+- A Mac with Apple silicon, on macOS 26 or later. macOS refuses to open GeminiCode on an Intel Mac or an older macOS.
 - A Google account with a **Gemini Code Assist** license.
 - A **Google Cloud project** to bill usage to. Your organisation may set it for you.
 
@@ -21,22 +21,32 @@ GeminiCode is a code editor with Gemini agents built in. You describe a task, an
 
 ## Set up
 
-Home's **Get started** card has four steps, each with a button until you have done it: **Sign In**, **Set Project ID**, **Connect** for your team's tools, and **Open Folder**. The card stays on Home until you connect a team tool.
+The **Get started** card on Home has four steps. Each shows a button until you have done it.
 
 1. **Sign in.** Choose **Sign In**. If your account needs a one-time step the editor can't show, GeminiCode offers **Complete Setup in Terminal**: finish the step there, then exit the CLI with `/quit`.
-2. **Google Cloud Project ID.** Choose **Set Project ID** and enter the project ID, such as `my-project-123`, not the project number.
-3. **Team tools.** **Connect** opens Connections, where you add Jira, GitLab, SonarQube, Snyk and Figma, each with your own account. You can skip this. See [Team tools](team-tools.md).
+2. **Google Cloud Project ID.** Choose **Set Project ID** and enter the project ID, such as `my-project-123`. The project number won't do.
+3. **Team tools.** **Connect** opens Connections, where you add Jira, GitLab, SonarQube, Snyk and Figma, each with your own account. You can skip this step and come back to it; the card stays on Home until you connect a team tool. See [Team tools](team-tools.md).
 4. **A folder.** **Open Folder** opens the repository agents will work in.
 
-Signing in, finishing setup in a terminal and the project ID are also in **Gemini: Troubleshoot...** in the Command Palette, and in the **Gemini** status bar item's menu.
+You don't need to set up the Gemini CLI. GeminiCode picks the copy to run in this order:
 
-You don't need to set up the Gemini CLI. GeminiCode runs the CLI at `gemini.cliPath` if you set one. Otherwise it runs the newest copy you installed from GeminiCode, or the bundled copy when that is newer, and falls back to `gemini` on your `PATH` only when there is neither.
+- the CLI at `gemini.cliPath`, if you set one;
+- the newest copy you installed from GeminiCode, or the bundled copy when that is newer;
+- `gemini` on your `PATH`, only when there is neither.
 
-The **Gemini** item at the right of the status bar shows the agent's state. Hover over it for the account, project and CLI version. Click it for a menu to start or restart the agent, change the project or CLI version, sign in, start a new agent, open Settings, Connections, the index or the audit log, show the log, open the Gemini CLI's documentation, or report a problem. While an agent's work is tried in your workspace, a **Trying** item shows at the left of the status bar.
+### The Gemini status bar item
+
+The **Gemini** item at the right of the status bar shows the agent's state. Hover over it for the account, project and CLI version. Click it for a menu to start or restart the agent, change the project or CLI version, sign in, start a new agent, open Settings, Connections, the index or the audit log, show the log, open the Gemini CLI's documentation, or report a problem.
+
+If you need a setup step again, this menu has it: signing in, finishing setup in a terminal and the project ID are here, and in **Gemini: Troubleshoot...** in the Command Palette.
+
+While you preview an agent's work in your workspace, a **Previewing** item shows at the left of the status bar.
 
 ## Your first agent
 
-Describe a task on **Home** and press Return. The agent opens in a tab of its own: it reads your code, asks before each edit and command, and shows every file it changes in the **Changes** panel on the right. Keep or undo each change when it's done.
+Describe a task on **Home** and press Return. The agent opens in a tab of its own: it reads your code, asks before each edit and command, and shows every file it changes in the **Changes** panel on the right. When it's done, keep or undo each change.
+
+A few things to know as you start:
 
 - The first time you pick a folder for agents, GeminiCode asks whether to trust it. See [Folder trust](review.md#folder-trust).
 - To give the agent its own branch, choose **On a branch** under the task before you press Return. See [Agents on their own branch](agents.md#agents-on-their-own-branch).
@@ -53,10 +63,10 @@ Run **Gemini: Appearance: Theme, Font and Icons** from the Command Palette. It o
 - **A code font.** JetBrains Mono (the default) and Geist Mono ship with GeminiCode, and Menlo comes with macOS. SF Mono is offered when it is installed on your Mac.
 - **File icons.** GeminiCode's own (the default), Seti, or none.
 
-Each choice applies at once, and the page always shows what is set now. If the window follows the system's light or dark setting (`window.autoDetectColorScheme`), picking a theme turns that off, so your pick holds.
+Each choice applies at once, and the page shows what is set. If the window follows the system's light or dark setting (`window.autoDetectColorScheme`), picking a theme turns that off, so your pick holds.
 
 ## Updates
 
-GeminiCode checks for a newer version every six hours and, when there is one, offers to open its download in your browser; it never downloads anything itself. **Gemini: Check for Updates...** (also in the GeminiCode menu, under About GeminiCode) checks at once and says whether you are up to date. Turn the automatic check off with `gemini.app.checkForUpdates`.
+GeminiCode doesn't update itself. Every six hours it checks for a newer version and, when there is one, offers to open the download in your browser; it never downloads anything. **Gemini: Check for Updates...** (also in the GeminiCode menu, under About GeminiCode) checks at once and says whether you are up to date. Turn the automatic check off with `gemini.app.checkForUpdates`.
 
 The Gemini CLI updates separately. Once a day GeminiCode checks for a newer CLI and offers to install it (`gemini.cli.checkForUpdates`). **Install or Change Gemini CLI Version...** in the **Gemini** status bar item's menu installs, updates and switches between CLI versions in GeminiCode's own storage, without touching your system.

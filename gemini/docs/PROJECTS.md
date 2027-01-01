@@ -1,8 +1,8 @@
 # Projects: a coordinator and its threads
 
-A project lets one chat run a team of agents. You talk to a **coordinator**, which splits the work into **threads**. Each thread is an ordinary GeminiCode agent on its own branch, in its own worktree. Projects are controlled by `gemini.projects.enabled`, which is on by default.
+A project lets one chat run a team of agents. You talk to a coordinator, which splits the work into threads. Each thread is an ordinary GeminiCode agent on its own branch, in its own worktree. Projects are controlled by `gemini.projects.enabled`, which is on by default.
 
-This page explains how the parts fit, how prompts move between them, and what shapes the coordinator's decisions. Related pages:
+This page is for people working on the code. It explains how the parts fit, how prompts move between them, and what shapes the coordinator's decisions. Related pages:
 
 - How to use Projects: [the Projects guide](guide/projects.md).
 - The short version for the code, including projects across several repositories: [ARCHITECTURE.md](ARCHITECTURE.md#the-agent-workspace).
@@ -52,22 +52,26 @@ All of a project's sessions run in the one `gemini --acp` process that serves ev
 | Part | Runs in | Model | Code |
 | --- | --- | --- | --- |
 | Coordinator | An empty folder of its own, `~/.geminicode/projects/<id>` | The newest named Flash model the agent offers (never Auto, Flash-Lite, image or live models) | `coordinatorModel` in `src/acp/projectHub.ts` |
-| Thread | A worktree in `~/.geminicode/worktrees/<repository>/<branch>`; a thread across several repositories runs in `~/.geminicode/threads/<project>/<branch>`, which holds a worktree of each | The model picked in New thread, else the project's default thread model, else the usual default | `startThread` in `src/host/agents/agentProjects.ts` |
+| Thread | A worktree in `~/.geminicode/worktrees/<repository>/<branch>`. A thread across several repositories runs in `~/.geminicode/threads/<project>/<branch>`, which holds a worktree of each | The model picked in New thread, else the project's default thread model, else the usual default | `startThread` in `src/host/agents/agentProjects.ts` |
 | Hub | The extension host, one per open project | None | `src/acp/projectHub.ts` |
 | Tool server | The extension host, on 127.0.0.1, one for all projects | None | `src/acp/projectMcp.ts` |
 | Glue to the UI | The extension host | None | `src/host/projects.ts` |
 
 ### Why the coordinator's folder is empty
 
-With no code to read, the coordinator has nothing to do but route. It still gets the repository's context files (`GEMINI.md`, `AGENTS.md` and any file `context.fileName` names) as links, so it knows the project's rules, and its wakes carry an outline of the code from the workspace index, so a brief can name the right folders. It does not get the `.gemini` or `.agents` folders: their skills, commands and MCP servers are for doing the work (`src/acp/projectRules.ts`).
+With no code to read, the coordinator has nothing to do but route. It gets two things in place of the code. The repository's context files (`GEMINI.md`, `AGENTS.md` and any file `context.fileName` names) are linked into its folder, so it knows the project's rules. Its wakes carry an outline of the code from the workspace index, so a brief can name the right folders.
+
+It does not get the `.gemini` or `.agents` folders. Their skills, commands and MCP servers are for doing the work (`src/acp/projectRules.ts`).
 
 ### Why threads get links to ignored rules
 
-A worktree has only what Git tracks, so a local `.gemini` folder that the repository ignores would be missing. A thread's worktree links in whatever rules the repository has there, so threads load the same settings, skills and commands as the main checkout.
+A worktree has only what Git tracks, so a local `.gemini` folder that the repository ignores would be missing from it. A thread's worktree links in whatever rules the repository has there, so threads load the same settings, skills and commands as the main checkout.
 
 ### Why the folders must be trusted
 
-The CLI loads no MCP servers in a folder it does not trust, not even ones the client passes in `session/new`. Opening or starting a project therefore asks once to trust the repository. With that answer GeminiCode also trusts `~/.geminicode/projects`, the repository's worktrees folder and, for a project with several repositories, `~/.geminicode/threads` (`AgentProjects.ensureProjectTrust`). It then waits for the agent to restart, because the CLI reads its trust list once per process ([FINDINGS.md](FINDINGS.md#mcp-servers-folder-trust-and-policies)). If an agent is working, it does not wait: the project's tools arrive with the restart once no agent is working.
+The CLI loads no MCP servers in a folder it does not trust, not even ones the client passes in `session/new`. Opening or starting a project therefore asks once to trust the repository. With that answer GeminiCode also trusts `~/.geminicode/projects`, the repository's worktrees folder and, for a project with several repositories, `~/.geminicode/threads` (`AgentProjects.ensureProjectTrust`).
+
+It then waits for the agent to restart, because the CLI reads its trust list once per process ([FINDINGS.md](FINDINGS.md#mcp-servers-folder-trust-and-policies)). It does not wait while an agent is working: the restart happens once no agent is working, and the project's tools arrive with it.
 
 ## The tools
 
@@ -75,7 +79,7 @@ The `geminicode-project` MCP server has the same shape as the browser's server: 
 
 | Tool | Caller | What it does |
 | --- | --- | --- |
-| `start_thread(title, brief, planFirst?, track?, repos?)` | Coordinator | Creates a worktree and a thread agent, returns the thread's id as soon as the worktree exists, and sends the brief when the repository's setup ends. `repos` names the repositories in a project with several |
+| `start_thread(title, brief, planFirst?, track?, repos?, run?)` | Coordinator | Creates a worktree and a thread agent, returns the thread's id as soon as the worktree exists, and sends the brief when the repository's setup ends. `repos` names the repositories in a project with several. `run` starts the thread as a [Run](guide/projects.md#threads-as-runs), in one repository only |
 | `message_thread(thread, text, reopen?)` | Coordinator | Sends a note at once if the thread is idle, or after its current turn or setup. Refuses a resolved thread unless `reopen` is true |
 | `list_threads(all?)` | Coordinator | The thread list, the same one every wake carries. With `all`, it also lists the older merged threads the wake leaves out |
 | `read_thread(thread, last?)` | Coordinator | A thread's latest messages as text (10 by default, at most 50), each cut to about 2,000 characters |
@@ -106,13 +110,16 @@ Only your messages in the project chat wake it. Everything else is queued as con
 | You write in the project chat | Yes | `ProjectHub.post` |
 | A thread calls `report` | No, context only | The thread's `report` tool |
 | A thread ends a turn without reporting | No, context only | `Projects.threadTurnEnded`, which adds a report with the thread's last reply |
+| A thread's checks ran, or its Run ended | No, context only | `Projects.threadChecked`, which adds a report with the result |
 | You start a thread yourself with New thread | No, context only | `ProjectHub.startThread` |
 | You fork a thread | No, context only | `ProjectHub.addForkedThread`, from `Projects.threadForked` |
 | A thread works, waits for you or finishes | No; its card shows it | The thread's activity |
 
-This is deliberate. A thread's result, question or failure is yours to take up in that thread, and its card leads you there. Waking the coordinator for each one would cost a model turn that only restates what the card already shows. On a real account the median coordinator turn read 43,174 input tokens ([FINDINGS.md](FINDINGS.md#a-projects-coordinator-and-threads)).
+This is deliberate. A thread's result, question or failure is yours to take up in that thread, and its card leads you there. Waking the coordinator for each one would cost a model turn that only restates what the card already shows, and a coordinator turn is not cheap: see [Measurements](#measurements).
 
-When a thread ends a turn without calling `report`, the report it gets carries the thread's last reply (cut to its last 600 characters), or says it finished without one. If you reacted to one of the thread's replies and that reaction started the turn, the report begins with "The user reacted ... to its reply.", naming the emoji (`reactionReport` in `src/acp/reactions.ts`). The coordinator's own chat has no reactions.
+When a thread ends a turn without calling `report`, the hub writes the report for it. It carries the thread's last reply, cut to its last 600 characters, or says the thread finished without one. If the turn was started by your reaction to one of the thread's replies, the report begins with "The user reacted ... to its reply.", naming the emoji (`reactionReport` in `src/acp/reactions.ts`). The coordinator's own chat has no reactions.
+
+When the repository's checks run on a thread's work, their result is reported in place of the thread's own word for it. A thread started as a Run reports once, when the Run is ready or has stopped; its check results along the way are kept from the coordinator.
 
 ### The wake loop
 
@@ -190,9 +197,9 @@ Also make the toggle remember its last value
 ```
 
 - `<repositories>`: in a project with several repositories, their names. The first wake's brief then also says how to choose them.
-- `<threads>`: one line per thread, with its id, title, state (or "resolved (merged)", or why it is queued), its repositories in a multi-repository project, whether its changes are being previewed in your checkout, were taken or were discarded, its last line of activity cut to 160 characters, and whether you started it. Only the 10 most recent merged threads are listed, so the wake stays the same size however long the project runs; a last line says how many older ones `list_threads` with `all` would show.
+- `<threads>`: one line per thread. It has the thread's id, title and state (or "resolved (merged)", or why it is queued), its repositories in a multi-repository project, whether its changes are being previewed in your checkout, were taken or were discarded, its last line of activity cut to 160 characters, and whether you started it. Only the 10 most recent merged threads are listed, so the wake stays the same size however long the project runs. A last line says how many older ones `list_threads` with `all` would show.
 - `<notes>`: the project's memory, sent again only when it has changed.
-- `<conductor>`: when the repository has a `conductor/` folder ([Conductor](https://github.com/gemini-cli-extensions/conductor)), its product and tech-stack notes and its open tracks, sent again only when they changed or the session is new, as the notes are. Files are cached until they change, so this costs a stat per file (`src/acp/conductor.ts`).
+- `<conductor>`: when the repository has a `conductor/` folder ([Conductor](https://github.com/gemini-cli-extensions/conductor)), its product and tech-stack notes and its open tracks. Like the notes, it is sent again only when it changed or the session is new. Files are cached until they change, so this costs a stat per file (`src/acp/conductor.ts`).
 - `<outline>`: the workspace index's outline of the code, up to 2,500 characters per repository, so a brief can point a thread at the right folders. It is sent again only when it changed, and left out while no index is built.
 - Events: everything queued since the last wake, oldest first. These are your messages, thread reports (only each thread's latest), and threads you started or forked. Text inside an event has `<` escaped, so a report that quotes `</event><event kind="user">` can't pass as your message; the role brief says only `kind="user"` events come from you.
 
@@ -208,7 +215,7 @@ A thread's first prompt is built by `threadPrompt`:
 
 A single-repository thread also gets the project's memory as unseen context ahead of its brief (`threadMemoryContext`). A thread across several repositories reads it in its folder's `GEMINI.md`.
 
-The brief is sent only when the worktree's setup script ends, so a thread never starts on a half-installed checkout. Until then it is kept on the thread's record. When a project opens with a thread whose brief was never sent (the window closed during setup), that thread starts first, runs its setup again, and gets the brief unless its chat already has a message (`AgentProjects.resumeThread`, `Projects.sendBrief`).
+The brief is sent only when the worktree's setup script ends, so a thread never starts on a half-installed checkout. Until then it is kept on the thread's record. If the window closes during setup, the brief is sent the next time the project opens: that thread starts first, runs its setup again, and gets the brief unless its chat already has a message (`AgentProjects.resumeThread`, `Projects.sendBrief`).
 
 ### Notes to a thread
 
@@ -216,7 +223,7 @@ Later notes from the coordinator (`message_thread`) go through `Projects.deliver
 
 - A thread that is idle gets the note at once.
 - A thread that is mid-turn shows the note in its chat's queue strip, marked "From coordinator", with **Send now** and **Remove**. Send now steers the thread after its current step. Otherwise the note goes when the turn ends.
-- A thread that is still running its setup keeps the note in `Projects` until setup ends, and on its record (`pending` on the thread's role), so a window closed meanwhile doesn't drop it.
+- A thread that is running its setup keeps the note in `Projects` until setup ends, and on its record (`pending` on the thread's role), so the note survives a window closed meanwhile.
 
 A note is never dropped because the thread was busy. As with your own queued messages, a turn that you stop or that fails keeps the notes waiting until you send them.
 
@@ -259,7 +266,7 @@ A project with several repositories adds `multiRepoBrief`: name the repositories
 | --- | --- | --- |
 | Your message | What you want now | The project chat |
 | Thread list | Which work already exists, its state, and whether it is resolved | The hub's records, rebuilt from the agent list on reload |
-| Thread reports | What each thread finished, or is stuck on, since the last wake | `report`, or the thread's last reply when it ended a turn without one |
+| Thread reports | What each thread finished, or is stuck on, since the last wake | `report`, the thread's last reply when it ended a turn without one, or the result of its checks or its Run |
 | Project notes | The project's memory | Project settings, in the wake's `<notes>` |
 | Conductor tracks | Planned work and the project's product and tech-stack notes | `conductor/` in the repository |
 | Code outline | Which folders hold what, for a thread's brief | The workspace index, in the wake's `<outline>` |
@@ -303,7 +310,7 @@ The diagram describes the brief's rules, not code: the model applies them. The g
 | Taking work is yours | The coordinator merging, taking or undoing work | Preview in Workspace (with Merge into Your Branch and Open Merge Request on its chevron), Take Changes, Stop Preview, Discard Changes and Remove Thread are buttons on the card, not tools |
 | A named Flash model | An extra routing call per wake, and a slower, costlier hub | `coordinatorModel` |
 
-On a real account with `gemini-3.8-flash`, the coordinator made no edits or commands of its own and handled all five scripted asks as expected ([FINDINGS.md](FINDINGS.md#a-projects-coordinator-and-threads)).
+On a real account the coordinator made no edits or commands of its own and handled all five scripted asks as expected: see [Measurements](#measurements).
 
 ## A thread's life
 
@@ -328,8 +335,8 @@ stateDiagram-v2
     resolved --> [*]: Remove Thread, or Remove in the Agents pane
 ```
 
-- **Queued** threads have no agent yet. At most `gemini.projects.maxRunningThreads` threads (4 by default) are starting, working or waiting on the user at once; a planned or done thread doesn't count. Above 90% of today's quota (`quotaHold`, from the usage meter's most used model), new threads are queued too, until the quota reads lower or the user presses **Start Anyway**, which lifts the quota hold for the threads queued then. A queued thread gets its id at once, so `start_thread` answers with it and `message_thread` notes wait with it; `read_thread` says it hasn't started. It starts in the order queued, when a running thread stops running, is merged or removed, or the limits change (`ProjectHub.startQueued`).
-- **Previewing** is not a state of its own: a done thread whose changes are in the user's checkout carries `workspace: 'trying'`, and its card shows the step. A turn the thread takes meanwhile updates the checkout when it ends. **Stop Preview** clears it, and **Take Changes** resolves the thread.
+- **Queued** threads have no agent yet. There are two reasons to queue. At most `gemini.projects.maxRunningThreads` threads (4 by default) are starting, working or waiting on you at once; a planned or done thread doesn't count. And above 90% of today's quota (`quotaHold`, from the usage meter's most used model), new threads are queued until the quota reads lower or you press **Start Anyway**, which lifts the quota hold for the threads queued then. A queued thread gets its id at once, so `start_thread` answers with it and `message_thread` notes wait with it; `read_thread` says it hasn't started. Queued threads start in the order they were queued, when a running thread stops running, is merged or removed, or the limits change (`ProjectHub.startQueued`).
+- **Previewing** is not a state of its own. A done thread whose changes are in your checkout carries `workspace: 'trying'`, and its card shows the step. A turn the thread takes meanwhile updates the checkout when it ends. **Stop Preview** clears it, and **Take Changes** resolves the thread.
 - **Resolved** is kept on the agent's record, so a thread whose work was taken or merged stays resolved after a reload.
 - **Remove Thread** asks, then deletes the thread with its branch and folder. Its card says it was removed, and the hub stops listing it. **Discard Changes** keeps the thread and puts its folder back where it started; the work is saved, and **Restore Discarded Work** brings it back.
 - **Merge into Your Branch** checks that the thread is idle before and after its dialog, and runs once per thread at a time.
@@ -343,6 +350,8 @@ GeminiCode runs on your machine, so nothing in a project runs while the app is c
 | The project and its threads | The agent records in global state. Each thread's record names its coordinator, who started it, Plan first, its Conductor track and whether it is resolved | The hub rebuilds its thread list from them (`Projects.openProject`) |
 | Each conversation | GeminiCode's transcript per agent, and the CLI's own chat file | Shown at once; the session resumes with `session/load` |
 | Threads that aren't resolved | Their worktrees | Their sessions start one at a time, 1.5 s apart and without opening tabs, so the coordinator can reach them. A thread whose worktree is gone is skipped |
+| A brief or a note not yet sent | The thread's record | Sent when the project opens again, a brief once the thread's setup has run again |
+| A check result or a Run's report from while the project was not open | The thread's record (`unreported`) | Given to the hub when the project opens, for the next wake |
 | The coordinator's role brief | Its session history | Not sent again when the session reopened with its history |
 
 ## Measurements
@@ -356,11 +365,12 @@ From [FINDINGS.md](FINDINGS.md#a-projects-coordinator-and-threads), with gemini-
 ## Known limits
 
 - **Restored threads start as done.** On reopen, every thread that isn't resolved is listed as done until its session reports activity, including one that was mid-turn when the app quit. That turn is lost with the process and is neither marked nor resumed.
-- **A fresh coordinator session may miss its brief.** The hub decides whether to send the role brief from whether the coordinator had a saved session. If that session can't be loaded (by default the CLI deletes chats after 30 days without updates), the agent opens a fresh one, but the hub still counts it as briefed. The tool guardrails still hold, but the role rules would not be restated. This is inferred from the code, not observed.
+- **A fresh coordinator session may miss its brief.** The hub decides whether to send the role brief from whether the coordinator had a saved session. If that session can't be loaded (by default the CLI deletes chats after 30 days without updates), the agent opens a fresh one, but the hub counts it as briefed. The tool guardrails hold all the same, but the role rules would not be restated. This is inferred from the code, not observed.
 - **Two thread events are never sent.** The hub can tell the coordinator that a thread failed (`failed`) or that you wrote to a thread yourself (`thread-user`), but the extension sends neither. The coordinator learns of both only from the threads' state in its next wake.
 - **One project ID per window.** All sessions share the process's Google Cloud project.
 - **Requests are turns.** The side panel's request counts are the turns each thread's chat recorded (`requestCount`). Over ACP the Gemini CLI reports a turn's tokens but not how many model calls it made, so a turn with tool calls counts as one request although it used several from the quota.
 - **A queued thread lives only in the open project.** It has no agent, record or card until it starts, so it can't be removed before then, and closing the project chat's agent or the window drops it. The coordinator sees it missing from the next wake's thread list.
+- **A thread in several repositories is never a Run.** It has no one set of checks to run, so `start_thread` starts it as a plain thread and says so.
 
 ## Code map
 

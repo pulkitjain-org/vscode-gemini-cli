@@ -17,7 +17,7 @@ The Gemini CLI finds code by agentic search: the model calls `glob`, `grep_searc
 ## Consequences
 
 - One tool call answers "where is X" or "what uses Y", where the CLI alone takes several.
-- The CLI loads MCP servers only in trusted folders, so untrusted folders don't get the tools; Agent Setup's Index & Docs tab says so.
+- The CLI loads MCP servers only in trusted folders, so untrusted folders don't get the tools; the Index & Docs tab of Settings says so.
 - The model may still prefer `grep_search`. The tool descriptions, the server's instructions and a hint sent with a session's first prompt once the folder's index is built (`indexHint` in `indexMcp.ts`) steer it. The CLI's own tools stay available.
 - Semantic search can be added later as another column and a hybrid rank, without changing the store's shape or the tools.
 
