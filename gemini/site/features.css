@@ -8,7 +8,7 @@
 
 .feature { padding-bottom: 120px; }
 .fhero { padding-top: 88px; display: flex; flex-direction: column; gap: 24px; }
-.fhero h1 { font: 300 72px/1 var(--serif); letter-spacing: -0.02em; text-wrap: balance; }
+.fhero h1 { font: 300 72px/1 var(--display); letter-spacing: -0.02em; text-wrap: balance; }
 .fhero h1 em { font-style: italic; color: var(--muted); }
 .flead { max-width: 720px; font-size: 19px; line-height: 1.6; color: var(--soft); }
 .fshot { margin: 0; display: flex; flex-direction: column; gap: 12px; }
@@ -30,11 +30,11 @@
 .fsec.flip .ftxt { order: 2; }
 .fsec.plain { grid-template-columns: minmax(0, 1fr); max-width: 760px; }
 .ftxt { display: flex; flex-direction: column; gap: 16px; }
-.ftxt h2 { font: 300 40px/1.1 var(--serif); letter-spacing: -0.02em; text-wrap: balance; }
+.ftxt h2 { font: 300 40px/1.1 var(--display); letter-spacing: -0.02em; text-wrap: balance; }
 .ftxt p { font-size: 16px; line-height: 1.65; color: var(--soft); }
 
 .fnotes { margin-top: 140px; padding-top: 48px; border-top: 1px solid var(--line-2); display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); gap: 56px; }
-.fnotes h2 { font: 300 40px/1.1 var(--serif); letter-spacing: -0.02em; margin-bottom: 20px; }
+.fnotes h2 { font: 300 40px/1.1 var(--display); letter-spacing: -0.02em; margin-bottom: 20px; }
 .fnotes ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 14px; }
 .fnotes li { position: relative; padding-left: 22px; font-size: 15.5px; line-height: 1.6; color: var(--soft); }
 .fnotes li::before { content: ""; position: absolute; left: 0; top: 0.7em; width: 8px; height: 1px; background: var(--accent); }
@@ -48,7 +48,7 @@
 .fnext a { display: flex; flex-direction: column; gap: 6px; padding: 28px 32px; border-radius: 14px; border: 1px solid var(--line-2); background: var(--surface); transition: border-color 0.2s var(--ease-out); }
 .fnext a:hover { border-color: var(--line-3); }
 .fnext small { font: 12px var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
-.fnext b { display: inline-flex; align-items: center; gap: 8px; font: 300 32px/1.15 var(--serif); color: var(--fg); }
+.fnext b { display: inline-flex; align-items: center; gap: 8px; font: 300 32px/1.15 var(--display); color: var(--fg); }
 .fnext span { color: var(--muted); font-size: 15px; }
 
 @media (max-width: 1000px) {
