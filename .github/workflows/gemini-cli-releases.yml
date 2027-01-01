@@ -1,0 +1,74 @@
+# GeminiCode against the Gemini CLI releases it does not bundle yet (see gemini/README.md, "CI"): the real-CLI,
+# contract and patch tests against npm's latest and preview. What these catch comes from a new CLI release, not
+# from a pull request, so they run every day, and on a pull request only when it changes what talks to the CLI.
+# The bundled CLI is Gemini CI's: its Checks job runs every test against it on every pull request.
+name: Gemini CLI releases
+
+on:
+  schedule:
+    # Every day at 04:23 UTC.
+    - cron: '23 4 * * *'
+  pull_request:
+    branches:
+      - main
+    paths:
+      # What the tests below load: the agent's launch, sessions and protocol, the tests and their helpers.
+      - extensions/gemini/src/acp/**
+      - extensions/gemini/test/acp/real*
+      - extensions/gemini/test/acp/cliPatches.test.ts
+      - extensions/gemini/test/realCli.ts
+      - extensions/gemini/test/helpers.ts
+      - extensions/gemini/package.json
+      - extensions/gemini/pnpm-lock.yaml
+      - .github/workflows/gemini-cli-releases.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  real-cli:
+    name: Real CLI (${{ matrix.gemini-cli }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # A preview CLI may break what GeminiCode reads from it before a release does; that is news, not a red build.
+    continue-on-error: ${{ matrix.gemini-cli == 'preview' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # npm's dist-tags. The version the app bundles is not here: Gemini CI's Checks runs every test against it.
+        gemini-cli: [latest, preview]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        # The version the root package.json pins (packageManager); before Node.js, whose setup caches pnpm's store.
+        uses: ./.github/actions/setup-pnpm
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            extensions/gemini/pnpm-lock.yaml
+
+      - name: Install extension dependencies
+        run: pnpm -C extensions/gemini install --frozen-lockfile
+
+      - name: Install Gemini CLI (${{ matrix.gemini-cli }})
+        env:
+          CLI: ${{ matrix.gemini-cli }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/gemini-cli" "@google/gemini-cli@$CLI"
+          echo "GEMINI_CLI_PATH=$RUNNER_TEMP/gemini-cli/node_modules/@google/gemini-cli/bundle/gemini.js" >> "$GITHUB_ENV"
+
+      - name: Real-CLI, contract and patch tests
+        working-directory: extensions/gemini
+        run: pnpm exec vitest run test/acp/real test/acp/cliPatches.test.ts

@@ -46,9 +46,9 @@ The app reads `geminiDefaultProjectId` from `product.json`, but no build sets it
 
 ### Repository settings
 
-- The ruleset on `main` accepts pull requests only and requires one approval and Gemini CI's **Policy**, **Checks**, **Real CLI (bundled)** and **Compile & hygiene** jobs ([README](../README.md#ci)), but the owner can bypass it at any time. Allow no bypass outside pull requests.
+- The ruleset on `main` accepts pull requests only and requires one approval and Gemini CI's **Policy**, **Checks** and **Compile & hygiene** jobs ([README](../README.md#ci)), but the owner can bypass it at any time. Allow no bypass outside pull requests.
 - The owner's GitHub commit email set to the address in AGENTS.md, with **Keep my email addresses private** off for this repository's commits, so commits made on GitHub pass the Policy job.
-- The `SNYK_TOKEN` secret, which turns the Snyk job into a gate. Without it the job passes without scanning.
+- A Snyk job in Gemini CI, with a `SNYK_TOKEN` secret. The job there was passed without scanning for want of the secret, and was removed.
 
 ## Known gaps
 

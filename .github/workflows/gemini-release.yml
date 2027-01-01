@@ -105,10 +105,11 @@ jobs:
             exit 1
           fi
           RUNS="$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100" --jq '.check_runs[] | "\(.name)|\(.conclusion)"')"
-          # The macOS unit tests are among them: the app ships for macOS only, and they run on every push to main.
-          for JOB in "Checks" "Unit tests (macOS)" "Real CLI (bundled)" "Compile & hygiene"; do
+          # The macOS unit tests are among them: the app ships for macOS only, and they run on every push to main
+          # (gemini-ci-macos.yml). Checks runs the real-CLI tests against the bundled CLI.
+          for JOB in "Checks" "Unit tests (macOS)" "Compile & hygiene"; do
             if ! printf '%s\n' "$RUNS" | grep -qxF "$JOB|success"; then
-              echo "::error::Gemini CI's \"$JOB\" has not passed on $SHA. Wait for Gemini CI on main to pass, or tag a commit it passed on."
+              echo "::error::\"$JOB\" has not passed on $SHA. Wait for Gemini CI and Gemini CI (macOS) on main to pass, or tag a commit they passed on."
               exit 1
             fi
           done

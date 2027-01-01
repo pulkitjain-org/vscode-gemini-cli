@@ -1,11 +1,13 @@
 # Fork CI for GeminiCode (see gemini/README.md, "CI").
 # Policy checks a pull request's branch name and commits against AGENTS.md.
 # Checks lints, hygiene-checks, type-checks, builds and tests extensions/gemini
-# and the site once, with the Gemini CLI the app bundles; Real CLI runs only
-# the tests that depend on the CLI against the bundled, latest and preview
-# releases. Compile & hygiene compiles the whole fork and runs the fork's tests
-# in upstream code. Unit tests (macOS) runs the unit tests on the one platform
-# the app ships for, on pushes to main. Packaged builds come from gemini-release.yml.
+# and the site once, with the Gemini CLI the app bundles, the real-CLI tests
+# among them. Compile & hygiene compiles the whole fork and runs the fork's tests
+# in upstream code. Every job here can say something about a pull request's own
+# change; what cannot has a workflow of its own: the unit tests on macOS, on
+# pushes to main (gemini-ci-macos.yml), and the real-CLI tests against the CLI's
+# latest and preview releases, daily (gemini-cli-releases.yml).
+# Packaged builds come from gemini-release.yml.
 # The lists of files the checks read are in gemini/scripts/ci-files.sh, which
 # gemini/scripts/ci-checks.sh (the pre-push hook) reads too.
 # The full compile is skipped on pull requests that only touch GeminiCode's own
@@ -267,135 +269,6 @@ jobs:
           export CHROME_PATH="$(which google-chrome || which chromium-browser)"
           node gemini/site/check-a11y.mts "$RUNNER_TEMP/site"
           node gemini/site/check-lighthouse.mts "$RUNNER_TEMP/site"
-
-  unit-macos:
-    name: Unit tests (macOS)
-    # The app ships for macOS only, and the slowest tests are the ones where it differs from the Linux runner:
-    # git, paths (/var is a link, names differ only by case) and file watching. On pushes to main and manual
-    # runs, not on pull requests: a macOS runner costs ten times a Linux one, and Checks runs the same tests there.
-    if: github.event_name != 'pull_request'
-    runs-on: macos-15
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup pnpm
-        # The version the root package.json pins (packageManager); before Node.js, whose setup caches pnpm's store.
-        uses: ./.github/actions/setup-pnpm
-
-      - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-          cache-dependency-path: |
-            pnpm-lock.yaml
-            extensions/gemini/pnpm-lock.yaml
-
-      - name: Install the bundlers' shared tooling and the extension's dependencies
-        # The bundles are built first, as for Checks: the size budgets and the chunk checks read them.
-        run: |
-          pnpm install --frozen-lockfile --ignore-scripts --filter . --filter vscode-extensions
-          pnpm -C extensions/gemini install --frozen-lockfile
-
-      - name: Bundle extension and webview
-        run: |
-          node extensions/gemini/esbuild.mts
-          node extensions/gemini/esbuild.webview.mts
-
-      - name: Unit tests
-        # Without the real-CLI tests, which Checks and Real CLI run: they need the bundled CLI, and fail without one in CI.
-        working-directory: extensions/gemini
-        env:
-          GEMINI_NO_REAL_CLI: '1'
-        run: pnpm exec vitest run
-
-  real-cli:
-    name: Real CLI (${{ matrix.gemini-cli }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    # A preview CLI may break what GeminiCode reads from it before a release does; that is news, not a red build.
-    continue-on-error: ${{ matrix.gemini-cli == 'preview' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # bundled: the version the app ships (bundledCli in extensions/gemini/package.json).
-        gemini-cli: [bundled, latest, preview]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup pnpm
-        # The version the root package.json pins (packageManager); before Node.js, whose setup caches pnpm's store.
-        uses: ./.github/actions/setup-pnpm
-
-      - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-          cache-dependency-path: |
-            pnpm-lock.yaml
-            extensions/gemini/pnpm-lock.yaml
-
-      - name: Install extension dependencies
-        run: pnpm -C extensions/gemini install --frozen-lockfile
-
-      - name: Install Gemini CLI (${{ matrix.gemini-cli }})
-        env:
-          CLI: ${{ matrix.gemini-cli }}
-        run: |
-          if [ "$CLI" = bundled ]; then
-            # The same download, checksum check and layout as a release build; the app's ripgrep comes from the root packages.
-            pnpm install --frozen-lockfile --ignore-scripts --filter .
-            pnpm -C extensions/gemini run bundle-cli
-            VERSION="$(node -p "require('./extensions/gemini/package.json').bundledCli.version")"
-            echo "GEMINI_CLI_PATH=$GITHUB_WORKSPACE/extensions/gemini/cli/$VERSION/bundle/gemini.js" >> "$GITHUB_ENV"
-          else
-            npm install --prefix "$RUNNER_TEMP/gemini-cli" "@google/gemini-cli@$CLI"
-            echo "GEMINI_CLI_PATH=$RUNNER_TEMP/gemini-cli/node_modules/@google/gemini-cli/bundle/gemini.js" >> "$GITHUB_ENV"
-          fi
-
-      - name: Real-CLI, contract and patch tests
-        working-directory: extensions/gemini
-        run: pnpm exec vitest run test/acp/real test/acp/cliPatches.test.ts
-
-  snyk:
-    name: Snyk on the fork's code
-    # The fork's own dependencies and source: extensions/gemini and the site. Upstream's tree has its own process.
-    # Needs the SNYK_TOKEN secret; without it the job says so and passes, so a fork without Snyk still builds.
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup pnpm
-        # The version the root package.json pins (packageManager); before Node.js, whose setup caches pnpm's store.
-        uses: ./.github/actions/setup-pnpm
-
-      - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-          cache-dependency-path: extensions/gemini/pnpm-lock.yaml
-
-      - name: Snyk
-        env:
-          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
-        run: |
-          if [ -z "$SNYK_TOKEN" ]; then
-            echo "No SNYK_TOKEN secret: skipping. Add it under Settings → Secrets to gate on Snyk."
-            exit 0
-          fi
-          npm install -g snyk@1.1308.3
-          pnpm -C extensions/gemini install --frozen-lockfile --ignore-scripts
-          snyk test --severity-threshold=high --file=extensions/gemini/pnpm-lock.yaml
-          # snyk code test takes one path.
-          snyk code test --severity-threshold=high extensions/gemini
-          snyk code test --severity-threshold=high gemini/site
 
   compile:
     name: Compile & hygiene
