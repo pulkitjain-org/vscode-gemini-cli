@@ -315,13 +315,15 @@ html.theming .shot { opacity: 0; }
 
 /* ---- Release notes page: a reading page in the docs' manner ---- */
 .release { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 56px; padding-top: 56px; align-items: start; }
-.release .aside { position: sticky; top: 96px; display: grid; gap: 22px; }
+/* Taller than the window on a release with many sections, so it scrolls in place. */
+.release .aside { position: sticky; top: 96px; max-height: calc(100vh - 112px); overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 22px; padding-bottom: 8px; }
 .release .back { font: 13px var(--mono); color: var(--muted); }
 .release .back:hover { color: var(--fg); }
 .release h1 { margin: 8px 0 0; font: 300 44px/1.02 var(--display); letter-spacing: -0.02em; }
 .release .date { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
 .release .aside small { display: block; margin-top: 10px; color: var(--muted); font: 12.5px var(--mono); }
-.release .toc { display: grid; gap: 2px; font-size: 14px; border-left: 1px solid var(--line-2); }
+/* `position` and `padding-top` undo the docs pages' own `.toc`, which sticks by itself: two of them in this column landed on each other. */
+.release .toc { position: static; padding-top: 0; display: grid; gap: 2px; font-size: 14px; border-left: 1px solid var(--line-2); }
 .release .toc a { color: var(--muted); padding: 4px 0 4px 14px; margin-left: -1px; border-left: 1px solid transparent; transition: color 0.2s, border-color 0.2s; }
 .release .toc a:hover { color: var(--fg); border-left-color: var(--fg); }
 .release .toc a.sub { padding-left: 26px; font-size: 13.5px; }
@@ -371,7 +373,7 @@ html.theming .shot { opacity: 0; }
 
 @media (max-width: 1000px) {
 	.release { grid-template-columns: minmax(0, 1fr); gap: 28px; }
-	.release .aside { position: static; }
+	.release .aside { position: static; max-height: none; overflow: visible; }
 	.release .toc { display: none; }
 	.release .toc.releases { display: grid; }
 	.foot .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
